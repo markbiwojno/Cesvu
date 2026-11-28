@@ -41,6 +41,7 @@
 		type ContractNoteInput,
 		type DocumentNoteInput,
 		type DocumentNotesBuildRequest,
+		type PdfTagPlacementMode,
 		type ReportProgress,
 		type ColumnVisualInput
 	} from '$lib/report/generate-report.js';
@@ -715,6 +716,10 @@
 	/** 'full' (default) = whole document with notes marked in place;
 	 *  'excerpts' = just the notes table with surrounding-text excerpts. */
 	let documentNotesMode = $state<'full' | 'excerpts'>('full');
+	/** PDF full-document mode only: where each [n] tag sits horizontally.
+	 *  'margin' (default) = far left of the page at the note's height;
+	 *  'exact' = on the spot the note was dropped. */
+	let pdfTagPlacement = $state<PdfTagPlacementMode>('margin');
 	/** Full mode on a very long document can run to hundreds of pages. */
 	const LARGE_DOCUMENT_CHARS = 500_000;
 	/** A PDF is annotated in memory page by page; very large ones are slow and memory-hungry. */
@@ -776,6 +781,7 @@
 				request = {
 					...common,
 					mode: 'pdf-overlay',
+					tagPlacement: pdfTagPlacement,
 					placements,
 					noteList: buildNoteListEntries(notes),
 					segments: buildDocumentSegments(docText, notes)
@@ -1327,9 +1333,7 @@
 							full at the end.
 							{#if workspace.file?.type === 'pdf'}
 								Your original pages are kept exactly as they are, with the tags drawn on top;
-								tags sit exactly where you dropped them for notes made in the PDF viewer
-								from now on. Notes made earlier in the viewer are placed from their saved
-								height only, so they're approximate and sit in the left margin.
+								choose below whether each tag sits in the page margin or on the exact spot.
 							{:else if workspace.file?.type === 'docx'}
 								Rebuilt as text with the document's images in place — other formatting
 								(fonts, tables, columns) isn't preserved.
@@ -1352,6 +1356,34 @@
 					</span>
 				</label>
 			</fieldset>
+
+			{#if documentNotesMode === 'full' && workspace.file?.type === 'pdf'}
+				<fieldset class="space-y-2">
+					<legend class="text-xs font-medium text-gray-700 dark:text-gray-300">Tag position</legend>
+					<label class="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-300">
+						<input type="radio" name="pdf-tag-placement" value="margin" bind:group={pdfTagPlacement} class="mt-1" />
+						<span>
+							<span class="font-medium">Far left of the page</span>
+							<span class="block text-xs text-gray-500 dark:text-gray-400">
+								Each tag sits at the left edge of its page, level with the note, clear of the
+								content on most pages. If a page has almost no left margin, the tag can touch
+								the text; use Exact position there.
+							</span>
+						</span>
+					</label>
+					<label class="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-300">
+						<input type="radio" name="pdf-tag-placement" value="exact" bind:group={pdfTagPlacement} class="mt-1" />
+						<span>
+							<span class="font-medium">Exact position</span>
+							<span class="block text-xs text-gray-500 dark:text-gray-400">
+								Each tag sits on the spot where you dropped the note, and may cover the content
+								underneath. Exact for notes made in the PDF viewer from now on; notes made
+								earlier have no saved horizontal spot, so they stay in the margin.
+							</span>
+						</span>
+					</label>
+				</fieldset>
+			{/if}
 
 			<p class="text-sm text-gray-600 dark:text-gray-400">
 				{documentProseNotes.length.toLocaleString()} note{documentProseNotes.length === 1 ? '' : 's'}

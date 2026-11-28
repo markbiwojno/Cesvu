@@ -27,7 +27,7 @@ export type {
 } from './report-worker.js';
 export type { ContractNoteInput } from './contract-report.js';
 export type { DocumentNoteInput } from './document-notes-report.js';
-export type { DocumentSegment, NoteListEntry } from './pdf-writer.js';
+export type { DocumentSegment, NoteListEntry, PdfTagPlacementMode } from './pdf-writer.js';
 export type { ColumnVisualInput, ReportTableSection } from './pdf-writer.js';
 
 export interface GenerateReportResult {

@@ -30,3 +30,24 @@ describe('Generate Report modal page-size default', () => {
 		expect(source).toContain('<option value="A4">A4</option>');
 	});
 });
+
+describe('Generate Report modal PDF tag-position default', () => {
+	const source = readFileSync(
+		join(here, '../components/report/GenerateReportModal.svelte'),
+		'utf8'
+	).replace(/\r\n/g, '\n');
+
+	it('defaults to the left margin', () => {
+		expect(source).toMatch(/let pdfTagPlacement = \$state<PdfTagPlacementMode>\('margin'\);/);
+	});
+
+	it('offers both positions and passes the choice to the PDF overlay request', () => {
+		expect(source).toContain('name="pdf-tag-placement" value="margin"');
+		expect(source).toContain('name="pdf-tag-placement" value="exact"');
+		expect(source).toContain('tagPlacement: pdfTagPlacement');
+	});
+
+	it('only shows the choice for PDFs in full-document mode', () => {
+		expect(source).toContain("documentNotesMode === 'full' && workspace.file?.type === 'pdf'");
+	});
+});

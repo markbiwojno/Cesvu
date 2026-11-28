@@ -38,6 +38,7 @@ import {
 	type DocumentSegment,
 	type DocumentImage,
 	type PdfTagPlacement,
+	type PdfTagPlacementMode,
 	type NoteListEntry
 } from './pdf-writer.js';
 import {
@@ -267,6 +268,9 @@ export interface DocumentNotesFullRequest extends DocumentNotesRequestBase {
  */
 export interface DocumentNotesPdfOverlayRequest extends DocumentNotesRequestBase {
 	mode: 'pdf-overlay';
+	/** 'margin' (default): tags sit in the page's left margin at the note's
+	 *  height. 'exact': tags sit on the spot the note was dropped. */
+	tagPlacement?: PdfTagPlacementMode;
 	placements: PdfTagPlacement[];
 	noteList: NoteListEntry[];
 	segments: DocumentSegment[];
@@ -933,7 +937,8 @@ export async function buildDocumentNotesReport(
 					pageSize: request.pageSize,
 					sourceBytes: request.fileBytes,
 					placements: request.placements,
-					notes: request.noteList
+					notes: request.noteList,
+					tagPlacement: request.tagPlacement
 				},
 				{ regular: regularBytes, bold: boldBytes },
 				reportProgress

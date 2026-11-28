@@ -546,7 +546,7 @@ async function pageCountOf(bytes: Uint8Array): Promise<number> {
 describe('buildDocumentNotesReport — full-document mode', () => {
 	const DOC = 'Alpha beta gamma delta.\n\nEpsilon zeta eta theta. Iota kappa lambda mu.';
 
-	it('regenerates the whole document with a [n] tag at each pin and the notes listed after', async () => {
+	it('regenerates the whole document with a [n] tag at each pin and the notes listed first', async () => {
 		const result = await buildDocumentNotesReport(
 			fullModeRequest(DOC, [
 				{ offset: 8, body: 'About beta.', createdAt: 1 },
@@ -562,8 +562,9 @@ describe('buildDocumentNotesReport — full-document mode', () => {
 		expect(text).toContain('[1]');
 		expect(text).toContain('[2]');
 		expect(text).toContain('Content: Full document, notes marked in place');
-		// The notes list comes AFTER the document body.
-		expect(text.lastIndexOf('lambda')).toBeLessThan(text.indexOf('About beta.'));
+		// The notes list comes BEFORE the document body.
+		expect(text.indexOf('About theta.')).toBeLessThan(text.indexOf('Alpha'));
+		expect(text.indexOf('About beta.')).toBeLessThan(text.indexOf('Alpha'));
 		expect(text).toContain('About beta.');
 		expect(text).toContain('About theta.');
 	});
@@ -694,29 +695,49 @@ async function pageTexts(bytes: Uint8Array): Promise<string[]> {
 }
 
 describe('buildDocumentNotesReport — PDF overlay (original pages kept)', () => {
-	it('keeps the original pages and appends the notes pages after them', async () => {
+	// The source PDF has 2 pages. The notes pages go in FRONT of them, so the
+	// original pages are always the LAST two pages of the output.
+	const ORIGINAL_PAGES = 2;
+	const split = (pages: string[]) => ({
+		front: pages.slice(0, pages.length - ORIGINAL_PAGES),
+		original: pages.slice(pages.length - ORIGINAL_PAGES)
+	});
+
+	it('puts the notes pages in front of the original pages', async () => {
 		const src = await sourcePdfBytes();
 		const result = await buildDocumentNotesReport(overlayRequest(src), fontBytesOverride);
 		expect(result.fallback).toBeUndefined();
 		const pages = await pageTexts(result.pdfBytes);
-		expect(pages.length).toBeGreaterThan(2);
-		// Original page text is intact, on its original page.
-		expect(pages[0]).toContain('Alpha beta gamma');
-		expect(pages[1]).toContain('delta epsilon');
-		// The appended page carries the notes list and settings.
-		const tail = pages.slice(2).join('\n');
-		expect(tail).toContain('On page one.');
-		expect(tail).toContain('On page two.');
-		expect(tail).toContain('Content: Original pages with notes marked in place');
+		expect(pages.length).toBeGreaterThan(ORIGINAL_PAGES);
+		const { front, original } = split(pages);
+		// The notes list and settings come FIRST.
+		expect(front.length).toBeGreaterThanOrEqual(1);
+		const head = front.join('\n');
+		expect(head).toContain('On page one.');
+		expect(head).toContain('On page two.');
+		expect(head).toContain('Content: Original pages with notes marked in place');
+		// The original page text is intact, after them, in order.
+		expect(original[0]).toContain('Alpha beta gamma');
+		expect(original[1]).toContain('delta epsilon');
+		// And the notes text is NOT repeated on the original pages.
+		expect(original.join('\n')).not.toContain('On page one.');
 	});
 
-	it('draws each [n] tag on the page it belongs to', async () => {
+	it('draws each [n] tag on the original page it belongs to', async () => {
 		const src = await sourcePdfBytes();
 		const result = await buildDocumentNotesReport(overlayRequest(src), fontBytesOverride);
-		const pages = await pageTexts(result.pdfBytes);
-		expect(pages[0]).toContain('[1]');
-		expect(pages[0]).not.toContain('[2]');
-		expect(pages[1]).toContain('[2]'); // page-level fallback tag (no y) still lands on page 2
+		const { original } = split(await pageTexts(result.pdfBytes));
+		expect(original[0]).toContain('[1]');
+		expect(original[0]).not.toContain('[2]');
+		expect(original[1]).toContain('[2]'); // page-level fallback tag (no y) still lands on page 2
+	});
+
+	it('lists the notes before the document in the text-reflow fallback too', async () => {
+		const junk = new TextEncoder().encode('this is not a pdf').buffer as ArrayBuffer;
+		const result = await buildDocumentNotesReport(overlayRequest(junk), fontBytesOverride);
+		const text = await extractAllText(result.pdfBytes);
+		expect(text.indexOf('On page one.')).toBeGreaterThanOrEqual(0);
+		expect(text.indexOf('On page one.')).toBeLessThan(text.indexOf('Alpha'));
 	});
 
 	it('preserves the original page images', async () => {
@@ -724,22 +745,47 @@ describe('buildDocumentNotesReport — PDF overlay (original pages kept)', () =>
 		const result = await buildDocumentNotesReport(overlayRequest(src), fontBytesOverride);
 		const { PDFDocument, PDFName } = await import('pdf-lib');
 		const out = await PDFDocument.load(result.pdfBytes);
-		const xobjects = out.getPages()[0].node.Resources()?.lookup(PDFName.of('XObject'));
+		const xobjects = out.getPages()[out.getPageCount() - 2].node.Resources()?.lookup(PDFName.of('XObject'));
 		expect(xobjects).toBeTruthy();
 		// at least one image XObject is still referenced from page 1
 		const names = (xobjects as unknown as { keys(): unknown[] }).keys();
 		expect(names.length).toBeGreaterThan(0);
 	});
 
-	it('does not stamp a footer over the original pages (appended pages only)', async () => {
+	it('stamps a footer on the front notes pages only, labelled "Notes i of N"', async () => {
 		const src = await sourcePdfBytes();
 		const result = await buildDocumentNotesReport(overlayRequest(src), fontBytesOverride);
-		const pages = await pageTexts(result.pdfBytes);
-		expect(pages[0]).not.toContain('SHA-256');
-		expect(pages[1]).not.toContain('SHA-256');
-		expect(pages[pages.length - 1]).toContain('SHA-256');
-		// page numbers continue from the original pages
-		expect(pages[pages.length - 1]).toContain(`Page 3 of ${pages.length}`);
+		const { front, original } = split(await pageTexts(result.pdfBytes));
+		// Original pages are untouched: no footer, no page label.
+		for (const page of original) {
+			expect(page).not.toContain('SHA-256');
+			expect(page).not.toMatch(/Notes \d+ of \d+/);
+			expect(page).not.toMatch(/Page \d+ of \d+/);
+		}
+		// Every front page is labelled with its own position among the notes pages,
+		// so the original pages keep the numbers the reader counts them by.
+		front.forEach((page, i) => {
+			expect(page).toContain('SHA-256');
+			expect(page).toContain(`Notes ${i + 1} of ${front.length}`);
+			expect(page).not.toMatch(/Page \d+ of \d+/);
+		});
+	});
+
+	it('inserts the front pages without changing the original pages', async () => {
+		const src = await sourcePdfBytes();
+		const result = await buildDocumentNotesReport(
+			overlayRequest(src, { pageSize: 'A4' }),
+			fontBytesOverride
+		);
+		const { PDFDocument } = await import('pdf-lib');
+		const out = await PDFDocument.load(result.pdfBytes);
+		// The original pages (612x792 in this fixture) sit at the end, unchanged.
+		// The front pages use the REQUESTED page size, not the original's: this
+		// request asks for A4, so they differ from the 612-wide originals.
+		const pages = out.getPages();
+		const tail = pages.slice(pages.length - ORIGINAL_PAGES);
+		for (const p of tail) expect(p.getSize()).toEqual({ width: 612, height: 792 });
+		expect(pages[0].getSize().width).toBeCloseTo(595.28, 1);
 	});
 
 	it('falls back to the text reflow, flagged, when the source PDF can\'t be opened', async () => {
@@ -778,7 +824,7 @@ describe('buildDocumentNotesReport — images in the full-document flow (DOCX)',
 		);
 		const { PDFDocument, PDFName } = await import('pdf-lib');
 		const out = await PDFDocument.load(result.pdfBytes);
-		const xobjects = out.getPages()[0].node.Resources()?.lookup(PDFName.of('XObject'));
+		const xobjects = out.getPages()[out.getPageCount() - 2].node.Resources()?.lookup(PDFName.of('XObject'));
 		expect(xobjects).toBeTruthy();
 		const text = await extractAllText(result.pdfBytes);
 		expect(text).toContain('Before');
@@ -822,7 +868,7 @@ describe('buildDocumentNotesReport — tag placement on rotated / cropped pages'
 	async function displayedTagPosition(bytes: Uint8Array) {
 		const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
 		const doc = await pdfjs.getDocument({ data: bytes }).promise;
-		const page = await doc.getPage(1);
+		const page = await doc.getPage(doc.numPages); // the original page is last: notes pages are in front
 		const vp = page.getViewport({ scale: 1 });
 		const content = await page.getTextContent();
 		const tag = content.items.find((it) => 'str' in it && (it.str as string).includes('[1]')) as
@@ -855,7 +901,7 @@ describe('buildDocumentNotesReport — tag placement on rotated / cropped pages'
 		it(`puts an exact click at the same displayed spot on a ${rotation} degree page`, async () => {
 			const src = await oddPage(rotation);
 			const result = await buildDocumentNotesReport(
-				overlayRequest(src, { placements: place(0.25, 0.4) }),
+				overlayRequest(src, { placements: place(0.25, 0.4), tagPlacement: 'exact' }),
 				fontBytesOverride
 			);
 			const pos = await displayedTagPosition(result.pdfBytes);
@@ -869,7 +915,7 @@ describe('buildDocumentNotesReport — tag placement on rotated / cropped pages'
 	it('places the tag inside the visible area of a cropped page', async () => {
 		const src = await oddPage(0, [100, 200, 300, 400]); // visible 300x400 starting at (100,200)
 		const result = await buildDocumentNotesReport(
-			overlayRequest(src, { placements: place(0.5, 0.5) }),
+			overlayRequest(src, { placements: place(0.5, 0.5), tagPlacement: 'exact' }),
 			fontBytesOverride
 		);
 		const pos = await displayedTagPosition(result.pdfBytes);
@@ -877,5 +923,128 @@ describe('buildDocumentNotesReport — tag placement on rotated / cropped pages'
 		expect(pos!.width).toBeCloseTo(300, 0);
 		expect(Math.abs(pos!.x / pos!.width - 0.5)).toBeLessThan(0.08);
 		expect(Math.abs(pos!.y / pos!.height - 0.5)).toBeLessThan(0.08);
+	});
+});
+
+describe('buildDocumentNotesReport — margin vs exact tag position (PDF)', () => {
+	async function onePage(rotation: 0 | 90 | 180 | 270, crop?: [number, number, number, number]) {
+		const { PDFDocument, StandardFonts, degrees } = await import('pdf-lib');
+		const doc = await PDFDocument.create();
+		const font = await doc.embedFont(StandardFonts.Helvetica);
+		const page = doc.addPage([600, 800]);
+		page.drawText('content', { x: 100, y: 400, size: 12, font });
+		if (crop) page.setCropBox(...crop);
+		page.setRotation(degrees(rotation));
+		const out = await doc.save();
+		return out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength) as ArrayBuffer;
+	}
+
+	/** Displayed (top-left origin) position of every tag text on page 1, keyed by its label. */
+	async function tagPositions(bytes: Uint8Array) {
+		const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+		const pdf = await pdfjs.getDocument({ data: bytes }).promise;
+		const page = await pdf.getPage(pdf.numPages); // the original page is last: notes pages are in front
+		const vp = page.getViewport({ scale: 1 });
+		const [a, b, c, d, e, f] = vp.transform as number[];
+		const out: Record<string, { fx: number; fy: number; w: number }> = {};
+		for (const it of (await page.getTextContent()).items) {
+			if (!('str' in it) || !/^\[\d+\]/.test(it.str as string)) continue;
+			const t = it as unknown as { str: string; transform: number[]; width: number };
+			const x = a * t.transform[4] + c * t.transform[5] + e;
+			const y = b * t.transform[4] + d * t.transform[5] + f;
+			out[t.str] = { fx: x / vp.width, fy: y / vp.height, w: vp.width };
+		}
+		return out;
+	}
+
+	const tag = (n: number, xFrac: number, yFrac: number) => ({
+		numbers: [n],
+		pageNumber: 1,
+		x: null,
+		y: null,
+		size: 0,
+		fractions: { xFrac, yFrac, anchor: 'center' as const }
+	});
+
+	for (const rotation of [0, 90, 180, 270] as const) {
+		it(`margin mode pins the tag to the left edge at the click's height on a ${rotation} degree page`, async () => {
+			const src = await onePage(rotation);
+			const result = await buildDocumentNotesReport(
+				overlayRequest(src, {
+					placements: [tag(1, 0.6, 0.4)] as never,
+					tagPlacement: 'margin'
+				}),
+				fontBytesOverride
+			);
+			const pos = (await tagPositions(result.pdfBytes))['[1]'];
+			expect(pos).toBeDefined();
+			// Far left, even though the click was 60% across the page.
+			expect(pos.fx).toBeLessThan(0.05);
+			// Height is still the click's height.
+			expect(Math.abs(pos.fy - 0.4)).toBeLessThan(0.05);
+		});
+	}
+
+	it('margin is the default when no mode is given', async () => {
+		const src = await onePage(0);
+		const result = await buildDocumentNotesReport(
+			overlayRequest(src, { placements: [tag(1, 0.6, 0.4)] as never }),
+			fontBytesOverride
+		);
+		const pos = (await tagPositions(result.pdfBytes))['[1]'];
+		expect(pos.fx).toBeLessThan(0.05);
+	});
+
+	it('exact mode keeps the tag on the click', async () => {
+		const src = await onePage(0);
+		const result = await buildDocumentNotesReport(
+			overlayRequest(src, { placements: [tag(1, 0.6, 0.4)] as never, tagPlacement: 'exact' }),
+			fontBytesOverride
+		);
+		const pos = (await tagPositions(result.pdfBytes))['[1]'];
+		expect(Math.abs(pos.fx - 0.6)).toBeLessThan(0.06);
+		expect(Math.abs(pos.fy - 0.4)).toBeLessThan(0.06);
+	});
+
+	it('margin mode stays inside the visible area of a cropped page', async () => {
+		const src = await onePage(0, [100, 200, 300, 400]);
+		const result = await buildDocumentNotesReport(
+			overlayRequest(src, { placements: [tag(1, 0.7, 0.5)] as never, tagPlacement: 'margin' }),
+			fontBytesOverride
+		);
+		const pos = (await tagPositions(result.pdfBytes))['[1]'];
+		expect(pos.w).toBeCloseTo(300, 0);
+		expect(pos.fx).toBeGreaterThanOrEqual(0);
+		expect(pos.fx).toBeLessThan(0.05);
+		expect(Math.abs(pos.fy - 0.5)).toBeLessThan(0.05);
+	});
+
+	it('margin mode nudges tags at nearly the same height apart instead of stacking them', async () => {
+		const src = await onePage(0);
+		const result = await buildDocumentNotesReport(
+			overlayRequest(src, {
+				placements: [tag(1, 0.2, 0.4), tag(2, 0.8, 0.401), tag(3, 0.5, 0.4005)] as never,
+				tagPlacement: 'margin'
+			}),
+			fontBytesOverride
+		);
+		const pos = await tagPositions(result.pdfBytes);
+		const ys = [pos['[1]'].fy, pos['[2]'].fy, pos['[3]'].fy].sort((p, q) => p - q);
+		// 800pt page: a 7pt tag is ~10pt tall = 0.0125 of the page; each gap must clear that.
+		expect(ys[1] - ys[0]).toBeGreaterThan(0.011);
+		expect(ys[2] - ys[1]).toBeGreaterThan(0.011);
+	});
+
+	it('margin mode leaves tags with no resolvable height in the top margin, as before', async () => {
+		const src = await onePage(0);
+		const result = await buildDocumentNotesReport(
+			overlayRequest(src, {
+				placements: [{ numbers: [1], pageNumber: 1, x: null, y: null, size: 0 }] as never,
+				tagPlacement: 'margin'
+			}),
+			fontBytesOverride
+		);
+		const pos = (await tagPositions(result.pdfBytes))['[1]'];
+		expect(pos.fy).toBeLessThan(0.05);
 	});
 });
