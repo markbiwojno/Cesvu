@@ -1,4 +1,4 @@
-/**
+﻿/**
  * src/lib/report/generate-report.ts — main-thread helper that spawns
  * report-worker.ts, sends it a build request, and resolves with the
  * finished PDF bytes. Mirrors parseExcelInWorker()'s protocol shape in
@@ -13,7 +13,8 @@ import type {
 	CellCommentaryBuildRequest,
 	DuplicationBuildRequest,
 	OutlierBuildRequest,
-	ContractBuildRequest
+	ContractBuildRequest,
+	DocumentNotesBuildRequest
 } from './report-worker.js';
 export type { ReportProgress } from './report-worker.js';
 export type {
@@ -21,9 +22,12 @@ export type {
 	CellCommentaryBuildRequest,
 	DuplicationBuildRequest,
 	OutlierBuildRequest,
-	ContractBuildRequest
+	ContractBuildRequest,
+	DocumentNotesBuildRequest
 } from './report-worker.js';
 export type { ContractNoteInput } from './contract-report.js';
+export type { DocumentNoteInput } from './document-notes-report.js';
+export type { DocumentSegment, NoteListEntry } from './pdf-writer.js';
 export type { ColumnVisualInput, ReportTableSection } from './pdf-writer.js';
 
 export interface GenerateReportResult {
@@ -531,6 +535,91 @@ export function generateContractReport(
 		const copy = request.fileBytes.slice(0);
 		worker.postMessage(
 			{ type: 'build-contract', id, request: { ...request, fileBytes: copy } },
+			[copy]
+		);
+	});
+
+	return {
+		promise,
+		cancel: () => {
+			cancelled = true;
+			cleanup();
+		}
+	};
+}
+
+export interface GenerateDocumentNotesResult {
+	pdfBytes: Uint8Array;
+	replacedCharacterCount: number;
+	sha256Full: string;
+	/** Set when the original-pages PDF overlay couldn't be used and a text-only reflow was produced. */
+	fallback?: 'reflow';
+}
+
+export interface GenerateDocumentNotesHandle {
+	promise: Promise<GenerateDocumentNotesResult>;
+	cancel: () => void;
+}
+
+/**
+ * Run "Document Notes Report" build in a Web Worker. The table section
+ * (Page (approx.)/Excerpt/Note, in reading order) is already built by the
+ * caller via document-notes-report.ts's pure helpers — the worker only
+ * lays out, draws, and saves the PDF. Same `{ promise, cancel }` +
+ * progress-callback shape as the other report types.
+ */
+export function generateDocumentNotesReport(
+	request: DocumentNotesBuildRequest,
+	onProgress?: (progress: ReportProgress) => void
+): GenerateDocumentNotesHandle {
+	let worker: Worker;
+	try {
+		worker = new Worker(new URL('./report-worker.ts', import.meta.url), { type: 'module' });
+	} catch (err) {
+		return {
+			promise: Promise.reject(
+				err instanceof Error ? err : new Error('Failed to start the report worker')
+			),
+			cancel: () => {}
+		};
+	}
+
+	const id = newId('report');
+	let cancelled = false;
+	const cleanup = () => worker.terminate();
+
+	const promise = new Promise<GenerateDocumentNotesResult>((resolve, reject) => {
+		worker.onmessage = (event: MessageEvent) => {
+			const msg = event.data;
+			if (!msg || msg.id !== id || cancelled) return;
+			switch (msg.type) {
+				case 'progress':
+					onProgress?.({ stage: msg.stage, processed: msg.processed, total: msg.total });
+					break;
+				case 'done':
+					cleanup();
+					resolve({
+						pdfBytes: msg.pdfBytes,
+						replacedCharacterCount: msg.replacedCharacterCount,
+						sha256Full: msg.sha256Full,
+						fallback: msg.fallback
+					});
+					break;
+				case 'error':
+					cleanup();
+					reject(new Error(msg.message ?? 'Report generation failed'));
+					break;
+			}
+		};
+		worker.onerror = (e) => {
+			if (cancelled) return;
+			cleanup();
+			reject(new Error(e.message ?? 'Report worker crashed'));
+		};
+
+		const copy = request.fileBytes.slice(0);
+		worker.postMessage(
+			{ type: 'build-document-notes', id, request: { ...request, fileBytes: copy } },
 			[copy]
 		);
 	});

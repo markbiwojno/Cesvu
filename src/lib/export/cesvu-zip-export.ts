@@ -117,7 +117,13 @@ const PersistedClauseSchema = z.object({
 });
 
 const NoteAnchorSchema = z.union([
-	z.object({ kind: z.literal('prose'), offset: z.number() }),
+	z.object({
+		kind: z.literal('prose'),
+		offset: z.number(),
+		// Exact PDF click position (visual viewer notes). Optional: older
+		// archives and non-PDF notes don't carry it.
+		pdf: z.object({ page: z.number(), xFrac: z.number(), yFrac: z.number() }).optional()
+	}),
 	z.object({
 		kind: z.literal('cell'),
 		sheet: z.string(),

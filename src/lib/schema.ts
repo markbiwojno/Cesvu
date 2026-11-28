@@ -91,6 +91,21 @@ export interface DocumentParagraph {
  * a forward-declared shape; v1 always initializes `annotations: []` and never
  * writes entries. See .clinerules annotation architecture.
  */
+/**
+ * (additive/optional — no schema version bump) The exact spot a PDF note was
+ * pinned at in the visual PDF viewer. `offset` on a viewer note is only a
+ * proportional estimate of this position, so the Document Notes Report uses
+ * these fractions to place its tag exactly where the user clicked.
+ *
+ * Fractions (0–1) of the page's width / height measured from its TOP-LEFT,
+ * so they don't depend on the viewer's zoom. `page` is 1-based.
+ */
+export interface PdfPinPosition {
+	page: number;
+	xFrac: number;
+	yFrac: number;
+}
+
 export interface DocumentAnnotation {
 	id: string;
 	/** Clause id (or text anchor) this annotation is attached to.
@@ -109,7 +124,7 @@ export interface DocumentAnnotation {
 	 *               means "the whole column".
 	 */
 	anchor?:
-		| { kind: 'prose'; offset: number }
+		| { kind: 'prose'; offset: number; pdf?: PdfPinPosition }
 		| { kind: 'cell'; sheet: string; column: string; rowIndex: number };
 	/**
 	 * (v4.1, additive/optional — no schema version bump) Which lens the note's

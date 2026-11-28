@@ -163,3 +163,45 @@ describe('buildCesvuZip / parseCesvuZip', () => {
 		expect(parsed.extras).toEqual({ futureField: 'keep-me' });
 	});
 });
+
+describe('PDF pin position survives the archive round trip', () => {
+	const pdf = { page: 3, xFrac: 0.25, yFrac: 0.75 };
+
+	it('keeps the saved click position on a prose note', () => {
+		const manifest = sampleManifest({
+			notes: [
+				{
+					id: 'n1',
+					anchorId: '123',
+					anchor: { kind: 'prose', offset: 123, pdf },
+					createdInLens: 'document',
+					author: 'You',
+					body: 'check this',
+					createdAt: 1
+				}
+			]
+		});
+		const { manifest: parsed } = parseCesvuZip(buildCesvuZip(manifest, null));
+		const anchor = parsed.notes[0].anchor as { kind: string; offset: number; pdf?: typeof pdf };
+		expect(anchor.offset).toBe(123);
+		expect(anchor.pdf).toEqual(pdf);
+	});
+
+	it('still accepts prose notes that have no saved position (older archives)', () => {
+		const manifest = sampleManifest({
+			notes: [
+				{
+					id: 'n2',
+					anchorId: '5',
+					anchor: { kind: 'prose', offset: 5 },
+					author: 'You',
+					body: 'old note',
+					createdAt: 1
+				}
+			]
+		});
+		const { manifest: parsed } = parseCesvuZip(buildCesvuZip(manifest, null));
+		const anchor = parsed.notes[0].anchor as { pdf?: unknown };
+		expect(anchor.pdf).toBeUndefined();
+	});
+});

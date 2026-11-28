@@ -7,11 +7,19 @@ import {
 	buildDuplicationReport,
 	buildOutlierReport,
 	buildContractReport,
+	buildDocumentNotesReport,
 	type ReportBuildRequest,
 	type DuplicationBuildRequest,
 	type OutlierBuildRequest,
-	type ContractBuildRequest
+	type ContractBuildRequest,
+	type DocumentNotesBuildRequest
 } from './report-worker.js';
+import {
+	buildDocumentNoteRows,
+	buildDocumentNoteSection,
+	buildDocumentSegments,
+	buildNoteListEntries
+} from './document-notes-report.js';
 import type { ContractProfile } from '$lib/lenses/contract/types.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -449,3 +457,425 @@ describe('buildContractReport — end to end (ContractProfile, no re-parse)', ()
 	});
 });
 
+function baseDocumentNotesRequest(
+	overrides: Partial<DocumentNotesBuildRequest> = {}
+): DocumentNotesBuildRequest {
+	const rows = buildDocumentNoteRows(
+		[
+			{ offset: 10, body: 'First note', author: 'You', createdAt: 1 },
+			{ offset: 200, body: 'Second note', author: 'You', createdAt: 2 }
+		],
+		'word '.repeat(100),
+		null
+	);
+	return {
+		fileName: 'notes.txt',
+		title: 'notes.txt — Document Notes Report',
+		pageSize: 'Letter',
+		generatedAtDisplay: '2024-01-01 12:00 PM',
+		fileBytes: xlsxFixtureBytes,
+		mode: 'excerpts',
+		section: buildDocumentNoteSection(rows),
+		...overrides
+	} as DocumentNotesBuildRequest;
+}
+
+describe('buildDocumentNotesReport — end to end (pre-built section, no re-parse)', () => {
+	it('renders the notes table in reading order', async () => {
+		const result = await buildDocumentNotesReport(baseDocumentNotesRequest(), fontBytesOverride);
+		const text = await extractAllText(result.pdfBytes);
+		expect(text).toContain('First note');
+		expect(text).toContain('Second note');
+		const firstIdx = text.indexOf('First note');
+		const secondIdx = text.indexOf('Second note');
+		expect(firstIdx).toBeGreaterThanOrEqual(0);
+		expect(secondIdx).toBeGreaterThan(firstIdx);
+	});
+
+	it('omits the Page column when no page count was supplied (txt/md/docx)', async () => {
+		const result = await buildDocumentNotesReport(baseDocumentNotesRequest(), fontBytesOverride);
+		const text = await extractAllText(result.pdfBytes);
+		expect(text).not.toContain('Page (approx.)');
+	});
+
+	it('includes an approximate Page column when the source had a page count (PDF)', async () => {
+		const rows = buildDocumentNoteRows(
+			[{ offset: 0, body: 'Pinned on page one', author: 'You', createdAt: 1 }],
+			'word '.repeat(100),
+			4
+		);
+		const result = await buildDocumentNotesReport(
+			baseDocumentNotesRequest({ section: buildDocumentNoteSection(rows) }),
+			fontBytesOverride
+		);
+		const text = await extractAllText(result.pdfBytes);
+		expect(text).toContain('Page (approx.)');
+	});
+
+	it('includes the note count in settings and the full SHA-256 of the original bytes', async () => {
+		const result = await buildDocumentNotesReport(baseDocumentNotesRequest(), fontBytesOverride);
+		expect(result.sha256Full).toHaveLength(64);
+		const text = await extractAllText(result.pdfBytes);
+		expect(text).toContain('Notes: 2');
+		expect(text).toContain(result.sha256Full);
+	});
+});
+
+function fullModeRequest(
+	documentText: string,
+	notes: { offset: number; body: string; createdAt: number }[]
+): DocumentNotesBuildRequest {
+	const input = notes.map((n) => ({ ...n, author: 'You' }));
+	return {
+		fileName: 'notes.txt',
+		title: 'notes.txt — Document Notes Report',
+		pageSize: 'Letter',
+		generatedAtDisplay: '2024-01-01 12:00 PM',
+		fileBytes: xlsxFixtureBytes,
+		mode: 'full',
+		segments: buildDocumentSegments(documentText, input),
+		noteList: buildNoteListEntries(input)
+	};
+}
+
+async function pageCountOf(bytes: Uint8Array): Promise<number> {
+	const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+	return (await pdfjs.getDocument({ data: bytes }).promise).numPages;
+}
+
+describe('buildDocumentNotesReport — full-document mode', () => {
+	const DOC = 'Alpha beta gamma delta.\n\nEpsilon zeta eta theta. Iota kappa lambda mu.';
+
+	it('regenerates the whole document with a [n] tag at each pin and the notes listed after', async () => {
+		const result = await buildDocumentNotesReport(
+			fullModeRequest(DOC, [
+				{ offset: 8, body: 'About beta.', createdAt: 1 },
+				{ offset: 40, body: 'About theta.', createdAt: 2 }
+			]),
+			fontBytesOverride
+		);
+		const text = await extractAllText(result.pdfBytes);
+		// Whole document text is present, not just excerpts.
+		for (const word of ['Alpha', 'delta.', 'Epsilon', 'Iota', 'lambda', 'mu.']) {
+			expect(text).toContain(word);
+		}
+		expect(text).toContain('[1]');
+		expect(text).toContain('[2]');
+		expect(text).toContain('Content: Full document, notes marked in place');
+		// The notes list comes AFTER the document body.
+		expect(text.lastIndexOf('lambda')).toBeLessThan(text.indexOf('About beta.'));
+		expect(text).toContain('About beta.');
+		expect(text).toContain('About theta.');
+	});
+
+	it('places the [n] tag right after the word the pin landed in', async () => {
+		const result = await buildDocumentNotesReport(
+			fullModeRequest(DOC, [{ offset: 8, body: 'x', createdAt: 1 }]), // inside "beta"
+			fontBytesOverride
+		);
+		const text = await extractAllText(result.pdfBytes);
+		const compact = text.replace(/\s+/g, '');
+		expect(compact).toContain('Alphabeta[1]gamma');
+	});
+
+	it('numbers tags by creation order, matching the on-screen pins', async () => {
+		const result = await buildDocumentNotesReport(
+			fullModeRequest(DOC, [
+				{ offset: 40, body: 'created first', createdAt: 1 },
+				{ offset: 8, body: 'created second', createdAt: 2 }
+			]),
+			fontBytesOverride
+		);
+		const compact = (await extractAllText(result.pdfBytes)).replace(/\s+/g, '');
+		// The later-created note sits earlier in the text but keeps number 2.
+		expect(compact).toContain('Alphabeta[2]gamma');
+		// Offset 40 is inside "eta", so that tag snaps to just after the word.
+		expect(compact).toContain('eta[1]theta.');
+	});
+
+	it('runs to many more pages than excerpts mode for a long document', async () => {
+		const longDoc = 'The quick brown fox jumps over the lazy dog. '.repeat(1500);
+		const notes = [{ offset: 100, body: 'a note', createdAt: 1 }];
+		const full = await buildDocumentNotesReport(fullModeRequest(longDoc, notes), fontBytesOverride);
+		const excerpts = await buildDocumentNotesReport(
+			baseDocumentNotesRequest({
+				section: buildDocumentNoteSection(
+					buildDocumentNoteRows(notes.map((n) => ({ ...n, author: 'You' })), longDoc, null)
+				)
+			}),
+			fontBytesOverride
+		);
+		expect(await pageCountOf(full.pdfBytes)).toBeGreaterThan(await pageCountOf(excerpts.pdfBytes));
+	});
+
+	it('keeps tags in the right place when the font replaces unsupported characters', async () => {
+		const doc = 'Hello 日本語 world and more words here';
+		const pin = doc.indexOf('world') + 2; // inside "world"
+		const result = await buildDocumentNotesReport(
+			fullModeRequest(doc, [{ offset: pin, body: 'n', createdAt: 1 }]),
+			fontBytesOverride
+		);
+		expect(result.replacedCharacterCount).toBe(3);
+		const compact = (await extractAllText(result.pdfBytes)).replace(/\s+/g, '');
+		expect(compact).toContain('world[1]and');
+	});
+
+	it('shares one marker between notes pinned at the same spot', async () => {
+		const result = await buildDocumentNotesReport(
+			fullModeRequest(DOC, [
+				{ offset: 8, body: 'one', createdAt: 1 },
+				{ offset: 9, body: 'two', createdAt: 2 }
+			]),
+			fontBytesOverride
+		);
+		const compact = (await extractAllText(result.pdfBytes)).replace(/\s+/g, '');
+		expect(compact).toContain('Alphabeta[1][2]gamma');
+	});
+});
+
+
+// ── PDF overlay + DOCX images ─────────────────────────────────────────────
+
+// 1x1 red PNG.
+const TINY_PNG = Uint8Array.from(
+	atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg=='),
+	(c) => c.charCodeAt(0)
+);
+
+/** A 2-page PDF: page 1 has text + an embedded image, page 2 has text. */
+async function sourcePdfBytes(): Promise<ArrayBuffer> {
+	const { PDFDocument, StandardFonts } = await import('pdf-lib');
+	const doc = await PDFDocument.create();
+	const font = await doc.embedFont(StandardFonts.Helvetica);
+	const png = await doc.embedPng(TINY_PNG);
+	const p1 = doc.addPage([612, 792]);
+	p1.drawText('Alpha beta gamma', { x: 50, y: 700, size: 12, font });
+	p1.drawImage(png, { x: 50, y: 500, width: 100, height: 100 });
+	const p2 = doc.addPage([612, 792]);
+	p2.drawText('delta epsilon', { x: 50, y: 700, size: 12, font });
+	const out = await doc.save();
+	return out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength) as ArrayBuffer;
+}
+
+function overlayRequest(
+	source: ArrayBuffer,
+	overrides: Partial<Extract<DocumentNotesBuildRequest, { mode: 'pdf-overlay' }>> = {}
+): DocumentNotesBuildRequest {
+	const notes = [
+		{ offset: 8, body: 'On page one.', author: 'You', createdAt: 1 },
+		{ offset: 40, body: 'On page two.', author: 'You', createdAt: 2 }
+	];
+	return {
+		fileName: 'src.pdf',
+		title: 'src.pdf — Document Notes Report',
+		pageSize: 'Letter',
+		generatedAtDisplay: '2024-01-01 12:00 PM',
+		fileBytes: source,
+		mode: 'pdf-overlay',
+		placements: [
+			{ numbers: [1], pageNumber: 1, x: 90, y: 700, size: 12 },
+			{ numbers: [2], pageNumber: 2, x: 100, y: null as unknown as number, size: 12 }
+		],
+		noteList: buildNoteListEntries(notes),
+		segments: buildDocumentSegments('Alpha beta gamma delta epsilon', notes),
+		...overrides
+	} as DocumentNotesBuildRequest;
+}
+
+async function pageTexts(bytes: Uint8Array): Promise<string[]> {
+	const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+	const doc = await pdfjs.getDocument({ data: bytes }).promise;
+	const out: string[] = [];
+	for (let i = 1; i <= doc.numPages; i++) {
+		const content = await (await doc.getPage(i)).getTextContent();
+		out.push(content.items.map((it) => ('str' in it ? (it.str as string) : '')).join(''));
+	}
+	return out;
+}
+
+describe('buildDocumentNotesReport — PDF overlay (original pages kept)', () => {
+	it('keeps the original pages and appends the notes pages after them', async () => {
+		const src = await sourcePdfBytes();
+		const result = await buildDocumentNotesReport(overlayRequest(src), fontBytesOverride);
+		expect(result.fallback).toBeUndefined();
+		const pages = await pageTexts(result.pdfBytes);
+		expect(pages.length).toBeGreaterThan(2);
+		// Original page text is intact, on its original page.
+		expect(pages[0]).toContain('Alpha beta gamma');
+		expect(pages[1]).toContain('delta epsilon');
+		// The appended page carries the notes list and settings.
+		const tail = pages.slice(2).join('\n');
+		expect(tail).toContain('On page one.');
+		expect(tail).toContain('On page two.');
+		expect(tail).toContain('Content: Original pages with notes marked in place');
+	});
+
+	it('draws each [n] tag on the page it belongs to', async () => {
+		const src = await sourcePdfBytes();
+		const result = await buildDocumentNotesReport(overlayRequest(src), fontBytesOverride);
+		const pages = await pageTexts(result.pdfBytes);
+		expect(pages[0]).toContain('[1]');
+		expect(pages[0]).not.toContain('[2]');
+		expect(pages[1]).toContain('[2]'); // page-level fallback tag (no y) still lands on page 2
+	});
+
+	it('preserves the original page images', async () => {
+		const src = await sourcePdfBytes();
+		const result = await buildDocumentNotesReport(overlayRequest(src), fontBytesOverride);
+		const { PDFDocument, PDFName } = await import('pdf-lib');
+		const out = await PDFDocument.load(result.pdfBytes);
+		const xobjects = out.getPages()[0].node.Resources()?.lookup(PDFName.of('XObject'));
+		expect(xobjects).toBeTruthy();
+		// at least one image XObject is still referenced from page 1
+		const names = (xobjects as unknown as { keys(): unknown[] }).keys();
+		expect(names.length).toBeGreaterThan(0);
+	});
+
+	it('does not stamp a footer over the original pages (appended pages only)', async () => {
+		const src = await sourcePdfBytes();
+		const result = await buildDocumentNotesReport(overlayRequest(src), fontBytesOverride);
+		const pages = await pageTexts(result.pdfBytes);
+		expect(pages[0]).not.toContain('SHA-256');
+		expect(pages[1]).not.toContain('SHA-256');
+		expect(pages[pages.length - 1]).toContain('SHA-256');
+		// page numbers continue from the original pages
+		expect(pages[pages.length - 1]).toContain(`Page 3 of ${pages.length}`);
+	});
+
+	it('falls back to the text reflow, flagged, when the source PDF can\'t be opened', async () => {
+		const junk = new TextEncoder().encode('this is not a pdf').buffer as ArrayBuffer;
+		const result = await buildDocumentNotesReport(overlayRequest(junk), fontBytesOverride);
+		expect(result.fallback).toBe('reflow');
+		const text = await extractAllText(result.pdfBytes);
+		expect(text).toContain('Alpha');
+		expect(text).toContain('[1]');
+		expect(text).toContain('(text only)');
+	});
+});
+
+describe('buildDocumentNotesReport — images in the full-document flow (DOCX)', () => {
+	const DOC = 'Before the picture.\n\n![]()\n\nAfter the picture.';
+
+	function docxRequest(images: { format: 'png' | 'jpg' | null; bytes: Uint8Array | null }[]) {
+		const input = [{ offset: 5, body: 'a note', author: 'You', createdAt: 1 }];
+		return {
+			fileName: 'd.docx',
+			title: 'd.docx — Document Notes Report',
+			pageSize: 'Letter',
+			generatedAtDisplay: '2024-01-01 12:00 PM',
+			fileBytes: xlsxFixtureBytes,
+			mode: 'full',
+			segments: buildDocumentSegments(DOC, input, { imageCount: images.length }),
+			noteList: buildNoteListEntries(input),
+			images
+		} as DocumentNotesBuildRequest;
+	}
+
+	it('embeds the image into the generated PDF at its position', async () => {
+		const result = await buildDocumentNotesReport(
+			docxRequest([{ format: 'png', bytes: TINY_PNG }]),
+			fontBytesOverride
+		);
+		const { PDFDocument, PDFName } = await import('pdf-lib');
+		const out = await PDFDocument.load(result.pdfBytes);
+		const xobjects = out.getPages()[0].node.Resources()?.lookup(PDFName.of('XObject'));
+		expect(xobjects).toBeTruthy();
+		const text = await extractAllText(result.pdfBytes);
+		expect(text).toContain('Before');
+		expect(text).toContain('After');
+		expect(text).not.toContain('![]()');
+	});
+
+	it('draws a placeholder for an image whose format could not be converted', async () => {
+		const result = await buildDocumentNotesReport(
+			docxRequest([{ format: null, bytes: null }]),
+			fontBytesOverride
+		);
+		const text = await extractAllText(result.pdfBytes);
+		expect(text).toContain('[image not supported]');
+	});
+
+	it('drops the tokens (no images, no stray markup) when the image count does not match', async () => {
+		const result = await buildDocumentNotesReport(docxRequest([]), fontBytesOverride);
+		const text = await extractAllText(result.pdfBytes);
+		expect(text).not.toContain('![]()');
+		expect(text).not.toContain('[image not supported]');
+		expect(text).toContain('Before');
+	});
+});
+
+describe('buildDocumentNotesReport — tag placement on rotated / cropped pages', () => {
+	/** One page with the given rotation and optional crop box; returns the source bytes. */
+	async function oddPage(rotation: 0 | 90 | 180 | 270, crop?: [number, number, number, number]) {
+		const { PDFDocument, StandardFonts, degrees } = await import('pdf-lib');
+		const doc = await PDFDocument.create();
+		const font = await doc.embedFont(StandardFonts.Helvetica);
+		const page = doc.addPage([600, 800]);
+		page.drawText('content', { x: 100, y: 400, size: 12, font });
+		if (crop) page.setCropBox(...crop);
+		page.setRotation(degrees(rotation));
+		const out = await doc.save();
+		return out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength) as ArrayBuffer;
+	}
+
+	/** Where pdf.js says the [1] tag text actually is, in DISPLAYED coordinates (0,0 = top-left). */
+	async function displayedTagPosition(bytes: Uint8Array) {
+		const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+		const doc = await pdfjs.getDocument({ data: bytes }).promise;
+		const page = await doc.getPage(1);
+		const vp = page.getViewport({ scale: 1 });
+		const content = await page.getTextContent();
+		const tag = content.items.find((it) => 'str' in it && (it.str as string).includes('[1]')) as
+			| { transform: number[]; width: number; height: number }
+			| undefined;
+		if (!tag) return null;
+		// transform maps text space -> viewport via the viewport transform
+		// viewport.transform is [a, b, c, d, e, f]: x' = a*x + c*y + e, y' = b*x + d*y + f
+		const [a, b, c, d, e, f] = vp.transform as number[];
+		const tx = tag.transform[4];
+		const ty = tag.transform[5];
+		const x = a * tx + c * ty + e;
+		const y = b * tx + d * ty + f;
+		return { x, y, width: vp.width, height: vp.height };
+	}
+
+	const place = (xFrac: number, yFrac: number) =>
+		[
+			{
+				numbers: [1],
+				pageNumber: 1,
+				x: null,
+				y: null,
+				size: 0,
+				fractions: { xFrac, yFrac, anchor: 'center' as const }
+			}
+		] as never;
+
+	for (const rotation of [0, 90, 180, 270] as const) {
+		it(`puts an exact click at the same displayed spot on a ${rotation} degree page`, async () => {
+			const src = await oddPage(rotation);
+			const result = await buildDocumentNotesReport(
+				overlayRequest(src, { placements: place(0.25, 0.4) }),
+				fontBytesOverride
+			);
+			const pos = await displayedTagPosition(result.pdfBytes);
+			expect(pos).not.toBeNull();
+			// The tag is centred on the click, so its text sits within ~a tag-width of it.
+			expect(Math.abs(pos!.x / pos!.width - 0.25)).toBeLessThan(0.06);
+			expect(Math.abs(pos!.y / pos!.height - 0.4)).toBeLessThan(0.06);
+		});
+	}
+
+	it('places the tag inside the visible area of a cropped page', async () => {
+		const src = await oddPage(0, [100, 200, 300, 400]); // visible 300x400 starting at (100,200)
+		const result = await buildDocumentNotesReport(
+			overlayRequest(src, { placements: place(0.5, 0.5) }),
+			fontBytesOverride
+		);
+		const pos = await displayedTagPosition(result.pdfBytes);
+		expect(pos).not.toBeNull();
+		expect(pos!.width).toBeCloseTo(300, 0);
+		expect(Math.abs(pos!.x / pos!.width - 0.5)).toBeLessThan(0.08);
+		expect(Math.abs(pos!.y / pos!.height - 0.5)).toBeLessThan(0.08);
+	});
+});

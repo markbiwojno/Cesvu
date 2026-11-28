@@ -1,4 +1,4 @@
-<script lang="ts">
+﻿<script lang="ts">
 	import { untrack, tick } from 'svelte';
 	import { workspace } from '$lib/stores/workspace.svelte.js';
 
@@ -1839,48 +1839,13 @@
 	// ============================================================
 
 	/**
-	 * Normalize extracted contract text for even, block-like reading.
-	 *
-	 * PDF/DOCX text extraction inserts a hard "\n" at every VISUAL line wrap, so
-	 * the raw text is full of mid-sentence breaks that the highlighter (rendered
-	 * with `whitespace: pre-line`) would reproduce as a ragged column. We collapse
-	 * those SOFT (single) newlines back into spaces while PRESERVING real
-	 * paragraph breaks (runs of 2+ newlines → a single blank line). The result
-	 * reflows as full-width justified paragraphs.
-	 *
-	 * This runs at the SINGLE source that feeds BOTH the rendered text and the
-	 * character offsets stored per clause (clauseStore slices THIS string), so the
-	 * normalization keeps offsets perfectly self-consistent — no remapping needed.
+	 * Extracted plain text for the current file (drives lens detection). Now
+	 * sourced from workspace.svelte.ts's shared getter (which runs the SAME
+	 * normalizeContractText() normalization) so this component and any other
+	 * consumer (e.g. GenerateReportModal's Document Notes Report) can never
+	 * drift out of sync on offsets.
 	 */
-	function normalizeContractText(raw: string): string {
-		return (
-			raw
-				// Normalize line endings first so the newline runs are uniform.
-				.replace(/\r\n?/g, '\n')
-				// Protect paragraph breaks: collapse 2+ newlines (optionally with
-				// surrounding spaces) to a sentinel we restore after soft-wrap removal.
-				.replace(/[ \t]*\n[ \t]*\n[ \t]*\n*/g, '\u0000')
-				// Soft wraps: a lone newline mid-paragraph → a single space.
-				.replace(/[ \t]*\n[ \t]*/g, ' ')
-				// Restore paragraph breaks.
-				.replace(/\u0000/g, '\n\n')
-				// Collapse any runs of spaces/tabs introduced by the joins.
-				.replace(/[ \t]{2,}/g, ' ')
-		);
-	}
-
-	/** Extracted plain text for the current file (drives lens detection). */
-	const documentText = $derived.by<string>(() => {
-		const f = workspace.file;
-		if (!f) return '';
-		if (f.type === 'txt' || f.type === 'md') return (f.parsedData as string) ?? '';
-		// PDF/DOCX extraction inserts soft line-wrap newlines — normalize them so
-		// the contract reads as even, justified blocks (offsets stay consistent
-		// because this is the SAME string the clause store slices).
-		if (f.type === 'docx' || f.type === 'pdf')
-			return normalizeContractText((f.parsedData as StructuredText)?.text ?? '');
-		return ''; // csv/excel → spreadsheet lens, text not consulted
-	});
+	const documentText = $derived(workspace.documentText);
 
 	/** Effective lens: manual override wins over auto-detection (from the store). */
 	const effectiveLens = $derived<Lens | null>(workspace.effectiveLens);

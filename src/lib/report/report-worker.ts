@@ -30,9 +30,15 @@ import {
 import {
 	buildReportPdf,
 	buildColumnVisualPdf,
+	buildDocumentNotesPdf,
+	buildPdfNotesOverlay,
 	type ReportPdfInput,
 	type ReportTableSection,
-	type ColumnVisualInput
+	type ColumnVisualInput,
+	type DocumentSegment,
+	type DocumentImage,
+	type PdfTagPlacement,
+	type NoteListEntry
 } from './pdf-writer.js';
 import {
 	buildContractSettingsLines,
@@ -215,6 +221,68 @@ export interface ContractBuildResult {
 	replacedCharacterCount: number;
 	clauseCount: number;
 	sha256Full: string;
+}
+
+/**
+ * Request for the "Document Notes Report" (txt/md/docx/non-contract PDF).
+ * Same division of labor as CellCommentaryBuildRequest: the caller
+ * (generate-report.ts, invoked from GenerateReportModal.svelte) has already
+ * built the table section via document-notes-report.ts's pure helpers — this
+ * worker only lays out, draws, and saves the PDF.
+ */
+interface DocumentNotesRequestBase {
+	fileName: string;
+	title: string;
+	pageSize: 'Letter' | 'A4';
+	generatedAtDisplay: string;
+	/** Original, uncapped file bytes — used only for the SHA-256 footer hash. */
+	fileBytes: ArrayBuffer;
+}
+
+/** Excerpts mode: just the notes table (Excerpt + Note), pre-built by the caller. */
+export interface DocumentNotesExcerptsRequest extends DocumentNotesRequestBase {
+	mode: 'excerpts';
+	section: ReportTableSection;
+}
+
+/**
+ * Full-document mode (the default): the whole document with a yellow [n] tag
+ * at each note's pin position, then the notes listed in full. `segments`
+ * (text runs + markers) and `noteList` are pre-built by the caller via
+ * document-notes-report.ts's pure helpers.
+ */
+export interface DocumentNotesFullRequest extends DocumentNotesRequestBase {
+	mode: 'full';
+	segments: DocumentSegment[];
+	noteList: NoteListEntry[];
+	/** DOCX: images referenced by `image` segments, in order. */
+	images?: DocumentImage[];
+}
+
+/**
+ * Full-document mode for a PDF: the ORIGINAL pages (`fileBytes`) with yellow
+ * tags drawn at `placements`, plus appended notes pages. `segments` is the
+ * text-reflow equivalent, used only if the source PDF can't be opened (e.g.
+ * encrypted) — the result then reports `fallback: 'reflow'`.
+ */
+export interface DocumentNotesPdfOverlayRequest extends DocumentNotesRequestBase {
+	mode: 'pdf-overlay';
+	placements: PdfTagPlacement[];
+	noteList: NoteListEntry[];
+	segments: DocumentSegment[];
+}
+
+export type DocumentNotesBuildRequest =
+	| DocumentNotesExcerptsRequest
+	| DocumentNotesFullRequest
+	| DocumentNotesPdfOverlayRequest;
+
+export interface DocumentNotesBuildResult {
+	pdfBytes: Uint8Array;
+	replacedCharacterCount: number;
+	sha256Full: string;
+	/** Set when the PDF overlay couldn't be used and the text reflow was produced instead. */
+	fallback?: 'reflow';
 }
 
 /** Build stage reported to the caller — drives the modal's progress UI. */
@@ -818,6 +886,128 @@ export async function buildContractReport(
 	return { pdfBytes: bytes, replacedCharacterCount, clauseCount: profile.clauses.length, sha256Full };
 }
 
+/**
+ * Build pipeline for the "Document Notes Report". The table section
+ * (Page/Excerpt/Note, in reading order) is already built by the caller via
+ * document-notes-report.ts's pure helpers — this function just hashes the
+ * file, wraps it as a single-section ReportPdfInput, and draws it with the
+ * same table renderer the Cell Commentary Report uses.
+ */
+export async function buildDocumentNotesReport(
+	request: DocumentNotesBuildRequest,
+	fontBytesOverride?: { regular: ArrayBuffer; bold: ArrayBuffer },
+	onProgress?: (progress: ReportProgress) => void
+): Promise<DocumentNotesBuildResult> {
+	onProgress?.({ stage: 'reading', processed: 0, total: 0 });
+	const sha256Full = await sha256Hex(request.fileBytes);
+	onProgress?.({ stage: 'reading', processed: 1, total: 1 });
+
+	const { regular: regularBytes, bold: boldBytes } =
+		fontBytesOverride ??
+		(await (async () => {
+			const [regular, bold] = await Promise.all([
+				fetchFontBytes(notoRegularUrl),
+				fetchFontBytes(notoBoldUrl)
+			]);
+			return { regular, bold };
+		})());
+
+	const reportProgress = (drawn: number, total: number) => {
+		if (drawn >= total) onProgress?.({ stage: 'saving', processed: 0, total: 0 });
+		else onProgress?.({ stage: 'drawing', processed: drawn, total });
+	};
+
+	if (request.mode === 'pdf-overlay') {
+		try {
+			const { bytes, replacedCharacterCount } = await buildPdfNotesOverlay(
+				{
+					title: request.title,
+					fileName: request.fileName,
+					generatedAtDisplay: request.generatedAtDisplay,
+					sha256Full,
+					settingsLines: [
+						`Notes: ${request.noteList.length.toLocaleString()}`,
+						'Content: Original pages with notes marked in place',
+						`SHA-256: ${sha256Full}`
+					],
+					pageSize: request.pageSize,
+					sourceBytes: request.fileBytes,
+					placements: request.placements,
+					notes: request.noteList
+				},
+				{ regular: regularBytes, bold: boldBytes },
+				reportProgress
+			);
+			return { pdfBytes: bytes, replacedCharacterCount, sha256Full };
+		} catch {
+			// The source PDF couldn't be opened/annotated (encrypted, corrupt,
+			// unsupported) — produce the text reflow instead and say so.
+			const { bytes, replacedCharacterCount } = await buildDocumentNotesPdf(
+				{
+					title: request.title,
+					fileName: request.fileName,
+					generatedAtDisplay: request.generatedAtDisplay,
+					sha256Full,
+					settingsLines: [
+						`Notes: ${request.noteList.length.toLocaleString()}`,
+						'Content: Full document, notes marked in place (text only)',
+						`SHA-256: ${sha256Full}`
+					],
+					pageSize: request.pageSize,
+					segments: request.segments,
+					notes: request.noteList
+				},
+				{ regular: regularBytes, bold: boldBytes },
+				reportProgress
+			);
+			return { pdfBytes: bytes, replacedCharacterCount, sha256Full, fallback: 'reflow' };
+		}
+	}
+
+	if (request.mode === 'full') {
+		const { bytes, replacedCharacterCount } = await buildDocumentNotesPdf(
+			{
+				title: request.title,
+				fileName: request.fileName,
+				generatedAtDisplay: request.generatedAtDisplay,
+				sha256Full,
+				settingsLines: [
+					`Notes: ${request.noteList.length.toLocaleString()}`,
+					'Content: Full document, notes marked in place',
+					`SHA-256: ${sha256Full}`
+				],
+				pageSize: request.pageSize,
+				segments: request.segments,
+				notes: request.noteList,
+				images: request.images
+			},
+			{ regular: regularBytes, bold: boldBytes },
+			reportProgress
+		);
+		return { pdfBytes: bytes, replacedCharacterCount, sha256Full };
+	}
+
+	const pdfInput: ReportPdfInput = {
+		title: request.title,
+		fileName: request.fileName,
+		generatedAtDisplay: request.generatedAtDisplay,
+		sha256Full,
+		settingsLines: [`Notes: ${request.section.lines.length.toLocaleString()}`, `SHA-256: ${sha256Full}`],
+		kpiLines: [],
+		warnings: [],
+		pageSize: request.pageSize,
+		sections: [request.section]
+	};
+
+	const { bytes, replacedCharacterCount } = await buildReportPdf(
+		pdfInput,
+		{ regular: regularBytes, bold: boldBytes },
+		reportProgress
+	);
+
+	return { pdfBytes: bytes, replacedCharacterCount, sha256Full };
+}
+
 // ============================================================
 // Worker protocol — only wired up when actually running as a Worker.
 // Guarded so this module can also be imported directly in tests/Node.
@@ -833,7 +1023,8 @@ if (typeof self !== 'undefined' && typeof (self as unknown as { postMessage?: un
 				| CellCommentaryBuildRequest
 				| DuplicationBuildRequest
 				| OutlierBuildRequest
-				| ContractBuildRequest;
+				| ContractBuildRequest
+				| DocumentNotesBuildRequest;
 		};
 		if (msg?.type === 'build-contract' && msg.request) {
 			buildContractReport(msg.request as ContractBuildRequest, undefined, (progress) => {
@@ -875,6 +1066,25 @@ if (typeof self !== 'undefined' && typeof (self as unknown as { postMessage?: un
 		}
 		if (msg?.type === 'build-cell-commentary' && msg.request) {
 			buildCellCommentaryReport(msg.request as CellCommentaryBuildRequest, undefined, (progress) => {
+				(self as unknown as Worker).postMessage({ type: 'progress', id: msg.id, ...progress });
+			})
+				.then((result) => {
+					(self as unknown as Worker).postMessage(
+						{ type: 'done', id: msg.id, ...result },
+						[result.pdfBytes.buffer]
+					);
+				})
+				.catch((err) => {
+					(self as unknown as Worker).postMessage({
+						type: 'error',
+						id: msg.id,
+						message: err instanceof Error ? err.message : String(err)
+					});
+				});
+			return;
+		}
+		if (msg?.type === 'build-document-notes' && msg.request) {
+			buildDocumentNotesReport(msg.request as DocumentNotesBuildRequest, undefined, (progress) => {
 				(self as unknown as Worker).postMessage({ type: 'progress', id: msg.id, ...progress });
 			})
 				.then((result) => {

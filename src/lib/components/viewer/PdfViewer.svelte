@@ -26,6 +26,8 @@
 	import ErrorBanner from '$lib/components/common/ErrorBanner.svelte';
 	import { workspace } from '$lib/stores/workspace.svelte.js';
 	import { notesStore } from '$lib/stores/notesStore.svelte.js';
+	import type { PdfPinPosition } from '$lib/schema.js';
+	import { pagePositionFromClick } from '$lib/report/pdf-viewer-geometry.js';
 
 	interface Props {
 		/** Raw PDF bytes (the display pipeline never touches extracted text). */
@@ -329,6 +331,19 @@
 	}
 
 
+	/**
+	 * The page + position (fractions of the page, from its top-left) a click
+	 * landed on, or undefined when it hit the gap between pages / the padding.
+	 * Measured from the live slot rectangles, so it doesn't depend on zoom or
+	 * scroll position.
+	 */
+	function pinPositionAt(e: MouseEvent): PdfPinPosition | undefined {
+		if (!scrollEl) return undefined;
+		const slotEls = scrollEl.querySelectorAll<HTMLElement>('.pdf-page-slot');
+		const rects = Array.from(slotEls, (el) => el.getBoundingClientRect());
+		return pagePositionFromClick(rects, e.clientX, e.clientY) ?? undefined;
+	}
+
 	/** In Notes mode, a click that ISN'T a text selection drops a pin at the
 	 *  proportional offset for that vertical position. */
 	function handleSurfaceClick(e: MouseEvent) {
@@ -347,7 +362,9 @@
 		// mapping (see the docstring on the docTextLength prop above). Used to
 		// warn/checkmark when this note is later viewed in the contract lens
 		// (or vice-versa), where the two lenses' pin placement precision differs.
-		const note = notesStore.addNote(offset, '', 'document');
+		// Also save WHERE on the page the click landed. `offset` above is only a
+		// proportional estimate; the Document Notes Report uses this exact spot.
+		const note = notesStore.addNote(offset, '', 'document', pinPositionAt(e));
 		flashedNoteId = note.id;
 		setTimeout(() => {
 			if (flashedNoteId === note.id) flashedNoteId = null;

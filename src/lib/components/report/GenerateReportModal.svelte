@@ -23,6 +23,7 @@
 		generateDuplicationReport,
 		generateOutlierReport,
 		generateContractReport,
+		generateDocumentNotesReport,
 		type GenerateReportResult,
 		type GenerateReportHandle,
 		type GenerateColumnVisualResult,
@@ -35,7 +36,11 @@
 		type GenerateOutlierHandle,
 		type GenerateContractResult,
 		type GenerateContractHandle,
+		type GenerateDocumentNotesResult,
+		type GenerateDocumentNotesHandle,
 		type ContractNoteInput,
+		type DocumentNoteInput,
+		type DocumentNotesBuildRequest,
 		type ReportProgress,
 		type ColumnVisualInput
 	} from '$lib/report/generate-report.js';
@@ -60,13 +65,21 @@
 	} from '$lib/report/cell-commentary-report.js';
 	import type { DuplicationDetail } from '$lib/report/duplication-report.js';
 	import type { OutlierSensitivity, OutlierReportDetail } from '$lib/report/outlier-report.js';
+	import {
+		buildDocumentNoteRows,
+		buildDocumentNoteSection,
+		buildDocumentSegments,
+		buildNoteListEntries
+	} from '$lib/report/document-notes-report.js';
+	import { computePdfPlacements } from '$lib/report/pdf-note-extract.js';
+	import { extractDocxImages } from '$lib/report/docx-images.js';
 
 	interface Props {
 		onclose: () => void;
 	}
 	let { onclose }: Props = $props();
 
-	type ReportType = 'summary' | 'column-visual' | 'cell-commentary' | 'duplication' | 'outlier' | 'contract';
+	type ReportType = 'summary' | 'column-visual' | 'cell-commentary' | 'duplication' | 'outlier' | 'contract' | 'document-notes';
 	type Phase =
 		| 'type'
 		| 'options'
@@ -75,6 +88,7 @@
 		| 'duplication-options'
 		| 'outlier-options'
 		| 'contract-options'
+		| 'document-notes-options'
 		| 'generating'
 		| 'done'
 		| 'error';
@@ -107,7 +121,29 @@
 	// built (mirrors the "only show when relevant" pattern used for the
 	// Cell Commentary / Outlier cards above).
 	const isContractLens = $derived(workspace.effectiveLens === 'contract');
+	/** CSV/Excel — gates the five spreadsheet-only report cards. */
+	const isTabularFile = $derived(
+		workspace.file?.type === 'csv' || workspace.file?.type === 'excel'
+	);
 	const contractProfile = $derived(workspace.contractProfile);
+
+	// ── Document Notes Report availability ───────────────────────────────
+	// Offered whenever the DOCUMENT lens is active (txt/md/docx, or a PDF
+	// NOT classified as a contract) — i.e. neither the tabular workbench
+	// nor the contract lens. Mirrors the Contract Risk Report's own
+	// isContractLens gating, just for the sibling lens. Only prose notes
+	// qualify (cell notes have no document-text offset); at least one must
+	// exist for the card to be enabled (same pattern as hasCellNotes).
+	const isDocumentLens = $derived(!isContractLens && !isTabularFile);
+	const documentProseNotes = $derived(notesStore.notes.filter((n) => n.anchor.kind === 'prose'));
+	const hasDocumentNotes = $derived(documentProseNotes.length > 0);
+	/** PDF page count, when the open file is a PDF — drives the report's
+	 *  approximate "Page (approx.)" column (null for txt/md/docx). */
+	const documentPageCount = $derived(
+		workspace.file?.type === 'pdf'
+			? ((workspace.file.parsedData as { pageCount?: number })?.pageCount ?? null)
+			: null
+	);
 
 	// ── Column Visual Analysis state ─────────────────────────────────────
 	// Any column can be added fresh (not tied to the dashboard's "loaded"
@@ -310,9 +346,8 @@
 	let sortColumn = $state<string | null>(null);
 	let detail = $state<'summary' | 'summary-and-detail'>('summary-and-detail');
 	let pageSize = $state<'Letter' | 'A4'>(
-		/en-(us|ca)/i.test(typeof navigator !== 'undefined' ? navigator.language : 'en-US')
-			? 'Letter'
-			: 'A4'
+		// A4 is the default for every report type (Letter stays selectable).
+		'A4'
 	);
 
 	const groupCountPreview = $derived.by(() => {
@@ -364,6 +399,7 @@
 		| GenerateDuplicationHandle
 		| GenerateOutlierHandle
 		| GenerateContractHandle
+		| GenerateDocumentNotesHandle
 		| null = null;
 	let visualResult = $state<GenerateColumnVisualResult | null>(null);
 
@@ -675,6 +711,115 @@
 		}
 	}
 
+	let documentNotesResult = $state<GenerateDocumentNotesResult | null>(null);
+	/** 'full' (default) = whole document with notes marked in place;
+	 *  'excerpts' = just the notes table with surrounding-text excerpts. */
+	let documentNotesMode = $state<'full' | 'excerpts'>('full');
+	/** Full mode on a very long document can run to hundreds of pages. */
+	const LARGE_DOCUMENT_CHARS = 500_000;
+	/** A PDF is annotated in memory page by page; very large ones are slow and memory-hungry. */
+	const LARGE_PDF_BYTES = 50 * 1024 * 1024;
+	const isLargeDocument = $derived(
+		workspace.file?.type === 'pdf'
+			? (workspace.file.rawContent?.byteLength ?? 0) > LARGE_PDF_BYTES
+			: workspace.documentText.length > LARGE_DOCUMENT_CHARS
+	);
+
+	async function generateDocumentNotes() {
+		const file = workspace.file;
+		if (!file || !hasDocumentNotes) return;
+
+		phase = 'generating';
+		progressStage = 'reading';
+		progressProcessed = 0;
+		progressTotal = 0;
+		try {
+			const notes: DocumentNoteInput[] = documentProseNotes.map((n) => {
+				const anchor = n.anchor as { offset: number; pdf?: DocumentNoteInput['pdf'] };
+				return {
+					offset: anchor.offset,
+					body: n.body,
+					author: n.author,
+					createdAt: n.createdAt,
+					createdInLens: n.createdInLens,
+					pdf: anchor.pdf
+				};
+			});
+			const common = {
+				fileName: file.name,
+				title: `${file.name} — Document Notes Report`,
+				pageSize,
+				generatedAtDisplay: new Date().toLocaleString(),
+				fileBytes: file.rawContent
+			};
+			const docText = workspace.documentText;
+			let request: DocumentNotesBuildRequest;
+			if (documentNotesMode === 'excerpts') {
+				request = {
+					...common,
+					mode: 'excerpts',
+					section: buildDocumentNoteSection(
+						buildDocumentNoteRows(notes, docText, documentPageCount)
+					)
+				};
+			} else if (file.type === 'pdf') {
+				// Original pages + overlaid tags. Positions are resolved here on the
+				// main thread (pdf.js); the worker only receives plain data. The text
+				// reflow rides along as the fallback for a PDF pdf-lib can't open.
+				const pdfPages = (file.parsedData as { pages?: { pageNumber: number; text: string }[] }).pages ?? [];
+				const { placements } = await computePdfPlacements(
+					file.rawContent,
+					docText,
+					notes,
+					pdfPages
+				);
+				request = {
+					...common,
+					mode: 'pdf-overlay',
+					placements,
+					noteList: buildNoteListEntries(notes),
+					segments: buildDocumentSegments(docText, notes)
+				};
+			} else if (file.type === 'docx') {
+				const images = await extractDocxImages(file.rawContent);
+				request = {
+					...common,
+					mode: 'full',
+					segments: buildDocumentSegments(docText, notes, { imageCount: images.length }),
+					noteList: buildNoteListEntries(notes),
+					images
+				};
+			} else {
+				request = {
+					...common,
+					mode: 'full',
+					segments: buildDocumentSegments(docText, notes),
+					noteList: buildNoteListEntries(notes)
+				};
+			}
+
+			const handle = generateDocumentNotesReport(
+				request,
+				(progress) => {
+					progressStage = progress.stage;
+					progressProcessed = progress.processed;
+					progressTotal = progress.total;
+				}
+			);
+			activeHandle = handle;
+			documentNotesResult = await handle.promise;
+			activeHandle = null;
+			downloadPdf();
+			phase = 'done';
+		} catch (err) {
+			activeHandle = null;
+			if (phase === 'generating') {
+				error = err instanceof Error ? err.message : String(err);
+				phase = 'error';
+			}
+		}
+	}
+
 	function cancelGenerate() {
 		activeHandle?.cancel();
 		activeHandle = null;
@@ -690,7 +835,9 @@
 							? 'outlier-options'
 							: reportType === 'contract'
 								? 'contract-options'
-								: 'options';
+								: reportType === 'document-notes'
+									? 'document-notes-options'
+									: 'options';
 	}
 
 	function downloadPdf() {
@@ -705,7 +852,9 @@
 							? outlierResult?.pdfBytes
 							: reportType === 'contract'
 								? contractResult?.pdfBytes
-								: result?.pdfBytes;
+								: reportType === 'document-notes'
+									? documentNotesResult?.pdfBytes
+									: result?.pdfBytes;
 		if (!bytes) return;
 		const suffix =
 			reportType === 'column-visual'
@@ -718,7 +867,9 @@
 							? 'data-outlier-analysis'
 							: reportType === 'contract'
 								? 'contract-risk-report'
-								: 'summary-report';
+								: reportType === 'document-notes'
+									? 'document-notes-report'
+									: 'summary-report';
 		const blob = new Blob([bytes as BlobPart], { type: 'application/pdf' });
 		const url = URL.createObjectURL(blob);
 		const a = document.createElement('a');
@@ -740,7 +891,7 @@
 		<div class="space-y-3">
 			<p class="text-sm text-gray-600 dark:text-gray-400">Choose what kind of report to generate.</p>
 
-			{#if !isContractLens}
+			{#if isTabularFile}
 			<button
 				type="button"
 				onclick={() => { reportType = 'column-visual'; phase = 'column-visual-options'; }}
@@ -840,6 +991,29 @@
 						<div class="font-semibold text-sm text-gray-700 dark:text-gray-300">Contract Risk Report</div>
 						<p class="text-xs text-gray-500 dark:text-gray-500 mt-1">
 							Finish marking clauses to unlock this report.
+						</p>
+					</div>
+				{/if}
+			{/if}
+
+			{#if isDocumentLens}
+				{#if hasDocumentNotes}
+					<button
+						type="button"
+						onclick={() => { reportType = 'document-notes'; phase = 'document-notes-options'; }}
+						class="w-full text-left p-4 rounded-xl border border-blue-300 dark:border-blue-700 bg-blue-50 dark:bg-blue-950/30 hover:bg-blue-100 dark:hover:bg-blue-900/40 transition-colors"
+					>
+						<div class="font-semibold text-sm text-gray-900 dark:text-white">Document Notes Report</div>
+						<p class="text-xs text-gray-600 dark:text-gray-400 mt-1">
+							Your whole document with each note marked in place, plus a list of
+							all your notes. Or choose a short notes-and-excerpts table instead.
+						</p>
+					</button>
+				{:else}
+					<div class="w-full text-left p-4 rounded-xl border border-gray-200 dark:border-slate-800 opacity-60 cursor-not-allowed">
+						<div class="font-semibold text-sm text-gray-700 dark:text-gray-300">Document Notes Report</div>
+						<p class="text-xs text-gray-500 dark:text-gray-500 mt-1">
+							Turn on Notes and drop a pin to unlock this report.
 						</p>
 					</div>
 				{/if}
@@ -1140,6 +1314,73 @@
 				</select>
 			</label>
 		</div>
+	{:else if phase === 'document-notes-options'}
+		<div class="space-y-4">
+			<fieldset class="space-y-2">
+				<legend class="text-xs font-medium text-gray-700 dark:text-gray-300">Report content</legend>
+				<label class="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-300">
+					<input type="radio" name="document-notes-mode" value="full" bind:group={documentNotesMode} class="mt-1" />
+					<span>
+						<span class="font-medium">Full document with notes highlighted</span>
+						<span class="block text-xs text-gray-500 dark:text-gray-400">
+							The whole document, with a yellow [n] tag at each note and every note listed in
+							full at the end.
+							{#if workspace.file?.type === 'pdf'}
+								Your original pages are kept exactly as they are, with the tags drawn on top;
+								tags sit exactly where you dropped them for notes made in the PDF viewer
+								from now on. Notes made earlier in the viewer are placed from their saved
+								height only, so they're approximate and sit in the left margin.
+							{:else if workspace.file?.type === 'docx'}
+								Rebuilt as text with the document's images in place — other formatting
+								(fonts, tables, columns) isn't preserved.
+							{:else if workspace.file?.type === 'md'}
+								Rebuilt as plain text — Markdown formatting isn't rendered and linked images
+								aren't included.
+							{:else}
+								Rebuilt as plain text.
+							{/if}
+						</span>
+					</span>
+				</label>
+				<label class="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-300">
+					<input type="radio" name="document-notes-mode" value="excerpts" bind:group={documentNotesMode} class="mt-1" />
+					<span>
+						<span class="font-medium">Notes with excerpts only</span>
+						<span class="block text-xs text-gray-500 dark:text-gray-400">
+							A short table: each note with a snippet of the surrounding text, in reading order.
+						</span>
+					</span>
+				</label>
+			</fieldset>
+
+			<p class="text-sm text-gray-600 dark:text-gray-400">
+				{documentProseNotes.length.toLocaleString()} note{documentProseNotes.length === 1 ? '' : 's'}
+				will be included. Tags and the notes list use the same numbers as the pins on screen.
+				{#if documentNotesMode === 'excerpts' && documentPageCount !== null}
+					Page numbers are approximate — matching the proportional position
+					used by the viewer's note pins.
+				{/if}
+			</p>
+			{#if documentNotesMode === 'full' && isLargeDocument}
+				<p class="text-xs text-amber-600 dark:text-amber-400">
+					{#if workspace.file?.type === 'pdf'}
+						⚠ This PDF is very large (over 50 MB) — annotating it uses a lot of memory and may be
+						slow or fail; if it does, a text-only copy is produced instead.
+					{:else}
+						⚠ This is a long document ({workspace.documentText.length.toLocaleString()} characters) —
+						the report may run to hundreds of pages and take a while to build.
+					{/if}
+				</p>
+			{/if}
+
+			<label class="block">
+				<span class="text-xs font-medium text-gray-700 dark:text-gray-300">Page size</span>
+				<select bind:value={pageSize} class="mt-1 w-full rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm px-2 py-1.5">
+					<option value="Letter">Letter</option>
+					<option value="A4">A4</option>
+				</select>
+			</label>
+		</div>
 	{:else if phase === 'options'}
 		<div class="space-y-4">
 			{#if isExcel && workbook && workbook.sheets.length > 1}
@@ -1280,7 +1521,9 @@
 									? generateOutlier
 									: reportType === 'contract'
 										? generateContract
-										: generate
+										: reportType === 'document-notes'
+											? generateDocumentNotes
+											: generate
 				}
 				class="rounded-lg bg-gray-100 px-3 py-1.5 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-200 dark:bg-slate-800 dark:text-gray-200 dark:hover:bg-slate-700"
 			>
@@ -1308,7 +1551,19 @@
 					{contractResult.clauseCount.toLocaleString()} clause{contractResult.clauseCount === 1 ? '' : 's'} included.
 				</p>
 			{/if}
-			{#if result && reportType !== 'column-visual' && reportType !== 'cell-commentary' && reportType !== 'duplication' && reportType !== 'outlier' && reportType !== 'contract' && result.replacedCharacterCount > 0}
+			{#if documentNotesResult && reportType === 'document-notes'}
+				<p class="text-xs text-gray-500 dark:text-gray-400 max-w-sm">
+					{documentProseNotes.length.toLocaleString()} note{documentProseNotes.length === 1 ? '' : 's'} included.
+				</p>
+				{#if documentNotesResult.fallback === 'reflow'}
+					<p class="text-xs text-amber-600 dark:text-amber-400 max-w-sm">
+						This PDF couldn't be annotated directly (it may be encrypted or damaged), so the
+						report is a text-only copy with your notes marked — the original pages and images
+						aren't included.
+					</p>
+				{/if}
+			{/if}
+			{#if result && reportType !== 'column-visual' && reportType !== 'cell-commentary' && reportType !== 'duplication' && reportType !== 'outlier' && reportType !== 'contract' && reportType !== 'document-notes' && result.replacedCharacterCount > 0}
 				<p class="text-xs text-amber-600 dark:text-amber-400 max-w-sm">
 					{result.replacedCharacterCount.toLocaleString()} character(s) could not be displayed and were replaced
 					with "?" — likely a non-Latin script (e.g. Japanese, Arabic) this report doesn't yet support.
@@ -1323,6 +1578,12 @@
 			{#if cellCommentaryResult && reportType === 'cell-commentary' && cellCommentaryResult.replacedCharacterCount > 0}
 				<p class="text-xs text-amber-600 dark:text-amber-400 max-w-sm">
 					{cellCommentaryResult.replacedCharacterCount.toLocaleString()} character(s) could not be displayed and were
+					replaced with "?" — likely a non-Latin script this report doesn't yet support.
+				</p>
+			{/if}
+			{#if documentNotesResult && reportType === 'document-notes' && documentNotesResult.replacedCharacterCount > 0}
+				<p class="text-xs text-amber-600 dark:text-amber-400 max-w-sm">
+					{documentNotesResult.replacedCharacterCount.toLocaleString()} character(s) could not be displayed and were
 					replaced with "?" — likely a non-Latin script this report doesn't yet support.
 				</p>
 			{/if}
@@ -1413,6 +1674,19 @@
 				<button
 					onclick={generateContract}
 					disabled={!contractProfile}
+					class="rounded-lg bg-green-600 px-4 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-green-500 disabled:opacity-50 disabled:cursor-not-allowed"
+				>
+					Generate
+				</button>
+			</div>
+		{:else if phase === 'document-notes-options'}
+			<div class="flex justify-between gap-2">
+				<button onclick={() => (phase = 'type')} class="rounded-lg px-3 py-1.5 text-xs font-medium text-gray-500 transition-colors hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200">
+					Back
+				</button>
+				<button
+					onclick={generateDocumentNotes}
+					disabled={!hasDocumentNotes}
 					class="rounded-lg bg-green-600 px-4 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-green-500 disabled:opacity-50 disabled:cursor-not-allowed"
 				>
 					Generate

@@ -334,6 +334,60 @@ let messageCount = $derived(messages.length);
 /** Effective lens: manual override wins over auto-detection. null until a file opens. */
 let effectiveLens = $derived<Lens | null>(lensOverride ?? detectedLens);
 
+/**
+ * Normalize extracted contract/document text for even, block-like reading.
+ *
+ * PDF/DOCX text extraction inserts a hard "\n" at every VISUAL line wrap, so
+ * the raw text is full of mid-sentence breaks that the highlighter (rendered
+ * with `whitespace: pre-line`) would reproduce as a ragged column. We collapse
+ * those SOFT (single) newlines back into spaces while PRESERVING real
+ * paragraph breaks (runs of 2+ newlines → a single blank line). The result
+ * reflows as full-width justified paragraphs.
+ *
+ * This runs at the SINGLE source that feeds BOTH the rendered text and the
+ * character offsets stored per clause/note (clauseStore/notesStore slice/
+ * reference THIS string), so the normalization keeps offsets perfectly
+ * self-consistent — no remapping needed. Exported (not just a DocumentPane
+ * local) so other consumers (e.g. the Document Notes Report) can derive the
+ * SAME text the user actually sees without duplicating this logic.
+ */
+export function normalizeContractText(raw: string): string {
+	return (
+		raw
+			// Normalize line endings first so the newline runs are uniform.
+			.replace(/\r\n?/g, '\n')
+			// Protect paragraph breaks: collapse 2+ newlines (optionally with
+			// surrounding spaces) to a sentinel we restore after soft-wrap removal.
+			.replace(/[ \t]*\n[ \t]*\n[ \t]*\n*/g, '\u0000')
+			// Soft wraps: a lone newline mid-paragraph → a single space.
+			.replace(/[ \t]*\n[ \t]*/g, ' ')
+			// Restore paragraph breaks.
+			.replace(/\u0000/g, '\n\n')
+			// Collapse any runs of spaces/tabs introduced by the joins.
+			.replace(/[ \t]{2,}/g, ' ')
+	);
+}
+
+/**
+ * Extracted plain text for the current file (drives lens detection AND the
+ * Document Notes Report's excerpt/page-estimate math). Single source of
+ * truth shared with DocumentPane.svelte's identical derivation — both read
+ * this getter so neither can drift out of sync with the other.
+ */
+let documentText = $derived.by<string>(() => {
+	const f = file;
+	if (!f) return '';
+	if (f.type === 'txt' || f.type === 'md') return (f.parsedData as string) ?? '';
+	// PDF/DOCX extraction inserts soft line-wrap newlines — normalize them so
+	// the contract reads as even, justified blocks (offsets stay consistent
+	// because this is the SAME string the clause store slices).
+	if (f.type === 'docx' || f.type === 'pdf')
+		return normalizeContractText(
+			(f.parsedData as import('$lib/types.js').StructuredText)?.text ?? ''
+		);
+	return ''; // csv/excel → spreadsheet lens, text not consulted
+});
+
 
 // ── Non-streaming Workbook path derived state ──────────────────────────────
 /** The currently-active sheet within the workbook, or null. */
@@ -1035,6 +1089,7 @@ export const workspace = {
 	get detectedLens() { return detectedLens; },
 	get lensOverride() { return lensOverride; },
 	get effectiveLens() { return effectiveLens; },
+	get documentText() { return documentText; },
 	get contractProfile() { return contractProfile; },
 	get contractProfileLoading() { return contractProfileLoading; },
 	get scrollToClauseId() { return scrollToClauseId; },

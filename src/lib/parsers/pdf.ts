@@ -18,60 +18,95 @@
 
 import type { ParsedFile, StructuredText, PdfPageText } from '$lib/types.js';
 
-interface RawTextItem {
+export interface RawTextItem {
 	str: string;
 	transform: number[];
+	/** Advance width of the item in PDF user-space units (pdf.js). */
+	width?: number;
+	/** Item height in PDF user-space units (pdf.js). */
+	height?: number;
 	/** pdf.js sets this true at soft line ends */
 	hasEOL?: boolean;
 }
 
+/** A text item with its position resolved, in reading order. */
+export interface PositionedTextItem {
+	str: string;
+	/** Left edge (PDF user space, origin bottom-left). */
+	x: number;
+	/** Baseline (PDF user space, larger y = higher on the page). */
+	y: number;
+	/** Advance width; 0 when pdf.js didn't report one. */
+	width: number;
+	/** Approximate font size. */
+	size: number;
+}
+
 /**
- * Sort one page's text items into reading order (top→bottom, then left→right)
- * and join into a single flat string.
+ * Sort one page's text items into reading order and group them into lines
+ * (top→bottom, then left→right within a line). This is THE single place
+ * reading order is decided: pageItemsToText() joins its output into the
+ * stored text, and the Document Notes Report's PDF overlay walks the same
+ * lines to map a character position in that text back to a spot on the page —
+ * so the two can never disagree about which character is which.
  *
  * pdf.js gives a 6-element transform [a, b, c, d, e, f] where e = x (left) and
  * f = y (baseline, origin bottom-left). Larger y = higher on the page.
  */
-export function pageItemsToText(items: RawTextItem[]): string {
-	const positioned = items
+export function orderPageItems(items: RawTextItem[]): PositionedTextItem[][] {
+	const positioned: PositionedTextItem[] = items
 		.filter((it) => typeof it.str === 'string' && it.str.length > 0)
 		.map((it) => ({
 			str: it.str,
 			x: it.transform?.[4] ?? 0,
-			y: it.transform?.[5] ?? 0
+			y: it.transform?.[5] ?? 0,
+			width: it.width ?? 0,
+			size: Math.abs(it.transform?.[3] ?? 0) || it.height || 0
 		}));
 
-	if (positioned.length === 0) return '';
+	if (positioned.length === 0) return [];
 
 	// Group into lines by Y (small tolerance), then order lines top→bottom and
 	// fragments within a line left→right.
 	const Y_TOLERANCE = 2; // points
 	positioned.sort((a, b) => (Math.abs(a.y - b.y) > Y_TOLERANCE ? b.y - a.y : a.x - b.x));
 
-	const lines: string[] = [];
+	const lines: PositionedTextItem[][] = [];
 	let currentY = positioned[0].y;
-	let current: { str: string; x: number }[] = [];
+	let current: PositionedTextItem[] = [];
 
 	const flush = () => {
 		if (current.length === 0) return;
 		current.sort((a, b) => a.x - b.x);
-		lines.push(current.map((c) => c.str).join(' ').replace(/\s+/g, ' ').trim());
+		lines.push(current);
 		current = [];
 	};
 
 	for (const item of positioned) {
 		if (current.length === 0 || Math.abs(item.y - currentY) <= Y_TOLERANCE) {
-			current.push({ str: item.str, x: item.x });
+			current.push(item);
 			if (current.length === 1) currentY = item.y;
 		} else {
 			flush();
-			current = [{ str: item.str, x: item.x }];
+			current = [item];
 			currentY = item.y;
 		}
 	}
 	flush();
 
-	return lines.filter((l) => l.length > 0).join('\n').trim();
+	return lines;
+}
+
+/**
+ * Sort one page's text items into reading order (top→bottom, then left→right)
+ * and join into a single flat string.
+ */
+export function pageItemsToText(items: RawTextItem[]): string {
+	return orderPageItems(items)
+		.map((line) => line.map((c) => c.str).join(' ').replace(/\s+/g, ' ').trim())
+		.filter((l) => l.length > 0)
+		.join('\n')
+		.trim();
 }
 
 /**

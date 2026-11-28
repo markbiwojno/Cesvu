@@ -20,10 +20,15 @@
  * IS real, per requirement) differs run to run.
  */
 
-import { PDFDocument, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
+import { PDFDocument, rgb, degrees, type PDFFont, type PDFPage } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import { buildCoverageSet, sanitizeForFont } from './font-coverage.js';
 import { wrapText, computeColumnWidths, shrinkColumnsToFit } from './pdf-layout.js';
+import {
+	pdfPointFromFractions,
+	userToDisplayFractions,
+	type PageBox
+} from './pdf-viewer-geometry.js';
 
 // Fixed PDF metadata dates (deterministic across runs). Arbitrary fixed
 // instant — NOT "now" — chosen as the app's own epoch-ish reference point.
@@ -663,3 +668,583 @@ function sanitizeVisualInput(
 		replacedCount
 	};
 }
+
+// ============================================================
+// "Document Notes Report" (full-document mode) — the whole document
+// reflowed as plain text, with a yellow [n] tag at each note's pin position
+// and the full note texts listed after the body.
+// ============================================================
+
+/**
+ * One run of the document: plain text, a marker tag for one or more notes,
+ * or an embedded image (`index` into DocumentNotesPdfInput.images).
+ */
+export type DocumentSegment =
+	| { kind: 'text'; text: string }
+	| { kind: 'marker'; numbers: number[] }
+	| { kind: 'image'; index: number };
+
+/**
+ * An image to place in the flow. `bytes` is PNG or JPEG data; null means the
+ * source format couldn't be converted (e.g. EMF/WMF) and a placeholder line
+ * is drawn instead.
+ */
+export interface DocumentImage {
+	format: 'png' | 'jpg' | null;
+	bytes: Uint8Array | null;
+}
+
+/**
+ * Where one note tag goes on a page of an ORIGINAL PDF (PDF user space,
+ * origin bottom-left). `x`/`y` are null when the exact spot couldn't be
+ * resolved — the tag is then stacked in the top margin of that page.
+ */
+export interface PdfTagPlacement {
+	numbers: number[];
+	/** 1-based page number. */
+	pageNumber: number;
+	x: number | null;
+	y: number | null;
+	/** Font size of the text the tag follows (0 when unknown). */
+	size: number;
+	/**
+	 * Position as fractions of the DISPLAYED page (from its top-left), used
+	 * instead of `x`/`y` when present. Resolved to PDF coordinates in the
+	 * writer, where the real page's rotation and crop box are known.
+	 * `anchor` says how the tag sits relative to that point: 'center' for an
+	 * exact click, 'left-margin' for a position derived from a note's offset
+	 * (no x was ever saved — drawn at the page's left edge, like the viewer pin).
+	 */
+	fractions?: { xFrac: number; yFrac: number; anchor: 'center' | 'left-margin' };
+}
+
+/** One entry in the end-of-document notes list. */
+export interface NoteListEntry {
+	number: number;
+	body: string;
+	/** Secondary line, e.g. "You · 1/2/2026, 3:04 PM". */
+	meta: string;
+}
+
+export interface DocumentNotesPdfInput {
+	title: string;
+	fileName: string;
+	generatedAtDisplay: string;
+	sha256Full: string;
+	settingsLines: string[];
+	pageSize: 'Letter' | 'A4';
+	segments: DocumentSegment[];
+	notes: NoteListEntry[];
+	/** Images referenced by `image` segments, in order. */
+	images?: DocumentImage[];
+}
+
+export interface DocumentNotesPdfResult {
+	bytes: Uint8Array;
+	replacedCharacterCount: number;
+	pageCount: number;
+}
+
+const DOC_LINE_HEIGHT = BODY_SIZE + 5;
+const MARKER_SIZE = BODY_SIZE - 1;
+const MARKER_COLOR = rgb(1, 0.9, 0.2);
+/** Document lines drawn between progress reports / yield points. */
+const DOC_YIELD_INTERVAL = 200;
+
+/** Draw a yellow-highlighted bold tag (e.g. "[3]") at (x, top-of-line y); returns its width. */
+function drawMarkerTag(page: PDFPage, label: string, x: number, lineTop: number, bold: PDFFont): number {
+	const w = bold.widthOfTextAtSize(label, MARKER_SIZE) + 4;
+	page.drawRectangle({
+		x,
+		y: lineTop - BODY_SIZE - 2,
+		width: w,
+		height: BODY_SIZE + 4,
+		color: MARKER_COLOR
+	});
+	drawTextLine(page, label, x + 2, lineTop - BODY_SIZE, MARKER_SIZE, bold, rgb(0, 0, 0));
+	return w;
+}
+
+/** Footer + "Page X of Y" on every page (same layout as the table reports). */
+function drawDocumentFooters(
+	pages: PageCursor[],
+	footerText: string,
+	regular: PDFFont
+): void {
+	pages.forEach((p, idx) => {
+		const footerY = MARGIN;
+		drawTextLine(p.page, footerText, MARGIN, footerY + 12, FOOTER_SIZE, regular, rgb(0.4, 0.4, 0.4));
+		const pageLabel = `Page ${idx + 1} of ${pages.length}`;
+		const labelWidth = regular.widthOfTextAtSize(pageLabel, FOOTER_SIZE);
+		drawTextLine(
+			p.page,
+			pageLabel,
+			p.page.getWidth() - MARGIN - labelWidth,
+			footerY + 12,
+			FOOTER_SIZE,
+			regular,
+			rgb(0.4, 0.4, 0.4)
+		);
+	});
+}
+
+
+/**
+ * Render the full-document variant of the Document Notes Report.
+ *
+ * Text is wrapped word by word into a flowing layout; each marker segment is
+ * drawn as bold `[n]` text over a yellow highlight at the current position.
+ * Each text segment is sanitized for the font on its own (the segments were
+ * cut from the ORIGINAL text, so a replaced character can never shift a
+ * marker's position). Progress is reported as characters laid out vs. total;
+ * a final callback with drawn >= total signals the save stage.
+ */
+export async function buildDocumentNotesPdf(
+	input: DocumentNotesPdfInput,
+	fontBytes: { regular: ArrayBuffer | Uint8Array; bold: ArrayBuffer | Uint8Array },
+	onProgress?: (drawn: number, total: number) => void
+): Promise<DocumentNotesPdfResult> {
+	const doc = await PDFDocument.create();
+	const { regular, bold, coverage } = await embedReportFonts(doc, fontBytes.regular, fontBytes.bold);
+
+	let replacedCount = 0;
+	const s = (text: string): string => {
+		const r = sanitizeForFont(text.replace(/\r/g, '').replace(/\t/g, '    '), coverage);
+		replacedCount += r.replacedCount;
+		return r.text;
+	};
+
+	const title = s(input.title);
+	doc.setTitle(title);
+	doc.setAuthor('Cesvu');
+	doc.setCreator('Cesvu');
+	doc.setProducer('Cesvu Report Generator');
+	doc.setCreationDate(FIXED_METADATA_DATE);
+	doc.setModificationDate(FIXED_METADATA_DATE);
+
+	const [pageWidth, pageHeight] = PAGE_SIZES[input.pageSize];
+	const contentWidth = pageWidth - MARGIN * 2;
+	const right = MARGIN + contentWidth;
+
+	const pages: PageCursor[] = [];
+	const newPage = (): PageCursor => {
+		const c = new PageCursor(doc.addPage([pageWidth, pageHeight]), pageHeight);
+		pages.push(c);
+		return c;
+	};
+	let cursor = newPage();
+
+	// ── Title + settings ───────────────────────────────────────────────
+	drawTextLine(cursor.page, title, cursor.left, cursor.y - TITLE_SIZE, TITLE_SIZE, bold, rgb(0, 0, 0));
+	cursor.y -= TITLE_SIZE + 14;
+	const settings = input.settingsLines.map(s);
+	if (settings.length > 0) {
+		drawTextLine(cursor.page, 'Settings', cursor.left, cursor.y - SECTION_SIZE, SECTION_SIZE, bold);
+		cursor.y -= SECTION_SIZE + 4;
+		for (const line of settings) {
+			for (const wrapped of wrapText(line, regular, BODY_SIZE, contentWidth)) {
+				drawTextLine(cursor.page, wrapped, cursor.left, cursor.y - BODY_SIZE, BODY_SIZE, regular);
+				cursor.y -= BODY_SIZE + LINE_GAP;
+			}
+		}
+		cursor.y -= 8;
+	}
+	drawTextLine(cursor.page, 'Document', cursor.left, cursor.y - SECTION_SIZE, SECTION_SIZE, bold);
+	cursor.y -= SECTION_SIZE + 8;
+
+	// ── Flowing body ──────────────────────────────────────────────────
+	const spaceWidth = regular.widthOfTextAtSize(' ', BODY_SIZE);
+	let x = MARGIN;
+	let linesDrawn = 0;
+	let charsDone = 0;
+	const totalChars = input.segments.reduce(
+		(sum, seg) => sum + (seg.kind === 'text' ? seg.text.length : 0),
+		0
+	);
+
+	/** Start a new line (new page when the current one is full). */
+	const lineBreak = async () => {
+		x = MARGIN;
+		cursor.y -= DOC_LINE_HEIGHT;
+		linesDrawn++;
+		if (!cursor.hasRoom(DOC_LINE_HEIGHT)) cursor = newPage();
+		if (linesDrawn % DOC_YIELD_INTERVAL === 0) {
+			onProgress?.(Math.min(charsDone, Math.max(0, totalChars - 1)), totalChars);
+			await yieldToEventLoop();
+		}
+	};
+
+	/** Draw `text` at the current position and advance x. */
+	const put = (text: string) => {
+		drawTextLine(cursor.page, text, x, cursor.y - BODY_SIZE, BODY_SIZE, regular);
+		x += regular.widthOfTextAtSize(text, BODY_SIZE);
+	};
+
+	const drawWord = async (word: string) => {
+		const w = regular.widthOfTextAtSize(word, BODY_SIZE);
+		if (x > MARGIN && x + w > right) await lineBreak();
+		if (w <= right - MARGIN) {
+			put(word);
+			return;
+		}
+		// A single token wider than a whole line: hard-split by character.
+		let chunk = '';
+		for (const ch of word) {
+			if (chunk !== '' && x + regular.widthOfTextAtSize(chunk + ch, BODY_SIZE) > right) {
+				put(chunk);
+				await lineBreak();
+				chunk = ch;
+			} else {
+				chunk += ch;
+			}
+		}
+		if (chunk !== '') put(chunk);
+	};
+
+
+	/** Embed + draw one image on its own line(s), scaled to fit the page. */
+	const drawImageSegment = async (index: number) => {
+		if (x > MARGIN) await lineBreak();
+		const img = input.images?.[index];
+		let embedded: Awaited<ReturnType<PDFDocument['embedPng']>> | null = null;
+		if (img?.bytes && img.format) {
+			try {
+				embedded =
+					img.format === 'png' ? await doc.embedPng(img.bytes) : await doc.embedJpg(img.bytes);
+			} catch {
+				embedded = null; // corrupt/unsupported data — fall through to the placeholder
+			}
+		}
+		if (!embedded) {
+			drawTextLine(
+				cursor.page,
+				'[image not supported]',
+				MARGIN,
+				cursor.y - BODY_SIZE,
+				BODY_SIZE,
+				regular,
+				rgb(0.5, 0.5, 0.5)
+			);
+			await lineBreak();
+			return;
+		}
+		const maxW = contentWidth;
+		const maxH = cursor.top - cursor.bottom;
+		const scale = Math.min(1, maxW / embedded.width, maxH / embedded.height);
+		const w = embedded.width * scale;
+		const h = embedded.height * scale;
+		if (!cursor.hasRoom(h)) cursor = newPage();
+		cursor.page.drawImage(embedded, { x: MARGIN, y: cursor.y - h, width: w, height: h });
+		cursor.y -= h;
+		x = MARGIN;
+		await lineBreak();
+	};
+
+	for (const seg of input.segments) {
+		if (seg.kind === 'image') {
+			await drawImageSegment(seg.index);
+			continue;
+		}
+		if (seg.kind === 'marker') {
+			const label = seg.numbers.map((n) => `[${n}]`).join('');
+			const w = bold.widthOfTextAtSize(label, MARKER_SIZE) + 4;
+			if (x > MARGIN && x + w > right) await lineBreak();
+			drawMarkerTag(cursor.page, label, x, cursor.y, bold);
+			x += w + 1;
+			continue;
+		}
+
+		const paragraphs = s(seg.text).split('\n');
+		for (let p = 0; p < paragraphs.length; p++) {
+			if (p > 0) await lineBreak();
+			const tokens = paragraphs[p].split(' ');
+			for (let k = 0; k < tokens.length; k++) {
+				// Every token after the first was preceded by a space; the
+				// first one continues straight on from the previous segment.
+				if (k > 0 && x > MARGIN) x += spaceWidth;
+				if (tokens[k] !== '') await drawWord(tokens[k]);
+			}
+		}
+		charsDone += seg.text.length;
+	}
+	onProgress?.(Math.max(0, totalChars - 1), totalChars);
+
+	// ── Notes list, on a fresh page ─────────────────────────────────────
+	if (input.notes.length > 0) {
+		cursor = newPage();
+		drawTextLine(cursor.page, 'Notes', cursor.left, cursor.y - SECTION_SIZE, SECTION_SIZE, bold);
+		cursor.y -= SECTION_SIZE + 10;
+		for (const note of input.notes) {
+			const bodyLines = wrapText(s(note.body), regular, BODY_SIZE, contentWidth - 24);
+			// Keep the tag + at least the first body line together.
+			if (!cursor.hasRoom(DOC_LINE_HEIGHT * 2 + 6)) cursor = newPage();
+
+			const w = drawMarkerTag(cursor.page, `[${note.number}]`, MARGIN, cursor.y, bold);
+			drawTextLine(
+				cursor.page,
+				s(note.meta),
+				MARGIN + w + 8,
+				cursor.y - BODY_SIZE,
+				BODY_SIZE,
+				regular,
+				rgb(0.4, 0.4, 0.4)
+			);
+			cursor.y -= DOC_LINE_HEIGHT;
+			for (const line of bodyLines) {
+				if (!cursor.hasRoom(DOC_LINE_HEIGHT)) cursor = newPage();
+				drawTextLine(cursor.page, line, MARGIN + 24, cursor.y - BODY_SIZE, BODY_SIZE, regular);
+				cursor.y -= DOC_LINE_HEIGHT;
+			}
+			cursor.y -= 6;
+		}
+	}
+	// Final callback (drawn >= total) tells report-worker.ts we're saving.
+	onProgress?.(totalChars, totalChars);
+
+	drawDocumentFooters(
+		pages,
+		s(`${input.fileName} · SHA-256 ${input.sha256Full.slice(0, 12)} · Generated ${input.generatedAtDisplay}`),
+		regular
+	);
+
+	const bytes = await doc.save();
+	return { bytes, replacedCharacterCount: replacedCount, pageCount: pages.length };
+}
+
+
+// ============================================================
+// "Document Notes Report", PDF variant — the ORIGINAL pages, untouched,
+// with a yellow [n] tag drawn over each note's position, followed by
+// appended pages carrying the settings block and the notes list.
+// ============================================================
+
+export interface PdfNotesOverlayInput {
+	title: string;
+	fileName: string;
+	generatedAtDisplay: string;
+	sha256Full: string;
+	settingsLines: string[];
+	pageSize: 'Letter' | 'A4';
+	/** The original PDF bytes to annotate. */
+	sourceBytes: ArrayBuffer | Uint8Array;
+	placements: PdfTagPlacement[];
+	notes: NoteListEntry[];
+}
+
+export interface PdfNotesOverlayResult {
+	bytes: Uint8Array;
+	replacedCharacterCount: number;
+	/** Pages in the original PDF (appended pages come after these). */
+	originalPageCount: number;
+}
+
+/** Draw every tag over its original page; returns once all are drawn. */
+async function drawPdfTags(
+	originalPages: PDFPage[],
+	placements: PdfTagPlacement[],
+	bold: PDFFont,
+	onProgress?: (drawn: number, total: number) => void
+): Promise<void> {
+	const topStack = new Map<number, number>(); // page → tags already stacked in its top margin
+	const total = placements.length;
+	let done = 0;
+	for (const p of placements) {
+		const page = originalPages[p.pageNumber - 1];
+		done++;
+		if (!page) continue;
+		const label = p.numbers.map((n) => `[${n}]`).join('');
+		const fontSize = Math.min(14, Math.max(6, (p.size || 10) * 0.8));
+		const w = bold.widthOfTextAtSize(label, fontSize) + 4;
+		const h = fontSize + 3;
+
+		// The page's real visible box (crop box, falling back to the media box)
+		// and rotation. Everything below is drawn in unrotated user space, so
+		// clamps use THIS box — not 0,0,getWidth,getHeight — or tags on cropped
+		// pages would land outside the visible area.
+		const crop = page.getCropBox();
+		const box: PageBox = {
+			x: crop.x,
+			y: crop.y,
+			width: crop.width,
+			height: crop.height,
+			rotation: page.getRotation().angle
+		};
+		const rot = (((Math.round(box.rotation / 90) * 90) % 360) + 360) % 360;
+		const sideways = rot === 90 || rot === 270;
+		// Displayed page size, in points (rotation swaps width and height).
+		const dispW = sideways ? box.height : box.width;
+		const dispH = sideways ? box.width : box.height;
+
+		// Tag's bottom-left corner in DISPLAY space, measured from the page's
+		// top-left (y grows downward). Everything is placed and clamped here so
+		// a rotated page behaves like an upright one; it is converted to user
+		// space once, at the end.
+		let dx: number;
+		let dy: number; // distance from the TOP of the displayed page to the tag's bottom edge
+		if (p.fractions) {
+			const cx = p.fractions.xFrac * dispW;
+			const cy = p.fractions.yFrac * dispH;
+			if (p.fractions.anchor === 'center') {
+				dx = cx - w / 2;
+				dy = cy + h / 2;
+			} else {
+				// Derived from the offset: no x was ever saved, so sit at the page's
+				// left edge (like the viewer's own pin), centred on the height.
+				dx = 2;
+				dy = cy + h / 2;
+			}
+		} else if (p.x !== null && p.y !== null) {
+			// Text-based: (x, y) are USER-space coordinates of the word's end.
+			// Place just above-right of it, then express that in display space.
+			const ux = p.x + 1 - box.x;
+			const uy = p.y + (p.size || 10) * 0.55 - box.y;
+			const frac = userToDisplayFractions(ux / box.width, uy / box.height, rot);
+			dx = frac.fx * dispW;
+			dy = frac.fy * dispH;
+		} else {
+			const slot = topStack.get(p.pageNumber) ?? 0;
+			topStack.set(p.pageNumber, slot + 1);
+			dx = MARGIN / 2 + slot * (w + 2);
+			dy = h + 4;
+		}
+		dx = Math.max(2, Math.min(dx, dispW - w - 2));
+		dy = Math.max(h + 2, Math.min(dy, dispH - 2));
+
+		// Display-space bottom-left → user space, drawn rotated so it reads
+		// upright on the displayed page.
+		const origin = pdfPointFromFractions(dx / dispW, dy / dispH, box);
+		const angle = degrees(rot);
+		page.drawRectangle({
+			x: origin.x,
+			y: origin.y,
+			width: w,
+			height: h,
+			rotate: angle,
+			color: MARKER_COLOR,
+			opacity: 0.92
+		});
+		// Text sits 2pt in from the tag's left and bottom edges, in its own
+		// rotated frame.
+		const rad = (rot * Math.PI) / 180;
+		const inset = 2;
+		page.drawText(label, {
+			x: origin.x + inset * Math.cos(rad) - inset * Math.sin(rad),
+			y: origin.y + inset * Math.sin(rad) + inset * Math.cos(rad),
+			size: fontSize,
+			font: bold,
+			rotate: angle,
+			color: rgb(0, 0, 0)
+		});
+		if (done % 200 === 0) {
+			onProgress?.(done, total + 1);
+			await yieldToEventLoop();
+		}
+	}
+	onProgress?.(total, total + 1);
+}
+
+
+/**
+ * Draw the notes over the original PDF's pages and append the notes list.
+ *
+ * Original pages are never re-rendered or footer-stamped, so images, fonts
+ * and layout stay exactly as authored and page numbers don't shift. A tag
+ * with a resolved position sits just above-right of the word it follows;
+ * one without (placement fell back to page level) is stacked along the top
+ * margin of its page instead. Throws if pdf-lib can't open the source (e.g.
+ * encrypted) — the caller falls back to the text reflow.
+ */
+export async function buildPdfNotesOverlay(
+	input: PdfNotesOverlayInput,
+	fontBytes: { regular: ArrayBuffer | Uint8Array; bold: ArrayBuffer | Uint8Array },
+	onProgress?: (drawn: number, total: number) => void
+): Promise<PdfNotesOverlayResult> {
+	const doc = await PDFDocument.load(input.sourceBytes);
+	const originalPages = doc.getPages();
+	const originalPageCount = originalPages.length;
+	const { regular, bold, coverage } = await embedReportFonts(doc, fontBytes.regular, fontBytes.bold);
+
+	let replacedCount = 0;
+	const s = (text: string): string => {
+		const r = sanitizeForFont(text.replace(/\r/g, '').replace(/\t/g, '    '), coverage);
+		replacedCount += r.replacedCount;
+		return r.text;
+	};
+
+	await drawPdfTags(originalPages, input.placements, bold, onProgress);
+
+	// ── Appended pages: settings + notes list ────────────────────────────
+	const [pageWidth, pageHeight] = PAGE_SIZES[input.pageSize];
+	const contentWidth = pageWidth - MARGIN * 2;
+	const appended: PageCursor[] = [];
+	const newPage = (): PageCursor => {
+		const c = new PageCursor(doc.addPage([pageWidth, pageHeight]), pageHeight);
+		appended.push(c);
+		return c;
+	};
+	let cursor = newPage();
+
+	drawTextLine(cursor.page, s(input.title), cursor.left, cursor.y - TITLE_SIZE, TITLE_SIZE, bold, rgb(0, 0, 0));
+	cursor.y -= TITLE_SIZE + 14;
+	const settings = input.settingsLines.map(s);
+	if (settings.length > 0) {
+		drawTextLine(cursor.page, 'Settings', cursor.left, cursor.y - SECTION_SIZE, SECTION_SIZE, bold);
+		cursor.y -= SECTION_SIZE + 4;
+		for (const line of settings) {
+			for (const wrapped of wrapText(line, regular, BODY_SIZE, contentWidth)) {
+				drawTextLine(cursor.page, wrapped, cursor.left, cursor.y - BODY_SIZE, BODY_SIZE, regular);
+				cursor.y -= BODY_SIZE + LINE_GAP;
+			}
+		}
+		cursor.y -= 8;
+	}
+	drawTextLine(cursor.page, 'Notes', cursor.left, cursor.y - SECTION_SIZE, SECTION_SIZE, bold);
+	cursor.y -= SECTION_SIZE + 10;
+	for (const note of input.notes) {
+		const bodyLines = wrapText(s(note.body), regular, BODY_SIZE, contentWidth - 24);
+		if (!cursor.hasRoom(DOC_LINE_HEIGHT * 2 + 6)) cursor = newPage();
+		const w = drawMarkerTag(cursor.page, `[${note.number}]`, MARGIN, cursor.y, bold);
+		drawTextLine(
+			cursor.page,
+			s(note.meta),
+			MARGIN + w + 8,
+			cursor.y - BODY_SIZE,
+			BODY_SIZE,
+			regular,
+			rgb(0.4, 0.4, 0.4)
+		);
+		cursor.y -= DOC_LINE_HEIGHT;
+		for (const line of bodyLines) {
+			if (!cursor.hasRoom(DOC_LINE_HEIGHT)) cursor = newPage();
+			drawTextLine(cursor.page, line, MARGIN + 24, cursor.y - BODY_SIZE, BODY_SIZE, regular);
+			cursor.y -= DOC_LINE_HEIGHT;
+		}
+		cursor.y -= 6;
+	}
+	onProgress?.(input.placements.length + 1, input.placements.length + 1);
+
+	// Footer on the APPENDED pages only; page numbers continue the original's.
+	const footerText = s(
+		`${input.fileName} · SHA-256 ${input.sha256Full.slice(0, 12)} · Generated ${input.generatedAtDisplay}`
+	);
+	const grandTotal = originalPageCount + appended.length;
+	appended.forEach((p, idx) => {
+		const footerY = MARGIN;
+		drawTextLine(p.page, footerText, MARGIN, footerY + 12, FOOTER_SIZE, regular, rgb(0.4, 0.4, 0.4));
+		const pageLabel = `Page ${originalPageCount + idx + 1} of ${grandTotal}`;
+		const labelWidth = regular.widthOfTextAtSize(pageLabel, FOOTER_SIZE);
+		drawTextLine(
+			p.page,
+			pageLabel,
+			p.page.getWidth() - MARGIN - labelWidth,
+			footerY + 12,
+			FOOTER_SIZE,
+			regular,
+			rgb(0.4, 0.4, 0.4)
+		);
+	});
+
+	const bytes = await doc.save();
+	return { bytes, replacedCharacterCount: replacedCount, originalPageCount };
+}
+

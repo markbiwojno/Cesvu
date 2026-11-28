@@ -29,7 +29,7 @@
  *   field exists for forward-compatibility with multi-party annotations.
  */
 
-import type { DocumentAnnotation } from '$lib/schema.js';
+import type { DocumentAnnotation, PdfPinPosition } from '$lib/schema.js';
 import { getDocument, updateDocument } from '$lib/stores/contract-store.svelte.js';
 import { newId } from '$lib/utils/id.js';
 
@@ -37,7 +37,7 @@ import { newId } from '$lib/utils/id.js';
 /** Cell-anchor payload. `rowIndex = -1` means the whole column. */
 export type CellAnchor = { kind: 'cell'; sheet: string; column: string; rowIndex: number };
 /** Prose-anchor payload. `offset` is a character offset into the document text. */
-export type ProseAnchor = { kind: 'prose'; offset: number };
+export type ProseAnchor = { kind: 'prose'; offset: number; pdf?: PdfPinPosition };
 /** Discriminated union over both kinds. */
 export type NoteAnchor = ProseAnchor | CellAnchor;
 
@@ -322,10 +322,16 @@ function insertSorted(note: Note) {
  * (DocumentHighlighter) omit this — both lenses render identical text
  * there, so there's no positional drift to flag.
  */
-function addNote(offset: number, body = '', createdInLens?: 'contract' | 'document'): Note {
+function addNote(
+	offset: number,
+	body = '',
+	createdInLens?: 'contract' | 'document',
+	/** Exact PDF click position (visual viewer only) — see PdfPinPosition. */
+	pdf?: PdfPinPosition
+): Note {
 	const note: Note = {
 		id: newId('note'),
-		anchor: { kind: 'prose', offset },
+		anchor: pdf ? { kind: 'prose', offset, pdf } : { kind: 'prose', offset },
 		createdInLens,
 		author: getStoredAuthorName(),
 		body,

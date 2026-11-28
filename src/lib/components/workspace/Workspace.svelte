@@ -1,4 +1,4 @@
-<script lang="ts">
+﻿<script lang="ts">
 	import { onMount } from 'svelte';
 	import { workspace } from '$lib/stores/workspace.svelte.js';
 	import { offlineReady } from '$lib/stores/offlineReady.svelte.js';
@@ -40,6 +40,15 @@
 	const isTabularFile = $derived(
 		workspace.file?.type === 'csv' || workspace.file?.type === 'excel'
 	);
+
+	/**
+	 * Document lens = a plain txt/md/docx/non-contract PDF, i.e. whatever's
+	 * open when neither the contract lens nor the tabular workbench is
+	 * active. Drives the Generate Report button's visibility for the new
+	 * "Document Notes Report" — the modal itself gates the actual card
+	 * behind `hasDocumentNotes` (see GenerateReportModal.svelte).
+	 */
+	const isDocumentLens = $derived(workspace.hasFile && !isContract && !isTabularFile);
 
 	/**
 	 * Keep the notes store bound to whichever DOCUMENT is active — NOT the lens.
@@ -451,7 +460,8 @@
 	let preparingExport = $state(false);
 
 	// ============================================================
-	// Generate Report (Excel/CSV only — see isTabularFile above)
+	// Generate Report (Excel/CSV, contract lens, or document lens — see
+	// isTabularFile / isContract / isDocumentLens above)
 	// ============================================================
 	let showGenerateReport = $state(false);
 
@@ -613,12 +623,13 @@
 		<!-- Light/dark mode toggle. Persists to localStorage via mode-watcher. -->
 		<ThemeToggle />
 
-		<!-- Generate Report (Excel/CSV, plus the contract lens). Opens a
-		     popup to build a downloadable PDF — grouped summary tables for
-		     spreadsheets, or a Contract Risk Report (clauses, risk levels,
-		     parties, dates) for contracts. Same modal, same button, per
-		     report type. -->
-		{#if isTabularFile || isContract}
+		<!-- Generate Report (Excel/CSV, the contract lens, and the plain
+		     document lens). Opens a popup to build a downloadable PDF —
+		     grouped summary tables for spreadsheets, a Contract Risk Report
+		     (clauses, risk levels, parties, dates) for contracts, or a
+		     Document Notes Report (exported prose notes) for txt/md/docx/PDF.
+		     Same modal, same button, per report type. -->
+		{#if isTabularFile || isContract || isDocumentLens}
 			<button
 				type="button"
 				onclick={() => (showGenerateReport = true)}
