@@ -152,3 +152,111 @@ export function shrinkColumnsToFit(
 
 	return widths.map((w, i) => minWidth + (wantAboveFloor[i] / wantTotal) * budgetAboveFloor);
 }
+
+/**
+ * Characters a long, space-free token (a filename, a URL) may be broken
+ * AFTER, in preference to a mid-word cut. A file called
+ * "Employment-Sample-Agreement-for-Home-Care-Workers.flat.docx" has no spaces
+ * for wrapText() to break on, so without these it would be chopped at an
+ * arbitrary character.
+ */
+const SOFT_BREAK_AFTER = new Set(['-', '_', '.', '/', '\\', '—', '–']);
+
+/** Split a token into pieces that may each sit on their own line: after every soft-break character. */
+function softPieces(token: string): string[] {
+  const pieces: string[] = [];
+  let start = 0;
+  for (let i = 0; i < token.length; i++) {
+    if (SOFT_BREAK_AFTER.has(token[i])) {
+      pieces.push(token.slice(start, i + 1));
+      start = i + 1;
+    }
+  }
+  if (start < token.length) pieces.push(token.slice(start));
+  return pieces;
+}
+
+/**
+ * Wrap a title (or any single heading line) to `maxWidth`. Unlike wrapText()
+ * it also breaks long space-free names after '-', '_', '.', '/' so a filename
+ * wraps at a natural point; only a piece that is STILL wider than the line is
+ * split by character, so nothing can ever overflow the page.
+ *
+ * `maxLines` caps the result: any text beyond it is dropped and the last line
+ * ends in an ellipsis, so a pathological title can't push the whole report
+ * off the first page. Always returns at least one line.
+ */
+export function wrapTitle(
+  text: string,
+  font: MeasurableFont,
+  size: number,
+  maxWidth: number,
+  maxLines = 3
+): string[] {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (clean === '') return [''];
+  const width = (s: string) => font.widthOfTextAtSize(s, size);
+
+  // 1. Break into words, then each word into soft pieces; remember which
+  //    piece boundaries were spaces so they can be restored when joining.
+  const atoms: Array<{ text: string; spaceBefore: boolean }> = [];
+  clean.split(' ').forEach((word, w) => {
+    softPieces(word).forEach((piece, p) => atoms.push({ text: piece, spaceBefore: w > 0 && p === 0 }));
+  });
+
+  // 2. Greedily pack atoms into lines; hard-split any atom wider than a line.
+  const lines: string[] = [];
+  let current = '';
+  const flush = () => {
+    if (current !== '') lines.push(current);
+    current = '';
+  };
+  for (const atom of atoms) {
+    const joined = current === '' ? atom.text : `${current}${atom.spaceBefore ? ' ' : ''}${atom.text}`;
+    if (width(joined) <= maxWidth) {
+      current = joined;
+      continue;
+    }
+    flush();
+    if (width(atom.text) <= maxWidth) {
+      current = atom.text;
+      continue;
+    }
+    let chunk = '';
+    for (const ch of atom.text) {
+      if (chunk !== '' && width(chunk + ch) > maxWidth) {
+        lines.push(chunk);
+        chunk = ch;
+      } else {
+        chunk += ch;
+      }
+    }
+    current = chunk;
+  }
+  flush();
+
+  if (lines.length <= maxLines) return lines;
+  // 3. Too long: keep maxLines lines, ending the last in an ellipsis that fits.
+  const kept = lines.slice(0, maxLines);
+  let last = kept[maxLines - 1];
+  while (last.length > 0 && width(`${last}…`) > maxWidth) last = last.slice(0, -1);
+  kept[maxLines - 1] = `${last}…`;
+  return kept;
+}
+
+/**
+ * Shorten `text` with a trailing ellipsis so it is no wider than `maxWidth`.
+ * Returns it unchanged when it already fits. Used for one-line text (the
+ * footer) that must not run into its neighbour.
+ */
+export function truncateToWidth(
+  text: string,
+  font: MeasurableFont,
+  size: number,
+  maxWidth: number
+): string {
+  if (font.widthOfTextAtSize(text, size) <= maxWidth) return text;
+  let out = text;
+  while (out.length > 0 && font.widthOfTextAtSize(`${out}…`, size) > maxWidth) out = out.slice(0, -1);
+  return `${out}…`;
+}

@@ -23,7 +23,13 @@
 import { PDFDocument, rgb, degrees, type PDFFont, type PDFPage } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import { buildCoverageSet, sanitizeForFont } from './font-coverage.js';
-import { wrapText, computeColumnWidths, shrinkColumnsToFit } from './pdf-layout.js';
+import {
+	wrapText,
+	wrapTitle,
+	truncateToWidth,
+	computeColumnWidths,
+	shrinkColumnsToFit
+} from './pdf-layout.js';
 import {
 	pdfPointFromFractions,
 	userToDisplayFractions,
@@ -213,6 +219,64 @@ class PageCursor {
 	}
 }
 
+/** Most lines a title may wrap onto before it is cut with an ellipsis. */
+const TITLE_MAX_LINES = 3;
+
+/**
+ * Draw a report title at the cursor, wrapped to `contentWidth`, and move the
+ * cursor below it. A long filename (no spaces to break on) wraps after '-',
+ * '_', '.' so it breaks at a natural point instead of running off the page;
+ * the content that follows starts below however many lines the title took.
+ * A short title takes one line and leaves the cursor exactly where the old
+ * single-line code did.
+ */
+function drawTitle(
+	cursor: PageCursor,
+	title: string,
+	boldFont: PDFFont,
+	contentWidth: number
+): void {
+	const lines = wrapTitle(title, boldFont, TITLE_SIZE, contentWidth, TITLE_MAX_LINES);
+	lines.forEach((line, i) => {
+		drawTextLine(
+			cursor.page,
+			line,
+			cursor.left,
+			cursor.y - TITLE_SIZE - i * (TITLE_SIZE + 3),
+			TITLE_SIZE,
+			boldFont,
+			rgb(0, 0, 0)
+		);
+	});
+	cursor.y -= TITLE_SIZE + (lines.length - 1) * (TITLE_SIZE + 3) + 14;
+}
+
+/**
+ * Draw one page's footer: the left-hand identifying text and a right-aligned
+ * label ("Page 2 of 5", "Notes 1 of 2"). The left text is shortened with an
+ * ellipsis if it would run past the label, so a very long filename can neither
+ * overflow the page nor collide with the label.
+ */
+function drawFooterOnPage(
+	page: PDFPage,
+	fileName: string,
+	/** Everything after the filename: " · SHA-256 abc… · Generated …". Never shortened. */
+	detail: string,
+	label: string,
+	font: PDFFont
+): void {
+	const footerY = MARGIN;
+	const labelWidth = font.widthOfTextAtSize(label, FOOTER_SIZE);
+	const maxLeft = page.getWidth() - MARGIN * 2 - labelWidth - 12; // 12pt gap before the label
+	// Only the FILENAME is shortened, to whatever room the hash/timestamp leave;
+	// those identify the file and the run, so they always stay in full.
+	const room = maxLeft - font.widthOfTextAtSize(detail, FOOTER_SIZE);
+	const left = `${truncateToWidth(fileName, font, FOOTER_SIZE, Math.max(room, 0))}${detail}`;
+	const gray = rgb(0.4, 0.4, 0.4);
+	drawTextLine(page, left, MARGIN, footerY + 12, FOOTER_SIZE, font, gray);
+	drawTextLine(page, label, page.getWidth() - MARGIN - labelWidth, footerY + 12, FOOTER_SIZE, font, gray);
+}
+
 function drawTextLine(
 	page: PDFPage,
 	text: string,
@@ -391,8 +455,7 @@ export async function buildReportPdf(
 	let cursor = newPage();
 
 	// ── Page 1: title + compact settings block + KPI header + warnings ──────
-	drawTextLine(cursor.page, input.title, cursor.left, cursor.y - TITLE_SIZE, TITLE_SIZE, bold, rgb(0, 0, 0));
-	cursor.y -= TITLE_SIZE + 14;
+	drawTitle(cursor, input.title, bold, contentWidth);
 
 	const drawParagraphBlock = (heading: string, lines: string[], size = BODY_SIZE) => {
 		if (lines.length === 0) return;
@@ -465,26 +528,12 @@ export async function buildReportPdf(
 	const shortHash = input.sha256Full.slice(0, 12);
 	const total = pages.length;
 	pages.forEach((p, idx) => {
-		const footerY = MARGIN;
-		drawTextLine(
+		drawFooterOnPage(
 			p.page,
-			`${input.fileName} · SHA-256 ${shortHash} · Generated ${input.generatedAtDisplay}`,
-			MARGIN,
-			footerY + 12,
-			FOOTER_SIZE,
-			regular,
-			rgb(0.4, 0.4, 0.4)
-		);
-		const pageLabel = `Page ${idx + 1} of ${total}`;
-		const labelWidth = regular.widthOfTextAtSize(pageLabel, FOOTER_SIZE);
-		drawTextLine(
-			p.page,
-			pageLabel,
-			p.page.getWidth() - MARGIN - labelWidth,
-			footerY + 12,
-			FOOTER_SIZE,
-			regular,
-			rgb(0.4, 0.4, 0.4)
+			input.fileName,
+			` · SHA-256 ${shortHash} · Generated ${input.generatedAtDisplay}`,
+			`Page ${idx + 1} of ${total}`,
+			regular
 		);
 	});
 
@@ -555,8 +604,7 @@ export async function buildColumnVisualPdf(
 	};
 
 	let cursor = newPage();
-	drawTextLine(cursor.page, input.title, cursor.left, cursor.y - TITLE_SIZE, TITLE_SIZE, bold, rgb(0, 0, 0));
-	cursor.y -= TITLE_SIZE + 14;
+	drawTitle(cursor, input.title, bold, contentWidth);
 
 	const embeddedImages = await Promise.all(
 		input.columns.map((c) => (c.chartPng ? doc.embedPng(c.chartPng) : null))
@@ -619,26 +667,12 @@ export async function buildColumnVisualPdf(
 	const shortHash = input.sha256Full.slice(0, 12);
 	const total = pages.length;
 	pages.forEach((p, idx) => {
-		const footerY = MARGIN;
-		drawTextLine(
+		drawFooterOnPage(
 			p.page,
-			`${input.fileName} · SHA-256 ${shortHash} · Generated ${input.generatedAtDisplay}`,
-			MARGIN,
-			footerY + 12,
-			FOOTER_SIZE,
-			regular,
-			rgb(0.4, 0.4, 0.4)
-		);
-		const pageLabel = `Page ${idx + 1} of ${total}`;
-		const labelWidth = regular.widthOfTextAtSize(pageLabel, FOOTER_SIZE);
-		drawTextLine(
-			p.page,
-			pageLabel,
-			p.page.getWidth() - MARGIN - labelWidth,
-			footerY + 12,
-			FOOTER_SIZE,
-			regular,
-			rgb(0.4, 0.4, 0.4)
+			input.fileName,
+			` · SHA-256 ${shortHash} · Generated ${input.generatedAtDisplay}`,
+			`Page ${idx + 1} of ${total}`,
+			regular
 		);
 	});
 
@@ -812,23 +846,12 @@ function drawNotesSection(
 /** Footer + "Page X of Y" on every page (same layout as the table reports). */
 function drawDocumentFooters(
 	pages: PageCursor[],
-	footerText: string,
+	fileName: string,
+	detail: string,
 	regular: PDFFont
 ): void {
 	pages.forEach((p, idx) => {
-		const footerY = MARGIN;
-		drawTextLine(p.page, footerText, MARGIN, footerY + 12, FOOTER_SIZE, regular, rgb(0.4, 0.4, 0.4));
-		const pageLabel = `Page ${idx + 1} of ${pages.length}`;
-		const labelWidth = regular.widthOfTextAtSize(pageLabel, FOOTER_SIZE);
-		drawTextLine(
-			p.page,
-			pageLabel,
-			p.page.getWidth() - MARGIN - labelWidth,
-			footerY + 12,
-			FOOTER_SIZE,
-			regular,
-			rgb(0.4, 0.4, 0.4)
-		);
+		drawFooterOnPage(p.page, fileName, detail, `Page ${idx + 1} of ${pages.length}`, regular);
 	});
 }
 
@@ -879,8 +902,7 @@ export async function buildDocumentNotesPdf(
 	let cursor = newPage();
 
 	// ── Title + settings ───────────────────────────────────────────────
-	drawTextLine(cursor.page, title, cursor.left, cursor.y - TITLE_SIZE, TITLE_SIZE, bold, rgb(0, 0, 0));
-	cursor.y -= TITLE_SIZE + 14;
+	drawTitle(cursor, title, bold, contentWidth);
 	const settings = input.settingsLines.map(s);
 	if (settings.length > 0) {
 		drawTextLine(cursor.page, 'Settings', cursor.left, cursor.y - SECTION_SIZE, SECTION_SIZE, bold);
@@ -1025,7 +1047,8 @@ export async function buildDocumentNotesPdf(
 
 	drawDocumentFooters(
 		pages,
-		s(`${input.fileName} · SHA-256 ${input.sha256Full.slice(0, 12)} · Generated ${input.generatedAtDisplay}`),
+		s(input.fileName),
+		s(` · SHA-256 ${input.sha256Full.slice(0, 12)} · Generated ${input.generatedAtDisplay}`),
 		regular
 	);
 
@@ -1276,8 +1299,7 @@ export async function buildPdfNotesOverlay(
 	};
 	let cursor = newPage();
 
-	drawTextLine(cursor.page, s(input.title), cursor.left, cursor.y - TITLE_SIZE, TITLE_SIZE, bold, rgb(0, 0, 0));
-	cursor.y -= TITLE_SIZE + 14;
+	drawTitle(cursor, s(input.title), bold, contentWidth);
 	const settings = input.settingsLines.map(s);
 	if (settings.length > 0) {
 		drawTextLine(cursor.page, 'Settings', cursor.left, cursor.y - SECTION_SIZE, SECTION_SIZE, bold);
@@ -1296,23 +1318,12 @@ export async function buildPdfNotesOverlay(
 	// Footer on the FRONT pages only. They are labelled "Notes i of N" rather
 	// than "Page X of Y" so the original pages keep the numbers the reader
 	// counts them by (original page 1 is still page 1).
-	const footerText = s(
-		`${input.fileName} · SHA-256 ${input.sha256Full.slice(0, 12)} · Generated ${input.generatedAtDisplay}`
+	const footerName = s(input.fileName);
+	const footerDetail = s(
+		` · SHA-256 ${input.sha256Full.slice(0, 12)} · Generated ${input.generatedAtDisplay}`
 	);
 	front.forEach((p, idx) => {
-		const footerY = MARGIN;
-		drawTextLine(p.page, footerText, MARGIN, footerY + 12, FOOTER_SIZE, regular, rgb(0.4, 0.4, 0.4));
-		const pageLabel = `Notes ${idx + 1} of ${front.length}`;
-		const labelWidth = regular.widthOfTextAtSize(pageLabel, FOOTER_SIZE);
-		drawTextLine(
-			p.page,
-			pageLabel,
-			p.page.getWidth() - MARGIN - labelWidth,
-			footerY + 12,
-			FOOTER_SIZE,
-			regular,
-			rgb(0.4, 0.4, 0.4)
-		);
+		drawFooterOnPage(p.page, footerName, footerDetail, `Notes ${idx + 1} of ${front.length}`, regular);
 	});
 
 	const bytes = await doc.save();
