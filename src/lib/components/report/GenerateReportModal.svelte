@@ -15,6 +15,7 @@
 	 */
 	import { untrack } from 'svelte';
 	import Modal from '$lib/components/common/Modal.svelte';
+	import ReportOption from './ReportOption.svelte';
 	import { workspace } from '$lib/stores/workspace.svelte.js';
 	import {
 		generateReport,
@@ -894,136 +895,97 @@
 
 <Modal open={true} title="Generate Report" onclose={isDismissiblePhase(phase) ? onclose : undefined} dismissible={isDismissiblePhase(phase)}>
 	{#if phase === 'type'}
-		<div class="space-y-3">
-			<p class="text-sm text-gray-600 dark:text-gray-400">Choose what kind of report to generate.</p>
+		<div>
+			<p class="mb-2 text-sm text-gray-600 dark:text-gray-400">Choose what kind of report to generate.</p>
 
+			<div class="-mx-2">
 			{#if isTabularFile}
-			<button
-				type="button"
-				onclick={() => { reportType = 'column-visual'; phase = 'column-visual-options'; }}
-				class="w-full text-left p-4 rounded-xl border border-blue-300 dark:border-blue-700 bg-blue-50 dark:bg-blue-950/30 hover:bg-blue-100 dark:hover:bg-blue-900/40 transition-colors"
-			>
-				<div class="font-semibold text-sm text-gray-900 dark:text-white">Column Visual Analysis</div>
-				<p class="text-xs text-gray-600 dark:text-gray-400 mt-1">
-					Pick any columns and customize each chart — bar, pie, histogram, or
-					timeline — then export a compact PDF (3 charts per page).
-				</p>
-			</button>
-
-			<button
-				type="button"
-				onclick={() => { reportType = 'summary'; phase = 'options'; }}
-				class="w-full text-left p-4 rounded-xl border border-blue-300 dark:border-blue-700 bg-blue-50 dark:bg-blue-950/30 hover:bg-blue-100 dark:hover:bg-blue-900/40 transition-colors"
-			>
-				<div class="font-semibold text-sm text-gray-900 dark:text-white">Summary report</div>
-				<p class="text-xs text-gray-600 dark:text-gray-400 mt-1">
-					Group rows by a column, add subtotals and a grand total, and get a KPI
-					header with page-by-page tables.
-				</p>
-			</button>
-
-			{#if hasCellNotes}
-				<button
-					type="button"
-					onclick={() => { reportType = 'cell-commentary'; phase = 'cell-commentary-options'; }}
-					class="w-full text-left p-4 rounded-xl border border-blue-300 dark:border-blue-700 bg-blue-50 dark:bg-blue-950/30 hover:bg-blue-100 dark:hover:bg-blue-900/40 transition-colors"
-				>
-					<div class="font-semibold text-sm text-gray-900 dark:text-white">Your Cell Commentary Report</div>
-					<p class="text-xs text-gray-600 dark:text-gray-400 mt-1">
-						Every cell-anchored note you've left — note content, cell content, and row
-						number — newest first.
-					</p>
-				</button>
-			{:else}
-				<div class="w-full text-left p-4 rounded-xl border border-gray-200 dark:border-slate-800 opacity-60 cursor-not-allowed">
-					<div class="flex items-center gap-2">
-						<span class="font-semibold text-sm text-gray-700 dark:text-gray-300">Your Cell Commentary Report</span>
-					</div>
-					<p class="text-xs text-gray-500 dark:text-gray-500 mt-1">
-						Right-click a cell and "Add note" to unlock this report.
-					</p>
-				</div>
-			{/if}
-
-			<button
-				type="button"
-				onclick={() => { reportType = 'duplication'; phase = 'duplication-options'; }}
-				class="w-full text-left p-4 rounded-xl border border-blue-300 dark:border-blue-700 bg-blue-50 dark:bg-blue-950/30 hover:bg-blue-100 dark:hover:bg-blue-900/40 transition-colors"
-			>
-				<div class="font-semibold text-sm text-gray-900 dark:text-white">Data Duplication Report</div>
-				<p class="text-xs text-gray-600 dark:text-gray-400 mt-1">
-					Pick one or more columns to match on and find rows that are duplicates
-					of each other.
-				</p>
-			</button>
-
-			{#if numericHeaders.length > 0}
-				<button
-					type="button"
-					onclick={() => { reportType = 'outlier'; phase = 'outlier-options'; }}
-					class="w-full text-left p-4 rounded-xl border border-blue-300 dark:border-blue-700 bg-blue-50 dark:bg-blue-950/30 hover:bg-blue-100 dark:hover:bg-blue-900/40 transition-colors"
-				>
-					<div class="font-semibold text-sm text-gray-900 dark:text-white">Data Outlier Analysis</div>
-					<p class="text-xs text-gray-600 dark:text-gray-400 mt-1">
-						Pick numeric columns and flag statistical outliers (IQR fence), with a
-						summary table and optional row-level detail.
-					</p>
-				</button>
-			{:else}
-				<div class="w-full text-left p-4 rounded-xl border border-gray-200 dark:border-slate-800 opacity-60 cursor-not-allowed">
-					<div class="font-semibold text-sm text-gray-700 dark:text-gray-300">Data Outlier Analysis</div>
-					<p class="text-xs text-gray-500 dark:text-gray-500 mt-1">
-						No numeric columns detected on this sheet.
-					</p>
-				</div>
-			{/if}
+				<ReportOption
+					kind="column-visual"
+					title="Column Visual Analysis"
+					description="Pick any columns and customize each chart (bar, pie, histogram or timeline), then export a compact PDF, 3 charts per page."
+					onselect={() => { reportType = 'column-visual'; phase = 'column-visual-options'; }}
+				/>
+				<ReportOption
+					kind="summary"
+					title="Summary report"
+					description="Group rows by a column, add subtotals and a grand total, and get a KPI header with page-by-page tables."
+					onselect={() => { reportType = 'summary'; phase = 'options'; }}
+				/>
+				{#if hasCellNotes}
+					<ReportOption
+						kind="cell-commentary"
+						title="Your Cell Commentary Report"
+						description="Every cell-anchored note you've left: note content, cell content and row number, newest first."
+						onselect={() => { reportType = 'cell-commentary'; phase = 'cell-commentary-options'; }}
+					/>
+				{:else}
+					<ReportOption
+						kind="cell-commentary"
+						title="Your Cell Commentary Report"
+						description=""
+						lockedHint={'Right-click a cell and "Add note" to unlock this report.'}
+					/>
+				{/if}
+				<ReportOption
+					kind="duplication"
+					title="Data Duplication Report"
+					description="Pick one or more columns to match on and find rows that are duplicates of each other."
+					onselect={() => { reportType = 'duplication'; phase = 'duplication-options'; }}
+				/>
+				{#if numericHeaders.length > 0}
+					<ReportOption
+						kind="outlier"
+						title="Data Outlier Analysis"
+						description="Pick numeric columns and flag statistical outliers (IQR fence), with a summary table and optional row-level detail."
+						onselect={() => { reportType = 'outlier'; phase = 'outlier-options'; }}
+					/>
+				{:else}
+					<ReportOption
+						kind="outlier"
+						title="Data Outlier Analysis"
+						description=""
+						lockedHint="No numeric columns detected on this sheet."
+					/>
+				{/if}
 			{/if}
 
 			{#if isContractLens}
 				{#if contractProfile}
-					<button
-						type="button"
-						onclick={() => { reportType = 'contract'; phase = 'contract-options'; }}
-						class="w-full text-left p-4 rounded-xl border border-blue-300 dark:border-blue-700 bg-blue-50 dark:bg-blue-950/30 hover:bg-blue-100 dark:hover:bg-blue-900/40 transition-colors"
-					>
-						<div class="font-semibold text-sm text-gray-900 dark:text-white">Contract Risk Report</div>
-						<p class="text-xs text-gray-600 dark:text-gray-400 mt-1">
-							Risk summary, every clause with its risk level, parties, key dates, and any
-							missing standard clauses — in one shareable PDF.
-						</p>
-					</button>
+					<ReportOption
+						kind="contract"
+						title="Contract Risk Report"
+						description="Risk summary, every clause with its risk level, parties, key dates, and any missing standard clauses, in one shareable PDF."
+						onselect={() => { reportType = 'contract'; phase = 'contract-options'; }}
+					/>
 				{:else}
-					<div class="w-full text-left p-4 rounded-xl border border-gray-200 dark:border-slate-800 opacity-60 cursor-not-allowed">
-						<div class="font-semibold text-sm text-gray-700 dark:text-gray-300">Contract Risk Report</div>
-						<p class="text-xs text-gray-500 dark:text-gray-500 mt-1">
-							Finish marking clauses to unlock this report.
-						</p>
-					</div>
+					<ReportOption
+						kind="contract"
+						title="Contract Risk Report"
+						description=""
+						lockedHint="Finish marking clauses to unlock this report."
+					/>
 				{/if}
 			{/if}
 
 			{#if isDocumentLens}
 				{#if hasDocumentNotes}
-					<button
-						type="button"
-						onclick={() => { reportType = 'document-notes'; phase = 'document-notes-options'; }}
-						class="w-full text-left p-4 rounded-xl border border-blue-300 dark:border-blue-700 bg-blue-50 dark:bg-blue-950/30 hover:bg-blue-100 dark:hover:bg-blue-900/40 transition-colors"
-					>
-						<div class="font-semibold text-sm text-gray-900 dark:text-white">Document Notes Report</div>
-						<p class="text-xs text-gray-600 dark:text-gray-400 mt-1">
-							Your whole document with each note marked in place, plus a list of
-							all your notes. Or choose a short notes-and-excerpts table instead.
-						</p>
-					</button>
+					<ReportOption
+						kind="document-notes"
+						title="Document Notes Report"
+						description="Your whole document with each note marked in place, plus a list of all your notes. Or choose a short notes-and-excerpts table instead."
+						onselect={() => { reportType = 'document-notes'; phase = 'document-notes-options'; }}
+					/>
 				{:else}
-					<div class="w-full text-left p-4 rounded-xl border border-gray-200 dark:border-slate-800 opacity-60 cursor-not-allowed">
-						<div class="font-semibold text-sm text-gray-700 dark:text-gray-300">Document Notes Report</div>
-						<p class="text-xs text-gray-500 dark:text-gray-500 mt-1">
-							Turn on Notes and drop a pin to unlock this report.
-						</p>
-					</div>
+					<ReportOption
+						kind="document-notes"
+						title="Document Notes Report"
+						description=""
+						lockedHint="Turn on Notes and drop a pin to unlock this report."
+					/>
 				{/if}
 			{/if}
+			</div>
 		</div>
 	{:else if phase === 'column-visual-options'}
 		<div class="space-y-4">

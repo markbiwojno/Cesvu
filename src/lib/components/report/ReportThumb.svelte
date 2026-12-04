@@ -1,0 +1,72 @@
+<script lang="ts" module>
+	/**
+	 * A tiny drawn preview of what each report produces, so people can choose
+	 * by output instead of by reading. Purely decorative (aria-hidden); the
+	 * option's title and description carry the meaning.
+	 */
+	export type ThumbKind =
+		| 'column-visual'
+		| 'summary'
+		| 'cell-commentary'
+		| 'duplication'
+		| 'outlier'
+		| 'contract'
+		| 'document-notes';
+</script>
+
+<script lang="ts">
+	interface Props {
+		kind: ThumbKind;
+	}
+	let { kind }: Props = $props();
+</script>
+
+<!-- 56x72 "sheet". Ink strokes use currentColor; the accent is the one warm colour. -->
+<svg viewBox="0 0 56 72" class="h-full w-full" aria-hidden="true" fill="none">
+	{#if kind === 'column-visual'}
+		<rect x="9" y="42" width="7" height="14" rx="1.5" fill="currentColor" opacity="0.35" />
+		<rect x="20" y="30" width="7" height="26" rx="1.5" fill="var(--accent)" />
+		<rect x="31" y="36" width="7" height="20" rx="1.5" fill="currentColor" opacity="0.35" />
+		<rect x="42" y="22" width="7" height="34" rx="1.5" fill="currentColor" opacity="0.55" />
+		<path d="M8 59.5h42" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" />
+		<path d="M9 14h22M9 19h13" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" opacity="0.45" />
+	{:else if kind === 'summary'}
+		<path d="M9 14h20" stroke="currentColor" stroke-width="2" stroke-linecap="round" opacity="0.55" />
+		<path d="M9 25h38M9 32h38M9 39h38" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" opacity="0.3" />
+		<path d="M9 46.5h38" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" />
+		<path d="M9 55h16" stroke="var(--accent)" stroke-width="2.4" stroke-linecap="round" />
+		<path d="M36 55h11" stroke="var(--accent)" stroke-width="2.4" stroke-linecap="round" />
+	{:else if kind === 'cell-commentary'}
+		<path d="M9 16h38M9 23h38M9 30h38" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" opacity="0.3" />
+		<rect x="22" y="21" width="13" height="4.4" rx="1.2" fill="var(--accent)" opacity="0.28" />
+		<path d="M16 40h30a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H29l-6 5v-5h-7a3 3 0 0 1-3-3v-8a3 3 0 0 1 3-3Z" fill="var(--accent)" opacity="0.9" />
+		<path d="M18 45h26M18 49.5h15" stroke="white" stroke-width="1.4" stroke-linecap="round" opacity="0.85" />
+	{:else if kind === 'duplication'}
+		<rect x="8" y="18" width="40" height="9" rx="2.5" stroke="var(--accent)" stroke-width="1.6" />
+		<rect x="8" y="34" width="40" height="9" rx="2.5" stroke="var(--accent)" stroke-width="1.6" />
+		<path d="M14 22.5h14M14 38.5h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" opacity="0.55" />
+		<path d="M38 22.5h4M38 38.5h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" opacity="0.55" />
+		<path d="M8 53h40M8 60h26" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" opacity="0.28" />
+	{:else if kind === 'outlier'}
+		<path d="M8 56h40M8 56V14" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" />
+		<circle cx="15" cy="44" r="2.2" fill="currentColor" opacity="0.4" />
+		<circle cx="21" cy="40" r="2.2" fill="currentColor" opacity="0.4" />
+		<circle cx="27" cy="43" r="2.2" fill="currentColor" opacity="0.4" />
+		<circle cx="33" cy="38" r="2.2" fill="currentColor" opacity="0.4" />
+		<circle cx="39" cy="41" r="2.2" fill="currentColor" opacity="0.4" />
+		<circle cx="45" cy="22" r="3" fill="var(--accent)" />
+		<circle cx="18" cy="20" r="3" fill="var(--accent)" />
+		<path d="M8 33h40" stroke="var(--accent)" stroke-width="1" stroke-dasharray="2.5 2.5" stroke-linecap="round" />
+	{:else if kind === 'contract'}
+		<rect x="9" y="14" width="3" height="10" rx="1.5" fill="#dc2626" />
+		<rect x="9" y="29" width="3" height="10" rx="1.5" fill="#f59e0b" />
+		<rect x="9" y="44" width="3" height="10" rx="1.5" fill="#16a34a" />
+		<path d="M17 16.5h30M17 21.5h20M17 31.5h30M17 36.5h22M17 46.5h30M17 51.5h16" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" opacity="0.38" />
+	{:else}
+		<path d="M10 16h36M10 22h36M10 28h24M10 38h36M10 44h30M10 50h36" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" opacity="0.3" />
+		<rect x="35" y="12" width="11" height="9" rx="2" fill="#facc15" />
+		<text x="40.5" y="19.2" text-anchor="middle" font-size="6.5" font-weight="700" fill="#713f12">1</text>
+		<rect x="29" y="34" width="11" height="9" rx="2" fill="#facc15" />
+		<text x="34.5" y="41.2" text-anchor="middle" font-size="6.5" font-weight="700" fill="#713f12">2</text>
+	{/if}
+</svg>
