@@ -126,6 +126,8 @@ export interface ReportPdfInput {
 	sections: ReportTableSection[];
 	/** Optional charts, drawn after the summary block and before the tables. */
 	visuals?: ReportVisuals;
+	/** Let a table section continue on the same page when it fits (default: every section starts a fresh page). */
+	flowSections?: boolean;
 }
 
 export interface ReportPdfResult {
@@ -787,8 +789,12 @@ export async function buildReportPdf(
 		const colWidths = perSectionColWidths[sectionIdx];
 		// After charts, the first table continues on the same page when a heading,
 		// its header row and a couple of rows fit; otherwise it starts a fresh page.
-		if (sectionIdx > 0 || (visualsDrawn && !cursor.hasRoom(120))) {
+		const flowing = input.flowSections === true && sectionIdx > 0;
+		const needsPage = flowing ? !cursor.hasRoom(120) : sectionIdx > 0 || (visualsDrawn && !cursor.hasRoom(120));
+		if (needsPage) {
 			cursor = newPage();
+		} else if (flowing) {
+			cursor.y -= 14;
 		}
 		if (section.heading) {
 			drawTextLine(cursor.page, section.heading, cursor.left, cursor.y - SECTION_SIZE, SECTION_SIZE, bold);

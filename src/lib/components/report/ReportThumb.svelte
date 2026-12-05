@@ -11,6 +11,7 @@
 		| 'duplication'
 		| 'outlier'
 		| 'benford'
+		| 'text-analysis'
 		| 'contract'
 		| 'document-notes';
 </script>
@@ -68,6 +69,14 @@
 		<rect x="41.5" y="48" width="4.5" height="8" rx="1" fill="currentColor" opacity="0.35" />
 		<path d="M11 15C17 31 23 38 29 42S41 49 44 51" stroke="var(--accent)" stroke-width="1.8" stroke-linecap="round" />
 		<path d="M8 59.5h40" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" />
+	{:else if kind === 'text-analysis'}
+	  <!-- a few words sized by how often they appear, one picked out -->
+	  <text x="9" y="26" font-size="11" font-weight="700" fill="var(--accent)">remodel</text>
+	  <text x="9" y="39" font-size="8" font-weight="600" fill="currentColor" opacity="0.5">paint</text>
+	  <text x="31" y="39" font-size="6.5" font-weight="600" fill="currentColor" opacity="0.4">roof</text>
+	  <text x="9" y="50" font-size="6" font-weight="600" fill="currentColor" opacity="0.32">tile</text>
+	  <text x="24" y="50" font-size="7.5" font-weight="600" fill="currentColor" opacity="0.45">deck</text>
+	  <text x="9" y="60" font-size="5.5" font-weight="600" fill="currentColor" opacity="0.28">plumbing</text>
 	{:else if kind === 'contract'}
 		<rect x="9" y="14" width="3" height="10" rx="1.5" fill="#dc2626" />
 		<rect x="9" y="29" width="3" height="10" rx="1.5" fill="#f59e0b" />

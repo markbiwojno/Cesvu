@@ -25,6 +25,7 @@
 		generateDuplicationReport,
 		generateOutlierReport,
 		generateBenfordReport,
+		generateTextAnalysisReport,
 		generateContractReport,
 		generateDocumentNotesReport,
 		type GenerateReportResult,
@@ -39,6 +40,8 @@
 		type GenerateOutlierHandle,
 		type GenerateBenfordResult,
 		type GenerateBenfordHandle,
+		type GenerateTextAnalysisResult,
+		type GenerateTextAnalysisHandle,
 		type GenerateContractResult,
 		type GenerateContractHandle,
 		type GenerateDocumentNotesResult,
@@ -85,7 +88,7 @@
 	}
 	let { onclose }: Props = $props();
 
-	type ReportType = 'summary' | 'column-visual' | 'cell-commentary' | 'duplication' | 'outlier' | 'benford' | 'contract' | 'document-notes';
+	type ReportType = 'summary' | 'column-visual' | 'cell-commentary' | 'duplication' | 'outlier' | 'benford' | 'text-analysis' | 'contract' | 'document-notes';
 	type Phase =
 		| 'type'
 		| 'options'
@@ -94,6 +97,7 @@
 		| 'duplication-options'
 		| 'outlier-options'
 		| 'benford-options'
+		| 'text-analysis-options'
 		| 'contract-options'
 		| 'document-notes-options'
 		| 'generating'
@@ -453,6 +457,7 @@
 		| GenerateDuplicationHandle
 		| GenerateOutlierHandle
 		| GenerateBenfordHandle
+		| GenerateTextAnalysisHandle
 		| GenerateContractHandle
 		| GenerateDocumentNotesHandle
 		| null = null;
@@ -719,6 +724,65 @@
 		}
 	}
 
+	// -- Text Column Analysis state ----------------------------------------
+	// Any column that is not numeric can be analysed. Nothing is pre-selected,
+	// because the user knows which column holds the descriptions.
+	let textAnalysisColumns = $state<Set<string>>(new Set());
+	let textAnalysisSpelling = $state(true);
+	let textAnalysisIgnore = $state('');
+	let textAnalysisResult = $state<GenerateTextAnalysisResult | null>(null);
+
+	function toggleTextAnalysisColumn(name: string) {
+		const next = new Set(textAnalysisColumns);
+		if (next.has(name)) next.delete(name);
+		else next.add(name);
+		textAnalysisColumns = next;
+	}
+
+	async function generateTextAnalysis() {
+		const file = workspace.file;
+		if (!file || !selectedSheetName || textAnalysisColumns.size === 0) return;
+
+		phase = 'generating';
+		progressStage = 'reading';
+		progressProcessed = 0;
+		progressTotal = 0;
+		try {
+			const handle = generateTextAnalysisReport(
+				{
+					fileName: file.name,
+					sourceType: isExcel ? 'excel' : 'csv',
+					fileBytes: file.rawContent,
+					sheetName: selectedSheetName,
+					title: `${file.name} — Text Column Analysis`,
+					columns: [...textAnalysisColumns],
+					spellingMerge: textAnalysisSpelling,
+					ignoreWords: textAnalysisIgnore
+						.split(/[,;\n]+/)
+						.map((w) => w.trim())
+						.filter(Boolean),
+					pageSize,
+					generatedAtDisplay: new Date().toLocaleString()
+				},
+				(progress) => {
+					progressStage = progress.stage;
+					progressProcessed = progress.processed;
+					progressTotal = progress.total;
+				}
+			);
+			activeHandle = handle;
+			textAnalysisResult = await handle.promise;
+			activeHandle = null;
+			downloadPdf();
+			phase = 'done';
+		} catch (err) {
+			activeHandle = null;
+			if (phase === 'generating') {
+				error = err instanceof Error ? err.message : String(err);
+				phase = 'error';
+			}
+		}
+	}
 	let benfordResult = $state<GenerateBenfordResult | null>(null);
 
 	async function generateBenford() {
@@ -937,6 +1001,8 @@
 						? 'duplication-options'
 						: reportType === 'outlier'
 							? 'outlier-options'
+							: reportType === 'text-analysis'
+							  ? 'text-analysis-options'
 							: reportType === 'benford'
 							? 'benford-options'
 							: reportType === 'contract'
@@ -956,6 +1022,8 @@
 						? duplicationResult?.pdfBytes
 						: reportType === 'outlier'
 							? outlierResult?.pdfBytes
+							: reportType === 'text-analysis'
+							  ? textAnalysisResult?.pdfBytes
 							: reportType === 'benford'
 							? benfordResult?.pdfBytes
 							: reportType === 'contract'
@@ -973,6 +1041,8 @@
 						? 'data-duplication-report'
 						: reportType === 'outlier'
 							? 'data-outlier-analysis'
+							: reportType === 'text-analysis'
+							  ? 'text-column-analysis'
 							: reportType === 'benford'
 							? 'benfords-law-analysis'
 							: reportType === 'contract'
@@ -999,37 +1069,23 @@
 <Modal open={true} title="Generate Report" onclose={isDismissiblePhase(phase) ? onclose : undefined} dismissible={isDismissiblePhase(phase)}>
 	{#if phase === 'type'}
 		<div>
-			<p class="mb-2 text-sm text-gray-600 dark:text-gray-400">Choose what kind of report to generate.</p>
-
 			<div class="-mx-2">
 			{#if isTabularFile}
-				<ReportOption
-					kind="column-visual"
-					title="Column Visual Analysis"
-					description="Pick any columns and customize each chart (bar, pie, histogram or timeline), then export a compact PDF, 3 charts per page."
-					onselect={() => { reportType = 'column-visual'; phase = 'column-visual-options'; }}
-				/>
+				<p class="px-3.5 pt-1 pb-0.5 text-[11px] font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400">Summarize and visualize</p>
 				<ReportOption
 					kind="summary"
 					title="Summary report"
 					description="Group rows by a column, add subtotals and a grand total, and get a KPI header with page-by-page tables."
 					onselect={() => { reportType = 'summary'; phase = 'options'; }}
 				/>
-				{#if hasCellNotes}
-					<ReportOption
-						kind="cell-commentary"
-						title="Your Cell Commentary Report"
-						description="Every cell-anchored note you've left: note content, cell content and row number, newest first."
-						onselect={() => { reportType = 'cell-commentary'; phase = 'cell-commentary-options'; }}
-					/>
-				{:else}
-					<ReportOption
-						kind="cell-commentary"
-						title="Your Cell Commentary Report"
-						description=""
-						lockedHint={'Right-click a cell and "Add note" to unlock this report.'}
-					/>
-				{/if}
+				<ReportOption
+					kind="column-visual"
+					title="Column Visual Analysis"
+					description="Pick any columns and customize each chart (bar, pie, histogram or timeline), then export a compact PDF, 3 charts per page."
+					onselect={() => { reportType = 'column-visual'; phase = 'column-visual-options'; }}
+				/>
+
+				<p class="px-3.5 pt-4 pb-0.5 text-[11px] font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400">Review the data</p>
 				<ReportOption
 					kind="duplication"
 					title="Data Duplication Report"
@@ -1064,6 +1120,38 @@
 						title="Benford's Law Analysis"
 						description=""
 						lockedHint="No columns detected on this sheet."
+					/>
+				{/if}
+				{#if textHeaders.length > 0}
+					<ReportOption
+						kind="text-analysis"
+						title="Text Column Analysis"
+						description="Dig into a descriptive text column: the most listed offerings, key terms and phrases, similar descriptions, entries that stand out, and spelling variants."
+						onselect={() => { reportType = 'text-analysis'; phase = 'text-analysis-options'; }}
+					/>
+				{:else}
+					<ReportOption
+						kind="text-analysis"
+						title="Text Column Analysis"
+						description=""
+						lockedHint="No text columns detected on this sheet."
+					/>
+				{/if}
+
+				<p class="px-3.5 pt-4 pb-0.5 text-[11px] font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400">Annotate the data</p>
+				{#if hasCellNotes}
+					<ReportOption
+						kind="cell-commentary"
+						title="Your Cell Commentary Report"
+						description="Every cell-anchored note you've left: note content, cell content and row number, newest first."
+						onselect={() => { reportType = 'cell-commentary'; phase = 'cell-commentary-options'; }}
+					/>
+				{:else}
+					<ReportOption
+						kind="cell-commentary"
+						title="Your Cell Commentary Report"
+						description=""
+						lockedHint={'Right-click a cell and "Add note" to unlock this report.'}
 					/>
 				{/if}
 			{/if}
@@ -1468,6 +1556,70 @@
 			</label>
 		</div>
 
+	{:else if phase === 'text-analysis-options'}
+		<div class="space-y-4">
+			{#if isExcel && workbook && workbook.sheets.length > 1}
+				<label class="block">
+					<span class="text-xs font-medium text-gray-700 dark:text-gray-300">Sheet</span>
+					<select bind:value={selectedSheetName} class="mt-1 w-full rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm px-2 py-1.5">
+						{#each workbook.sheets as s (s.name)}
+							<option value={s.name}>{s.name}</option>
+						{/each}
+					</select>
+				</label>
+			{/if}
+
+			<div>
+				<span class="text-xs font-medium text-gray-700 dark:text-gray-300">Analyze these description columns</span>
+				<div class="mt-1 space-y-1 max-h-40 overflow-y-auto rounded-lg border border-gray-200 dark:border-slate-800 p-2">
+					{#each textHeaders as h (h)}
+						<label class="flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300">
+							<input
+								type="checkbox"
+								checked={textAnalysisColumns.has(h)}
+								onchange={() => toggleTextAnalysisColumn(h)}
+								class="rounded border-gray-300 dark:border-slate-700"
+							/>
+							<span class="truncate" title={h}>{h}</span>
+						</label>
+					{/each}
+				</div>
+				{#if textAnalysisColumns.size === 0}
+					<p class="text-xs text-amber-600 dark:text-amber-400 mt-1">Select at least one column.</p>
+				{/if}
+				<p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
+					Each column is analysed on its own. Works best on descriptive text, from a short list of
+					services to a few sentences.
+				</p>
+			</div>
+
+			<label class="flex items-start gap-2 text-xs text-gray-700 dark:text-gray-300">
+				<input type="checkbox" bind:checked={textAnalysisSpelling} class="mt-0.5 rounded border-gray-300 dark:border-slate-700" />
+				<span>
+					Count likely misspellings with the common spelling
+					<span class="block text-gray-500 dark:text-gray-400">Only rare words that closely match a much more common word. Every change is listed in the report.</span>
+				</span>
+			</label>
+
+			<label class="block">
+				<span class="text-xs font-medium text-gray-700 dark:text-gray-300">Words to ignore (optional)</span>
+				<input
+					type="text"
+					bind:value={textAnalysisIgnore}
+					placeholder="e.g. inc, llc, services"
+					class="mt-1 w-full rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm px-2 py-1.5"
+				/>
+				<span class="text-xs text-gray-500 dark:text-gray-400">Separate with commas. Leaves them out of terms and phrases.</span>
+			</label>
+
+			<label class="block">
+				<span class="text-xs font-medium text-gray-700 dark:text-gray-300">Page size</span>
+				<select bind:value={pageSize} class="mt-1 w-full rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm px-2 py-1.5">
+					<option value="Letter">Letter</option>
+					<option value="A4">A4</option>
+				</select>
+			</label>
+		</div>
 	{:else if phase === 'contract-options'}
 		<div class="space-y-4">
 			{#if contractProfile}
@@ -1722,6 +1874,8 @@
 								? generateDuplication
 								: reportType === 'outlier'
 									? generateOutlier
+									: reportType === 'text-analysis'
+									  ? generateTextAnalysis
 									: reportType === 'benford'
 									? generateBenford
 									: reportType === 'contract'
@@ -1760,6 +1914,18 @@
 			{#if benfordResult && reportType === 'benford' && benfordResult.replacedCharacterCount > 0}
 				<p class="text-xs text-amber-600 dark:text-amber-400 max-w-sm">
 					{benfordResult.replacedCharacterCount.toLocaleString()} character(s) could not be displayed and were
+					replaced with "?" — likely a non-Latin script this report doesn't yet support.
+				</p>
+			{/if}
+			{#if textAnalysisResult && reportType === 'text-analysis'}
+				<p class="text-xs text-gray-500 dark:text-gray-400 max-w-sm">
+					{textAnalysisResult.descriptionsAnalyzed.toLocaleString()} description{textAnalysisResult.descriptionsAnalyzed === 1 ? '' : 's'}
+					analysed across {textAnalysisResult.columnsAnalyzed.toLocaleString()} column{textAnalysisResult.columnsAnalyzed === 1 ? '' : 's'}.
+				</p>
+			{/if}
+			{#if textAnalysisResult && reportType === 'text-analysis' && textAnalysisResult.replacedCharacterCount > 0}
+				<p class="text-xs text-amber-600 dark:text-amber-400 max-w-sm">
+					{textAnalysisResult.replacedCharacterCount.toLocaleString()} character(s) could not be displayed and were
 					replaced with "?" — likely a non-Latin script this report doesn't yet support.
 				</p>
 			{/if}
@@ -1891,6 +2057,19 @@
 				<button
 					onclick={generateBenford}
 					disabled={benfordSelectionCount === 0}
+					class="rounded-lg bg-green-600 px-4 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-green-500 disabled:opacity-50 disabled:cursor-not-allowed"
+				>
+					Generate
+				</button>
+			</div>
+		{:else if phase === 'text-analysis-options'}
+			<div class="flex justify-between gap-2">
+				<button onclick={() => (phase = 'type')} class="rounded-lg px-3 py-1.5 text-xs font-medium text-gray-500 transition-colors hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200">
+					Back
+				</button>
+				<button
+					onclick={generateTextAnalysis}
+					disabled={textAnalysisColumns.size === 0}
 					class="rounded-lg bg-green-600 px-4 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-green-500 disabled:opacity-50 disabled:cursor-not-allowed"
 				>
 					Generate

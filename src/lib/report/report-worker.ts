@@ -35,6 +35,14 @@ import {
 	BENFORD_TEXT_CAUTION,
 	type BenfordReportDetail
 } from './benford-report.js';
+import { analyzeTextColumn, DEFAULT_MAX_ROWS } from './text-analysis.js';
+import {
+	buildTextAnalysisSections,
+	buildTextAnalysisKpis,
+	buildTextAnalysisWarnings,
+	TEXT_ANALYSIS_METHOD_LINES,
+	type ColumnAnalysis
+} from './text-analysis-report.js';
 import {
 	buildReportPdf,
 	buildColumnVisualPdf,
@@ -202,6 +210,31 @@ export interface OutlierBuildResult {
 	replacedCharacterCount: number;
 	columnsAnalyzed: number;
 	totalOutlierCount: number;
+	sha256Full: string;
+}
+
+/** Request for the "Text Column Analysis" report (same re-parse division of labor as Outlier). */
+export interface TextAnalysisBuildRequest {
+	fileName: string;
+	sourceType: 'excel' | 'csv';
+	fileBytes: ArrayBuffer;
+	sheetName?: string;
+	title: string;
+	/** Description columns to analyse (at least one), each analysed on its own. */
+	columns: string[];
+	/** Count rare misspellings with a much more common close spelling (default true). */
+	spellingMerge?: boolean;
+	/** Extra words to leave out of terms and phrases. */
+	ignoreWords?: string[];
+	pageSize: 'Letter' | 'A4';
+	generatedAtDisplay: string;
+}
+
+export interface TextAnalysisBuildResult {
+	pdfBytes: Uint8Array;
+	replacedCharacterCount: number;
+	columnsAnalyzed: number;
+	descriptionsAnalyzed: number;
 	sha256Full: string;
 }
 
@@ -862,6 +895,85 @@ export async function buildOutlierReport(
 }
 
 /**
+ * Build pipeline for the "Text Column Analysis" report. Re-parses the ORIGINAL file
+ * (every row), analyses each checked description column on its own, and draws
+ * the sections with the shared table renderer. No charts yet: tables only.
+ */
+export async function buildTextAnalysisReport(
+	request: TextAnalysisBuildRequest,
+	fontBytesOverride?: { regular: ArrayBuffer; bold: ArrayBuffer },
+	onProgress?: (progress: ReportProgress) => void
+): Promise<TextAnalysisBuildResult> {
+	onProgress?.({ stage: 'reading', processed: 0, total: 0 });
+	const [sheet, sha256Full] = await Promise.all([reparseSource(request), sha256Hex(request.fileBytes)]);
+	onProgress?.({ stage: 'reading', processed: 1, total: 1 });
+
+	const rows = await buildRows(sheet, (processed, total) =>
+		onProgress?.({ stage: 'preparing', processed, total })
+	);
+
+	onProgress?.({ stage: 'grouping', processed: 0, total: 0 });
+	const results: ColumnAnalysis[] = [];
+	for (const column of request.columns) {
+		const values = rows.map((r) => (r[column]?.isBlank ? '' : (r[column]?.display ?? '')));
+		results.push({
+			column,
+			analysis: analyzeTextColumn(values, {
+				spellingMerge: request.spellingMerge,
+				ignoreWords: request.ignoreWords,
+				maxRows: DEFAULT_MAX_ROWS
+			})
+		});
+		await yieldToEventLoop();
+	}
+	const sections = buildTextAnalysisSections(results);
+
+	const { regular: regularBytes, bold: boldBytes } =
+		fontBytesOverride ??
+		(await (async () => {
+			const [regular, bold] = await Promise.all([fetchFontBytes(notoRegularUrl), fetchFontBytes(notoBoldUrl)]);
+			return { regular, bold };
+		})());
+
+	const ignored = request.ignoreWords?.filter((w) => w.trim() !== '') ?? [];
+	const pdfInput: ReportPdfInput = {
+		title: request.title,
+		fileName: request.fileName,
+		generatedAtDisplay: request.generatedAtDisplay,
+		sha256Full,
+		settingsLines: [
+			`Columns analyzed: ${request.columns.join(', ')}`,
+			`Spelling variants: ${request.spellingMerge === false ? 'not merged' : 'rare misspellings counted with a much more common close spelling (listed in the report)'}`,
+			...(ignored.length > 0 ? [`Words ignored: ${ignored.join(', ')}`] : []),
+			...TEXT_ANALYSIS_METHOD_LINES,
+			`SHA-256: ${sha256Full}`
+		],
+		kpiLines: buildTextAnalysisKpis(results),
+		warnings: buildTextAnalysisWarnings(results, DEFAULT_MAX_ROWS),
+		flowSections: true,
+		pageSize: request.pageSize,
+		sections
+	};
+
+	const { bytes, replacedCharacterCount } = await buildReportPdf(
+		pdfInput,
+		{ regular: regularBytes, bold: boldBytes },
+		(drawn, total) => {
+			if (drawn >= total) onProgress?.({ stage: 'saving', processed: 0, total: 0 });
+			else onProgress?.({ stage: 'drawing', processed: drawn, total });
+		}
+	);
+
+	return {
+		pdfBytes: bytes,
+		replacedCharacterCount,
+		columnsAnalyzed: results.length,
+		descriptionsAnalyzed: results.reduce((n, r) => n + r.analysis.filled, 0),
+		sha256Full
+	};
+}
+
+/**
  * Build pipeline for the "Benford's Law Analysis" report. Re-parses the
  * ORIGINAL file (every row, like the Outlier report), runs the first-digit
  * test over the checked columns and draws the sections with the shared
@@ -1139,6 +1251,7 @@ if (typeof self !== 'undefined' && typeof (self as unknown as { postMessage?: un
 				| DuplicationBuildRequest
 				| OutlierBuildRequest
 				| BenfordBuildRequest
+				| TextAnalysisBuildRequest
 				| ContractBuildRequest
 				| DocumentNotesBuildRequest;
 		};
@@ -1220,6 +1333,25 @@ if (typeof self !== 'undefined' && typeof (self as unknown as { postMessage?: un
 		}
 		if (msg?.type === 'build-duplication' && msg.request) {
 			buildDuplicationReport(msg.request as DuplicationBuildRequest, undefined, (progress) => {
+				(self as unknown as Worker).postMessage({ type: 'progress', id: msg.id, ...progress });
+			})
+				.then((result) => {
+					(self as unknown as Worker).postMessage(
+						{ type: 'done', id: msg.id, ...result },
+						[result.pdfBytes.buffer]
+					);
+				})
+				.catch((err) => {
+					(self as unknown as Worker).postMessage({
+						type: 'error',
+						id: msg.id,
+						message: err instanceof Error ? err.message : String(err)
+					});
+				});
+			return;
+		}
+		if (msg?.type === 'build-text-analysis' && msg.request) {
+			buildTextAnalysisReport(msg.request as TextAnalysisBuildRequest, undefined, (progress) => {
 				(self as unknown as Worker).postMessage({ type: 'progress', id: msg.id, ...progress });
 			})
 				.then((result) => {
