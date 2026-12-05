@@ -16,6 +16,7 @@
 	import { untrack } from 'svelte';
 	import Modal from '$lib/components/common/Modal.svelte';
 	import ReportOption from './ReportOption.svelte';
+	import { buildReportSource } from '$lib/report/report-source.js';
 	import { workspace } from '$lib/stores/workspace.svelte.js';
 	import {
 		generateReport,
@@ -104,17 +105,36 @@
 	let error = $state('');
 
 	// ── Data source (CSV = single implicit sheet; Excel = pick a tab) ───────
-	const workbook = $derived(workspace.workbook);
+	// A streamed CSV leaves workspace.workbook null (its rows live in csvRows), so
+	// the columns and previews come from reportSource, which builds a one-sheet
+	// stand-in for a CSV and passes an Excel workbook straight through. The
+	// reports themselves re-read the original file bytes in the worker.
+	const reportSource = $derived(
+		buildReportSource({
+			fileType: workspace.file?.type,
+			fileName: workspace.file?.name ?? '',
+			workbook: workspace.workbook,
+			workbookProfile: workspace.workbookProfile,
+			csvRows: workspace.csvRows,
+			csvColumns: (workspace.file?.parsedData as { columns?: string[] } | undefined)?.columns,
+			csvProfiles: workspace.summary?.columnProfiles,
+			csvTotalRows: workspace.streamingTotal > 0 ? workspace.streamingTotal : undefined
+		})
+	);
+	const workbook = $derived(reportSource.workbook);
 	const isExcel = $derived(workspace.file?.type === 'excel');
 	let selectedSheetName = $state<string | null>(null);
 	$effect(() => {
 		if (workbook && selectedSheetName === null) {
-			selectedSheetName = workspace.activeSheet || workbook.sheets[0]?.name || null;
+			selectedSheetName = workbook.activeSheet || workbook.sheets[0]?.name || null;
 		}
 	});
 	const activeSheetProfile = $derived(
-		workspace.workbookProfile?.sheets.find((s) => s.name === selectedSheetName) ?? null
+		reportSource.profile?.sheets.find((s) => s.name === selectedSheetName) ?? null
 	);
+	/** True when a CSV is larger than the rows loaded for the live previews. */
+	const previewIsPartial = $derived(reportSource.previewIsPartial);
+	const previewRowCount = $derived(reportSource.previewRowCount);
 	const headers = $derived(
 		workbook?.sheets.find((s) => s.name === selectedSheetName)?.headers ?? []
 	);
@@ -1280,6 +1300,11 @@
 				<p class="text-sm text-gray-600 dark:text-gray-400">
 					{duplicationPreview.groupCount.toLocaleString()} duplicate group{duplicationPreview.groupCount === 1 ? '' : 's'}
 					found ({duplicationPreview.rowCount.toLocaleString()} row{duplicationPreview.rowCount === 1 ? '' : 's'} total).
+					{#if previewIsPartial}
+						<span class="block text-xs text-gray-500 dark:text-gray-400">
+							Preview based on the first {previewRowCount.toLocaleString()} rows. The report covers the whole file.
+						</span>
+					{/if}
 				</p>
 			{/if}
 
@@ -1345,6 +1370,11 @@
 				<p class="text-sm text-gray-600 dark:text-gray-400">
 					{outlierPreview.outlierCount.toLocaleString()} outlier{outlierPreview.outlierCount === 1 ? '' : 's'}
 					found across {outlierPreview.columnCount.toLocaleString()} column{outlierPreview.columnCount === 1 ? '' : 's'}.
+					{#if previewIsPartial}
+						<span class="block text-xs text-gray-500 dark:text-gray-400">
+							Preview based on the first {previewRowCount.toLocaleString()} rows. The report covers the whole file.
+						</span>
+					{/if}
 				</p>
 			{/if}
 
