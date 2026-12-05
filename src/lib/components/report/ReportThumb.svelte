@@ -10,6 +10,7 @@
 		| 'cell-commentary'
 		| 'duplication'
 		| 'outlier'
+		| 'benford'
 		| 'contract'
 		| 'document-notes';
 </script>
@@ -57,6 +58,16 @@
 		<circle cx="45" cy="22" r="3" fill="var(--accent)" />
 		<circle cx="18" cy="20" r="3" fill="var(--accent)" />
 		<path d="M8 33h40" stroke="var(--accent)" stroke-width="1" stroke-dasharray="2.5 2.5" stroke-linecap="round" />
+	{:else if kind === 'benford'}
+		<!-- falling first-digit bars with the Benford curve drawn over them -->
+		<rect x="9" y="18" width="4.5" height="38" rx="1" fill="currentColor" opacity="0.35" />
+		<rect x="15.5" y="30" width="4.5" height="26" rx="1" fill="currentColor" opacity="0.35" />
+		<rect x="22" y="37" width="4.5" height="19" rx="1" fill="currentColor" opacity="0.35" />
+		<rect x="28.5" y="42" width="4.5" height="14" rx="1" fill="currentColor" opacity="0.35" />
+		<rect x="35" y="46" width="4.5" height="10" rx="1" fill="currentColor" opacity="0.35" />
+		<rect x="41.5" y="48" width="4.5" height="8" rx="1" fill="currentColor" opacity="0.35" />
+		<path d="M11 15C17 31 23 38 29 42S41 49 44 51" stroke="var(--accent)" stroke-width="1.8" stroke-linecap="round" />
+		<path d="M8 59.5h40" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" />
 	{:else if kind === 'contract'}
 		<rect x="9" y="14" width="3" height="10" rx="1.5" fill="#dc2626" />
 		<rect x="9" y="29" width="3" height="10" rx="1.5" fill="#f59e0b" />

@@ -28,6 +28,14 @@ import {
 	type OutlierReportDetail
 } from './outlier-report.js';
 import {
+	analyzeBenford,
+	buildBenfordSections,
+	buildBenfordVisuals,
+	BENFORD_METHOD_LINES,
+	BENFORD_TEXT_CAUTION,
+	type BenfordReportDetail
+} from './benford-report.js';
+import {
 	buildReportPdf,
 	buildColumnVisualPdf,
 	buildDocumentNotesPdf,
@@ -194,6 +202,31 @@ export interface OutlierBuildResult {
 	replacedCharacterCount: number;
 	columnsAnalyzed: number;
 	totalOutlierCount: number;
+	sha256Full: string;
+}
+
+/** Request for the "Benford's Law Analysis" report (same re-parse division of labor as Outlier). */
+export interface BenfordBuildRequest {
+	fileName: string;
+	sourceType: 'excel' | 'csv';
+	fileBytes: ArrayBuffer;
+	sheetName?: string;
+	title: string;
+	/** Subset of `columns` read as text: the first number in each value is used. */
+	textColumns?: string[];
+	/** Columns to test (at least one): numeric ones, plus any text columns the user opted into. */
+	columns: string[];
+	detail: BenfordReportDetail;
+	pageSize: 'Letter' | 'A4';
+	generatedAtDisplay: string;
+}
+
+export interface BenfordBuildResult {
+	pdfBytes: Uint8Array;
+	replacedCharacterCount: number;
+	columnsAnalyzed: number;
+	/** Columns that received a fit label (the rest were too small or unsuited). */
+	columnsTested: number;
 	sha256Full: string;
 }
 
@@ -829,6 +862,83 @@ export async function buildOutlierReport(
 }
 
 /**
+ * Build pipeline for the "Benford's Law Analysis" report. Re-parses the
+ * ORIGINAL file (every row, like the Outlier report), runs the first-digit
+ * test over the checked columns and draws the sections with the shared
+ * table renderer.
+ */
+export async function buildBenfordReport(
+	request: BenfordBuildRequest,
+	fontBytesOverride?: { regular: ArrayBuffer; bold: ArrayBuffer },
+	onProgress?: (progress: ReportProgress) => void
+): Promise<BenfordBuildResult> {
+	onProgress?.({ stage: 'reading', processed: 0, total: 0 });
+	const [sheet, sha256Full] = await Promise.all([
+		reparseSource(request),
+		sha256Hex(request.fileBytes)
+	]);
+	onProgress?.({ stage: 'reading', processed: 1, total: 1 });
+
+	const rows = await buildRows(sheet, (processed, total) =>
+		onProgress?.({ stage: 'preparing', processed, total })
+	);
+
+	onProgress?.({ stage: 'grouping', processed: 0, total: 0 });
+	const analysis = analyzeBenford(rows, request.columns, new Set(request.textColumns ?? []));
+	const sections = buildBenfordSections(analysis, request.detail);
+	const visuals = buildBenfordVisuals(analysis);
+	const tested = analysis.columns.filter((c) => c.status === 'ok').length;
+
+	const { regular: regularBytes, bold: boldBytes } =
+		fontBytesOverride ??
+		(await (async () => {
+			const [regular, bold] = await Promise.all([
+				fetchFontBytes(notoRegularUrl),
+				fetchFontBytes(notoBoldUrl)
+			]);
+			return { regular, bold };
+		})());
+
+	const pdfInput: ReportPdfInput = {
+		title: request.title,
+		fileName: request.fileName,
+		generatedAtDisplay: request.generatedAtDisplay,
+		sha256Full,
+		settingsLines: [
+			`Columns analyzed: ${request.columns.join(', ')}`,
+			`Detail: ${request.detail === 'summary-and-detail' ? 'Summary + most repeated values and sample rows' : 'Summary only'}`,
+			...BENFORD_METHOD_LINES,
+			...((request.textColumns?.length ?? 0) > 0 ? [BENFORD_TEXT_CAUTION] : []),
+			`SHA-256: ${sha256Full}`
+		],
+		kpiLines: [
+			`Columns tested: ${tested.toLocaleString()} of ${analysis.columns.length.toLocaleString()}`
+		],
+		warnings: [],
+		pageSize: request.pageSize,
+		sections,
+		visuals
+	};
+
+	const { bytes, replacedCharacterCount } = await buildReportPdf(
+		pdfInput,
+		{ regular: regularBytes, bold: boldBytes },
+		(drawn, total) => {
+			if (drawn >= total) onProgress?.({ stage: 'saving', processed: 0, total: 0 });
+			else onProgress?.({ stage: 'drawing', processed: drawn, total });
+		}
+	);
+
+	return {
+		pdfBytes: bytes,
+		replacedCharacterCount,
+		columnsAnalyzed: analysis.columns.length,
+		columnsTested: tested,
+		sha256Full
+	};
+}
+
+/**
  * Build pipeline for the "Contract Risk Report". The profile is already
  * fully computed (no re-parse, no classifier calls) — this function just
  * hashes the file, builds the table sections via contract-report.ts's pure
@@ -1028,6 +1138,7 @@ if (typeof self !== 'undefined' && typeof (self as unknown as { postMessage?: un
 				| CellCommentaryBuildRequest
 				| DuplicationBuildRequest
 				| OutlierBuildRequest
+				| BenfordBuildRequest
 				| ContractBuildRequest
 				| DocumentNotesBuildRequest;
 		};
@@ -1109,6 +1220,25 @@ if (typeof self !== 'undefined' && typeof (self as unknown as { postMessage?: un
 		}
 		if (msg?.type === 'build-duplication' && msg.request) {
 			buildDuplicationReport(msg.request as DuplicationBuildRequest, undefined, (progress) => {
+				(self as unknown as Worker).postMessage({ type: 'progress', id: msg.id, ...progress });
+			})
+				.then((result) => {
+					(self as unknown as Worker).postMessage(
+						{ type: 'done', id: msg.id, ...result },
+						[result.pdfBytes.buffer]
+					);
+				})
+				.catch((err) => {
+					(self as unknown as Worker).postMessage({
+						type: 'error',
+						id: msg.id,
+						message: err instanceof Error ? err.message : String(err)
+					});
+				});
+			return;
+		}
+		if (msg?.type === 'build-benford' && msg.request) {
+			buildBenfordReport(msg.request as BenfordBuildRequest, undefined, (progress) => {
 				(self as unknown as Worker).postMessage({ type: 'progress', id: msg.id, ...progress });
 			})
 				.then((result) => {

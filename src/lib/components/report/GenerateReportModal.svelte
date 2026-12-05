@@ -23,6 +23,7 @@
 		generateCellCommentaryReport,
 		generateDuplicationReport,
 		generateOutlierReport,
+		generateBenfordReport,
 		generateContractReport,
 		generateDocumentNotesReport,
 		type GenerateReportResult,
@@ -35,6 +36,8 @@
 		type GenerateDuplicationHandle,
 		type GenerateOutlierResult,
 		type GenerateOutlierHandle,
+		type GenerateBenfordResult,
+		type GenerateBenfordHandle,
 		type GenerateContractResult,
 		type GenerateContractHandle,
 		type GenerateDocumentNotesResult,
@@ -81,7 +84,7 @@
 	}
 	let { onclose }: Props = $props();
 
-	type ReportType = 'summary' | 'column-visual' | 'cell-commentary' | 'duplication' | 'outlier' | 'contract' | 'document-notes';
+	type ReportType = 'summary' | 'column-visual' | 'cell-commentary' | 'duplication' | 'outlier' | 'benford' | 'contract' | 'document-notes';
 	type Phase =
 		| 'type'
 		| 'options'
@@ -89,6 +92,7 @@
 		| 'cell-commentary-options'
 		| 'duplication-options'
 		| 'outlier-options'
+		| 'benford-options'
 		| 'contract-options'
 		| 'document-notes-options'
 		| 'generating'
@@ -317,6 +321,34 @@
 		return { columnCount, outlierCount };
 	});
 
+	// ── Benford's Law Analysis state ─────────────────────────────────────
+	// Numeric columns only (checkboxes, at least one required). Detail
+	// defaults to "summary-and-detail" so the reader can see the rows behind
+	// any digit that appears more often than expected.
+	let benfordColumns = $state<Set<string>>(new Set());
+	let benfordDetail = $state<OutlierReportDetail>('summary');
+	// Opt-in TEXT columns: every column the profile did not call numeric. The
+	// first number in each value is used. Unchecked by default, because
+	// identifier-like columns (zip, phone, account numbers) aren't expected to
+	// follow the pattern and a result for them can mislead.
+	let benfordTextColumns = $state<Set<string>>(new Set());
+	const textHeaders = $derived(headers.filter((h) => !numericHeaders.includes(h)));
+	const benfordSelectionCount = $derived(benfordColumns.size + benfordTextColumns.size);
+
+	function toggleBenfordTextColumn(name: string) {
+		const next = new Set(benfordTextColumns);
+		if (next.has(name)) next.delete(name);
+		else next.add(name);
+		benfordTextColumns = next;
+	}
+
+	function toggleBenfordColumn(name: string) {
+		const next = new Set(benfordColumns);
+		if (next.has(name)) next.delete(name);
+		else next.add(name);
+		benfordColumns = next;
+	}
+
 	// ── Options state ────────────────────────────────────────────────────
 	let groupByColumn = $state<string | null>(null);
 	let aggregations = $state<Record<string, AggregationChoice>>({});
@@ -400,6 +432,7 @@
 		| GenerateCellCommentaryHandle
 		| GenerateDuplicationHandle
 		| GenerateOutlierHandle
+		| GenerateBenfordHandle
 		| GenerateContractHandle
 		| GenerateDocumentNotesHandle
 		| null = null;
@@ -666,6 +699,50 @@
 		}
 	}
 
+	let benfordResult = $state<GenerateBenfordResult | null>(null);
+
+	async function generateBenford() {
+		const file = workspace.file;
+		if (!file || !selectedSheetName || benfordSelectionCount === 0) return;
+
+		phase = 'generating';
+		progressStage = 'reading';
+		progressProcessed = 0;
+		progressTotal = 0;
+		try {
+			const handle = generateBenfordReport(
+				{
+					fileName: file.name,
+					sourceType: isExcel ? 'excel' : 'csv',
+					fileBytes: file.rawContent,
+					sheetName: selectedSheetName,
+					title: `${file.name} — Benford's Law Analysis`,
+					columns: [...benfordColumns, ...benfordTextColumns],
+					textColumns: [...benfordTextColumns],
+					detail: benfordDetail,
+					pageSize,
+					generatedAtDisplay: new Date().toLocaleString()
+				},
+				(progress) => {
+					progressStage = progress.stage;
+					progressProcessed = progress.processed;
+					progressTotal = progress.total;
+				}
+			);
+			activeHandle = handle;
+			benfordResult = await handle.promise;
+			activeHandle = null;
+			downloadPdf();
+			phase = 'done';
+		} catch (err) {
+			activeHandle = null;
+			if (phase === 'generating') {
+				error = err instanceof Error ? err.message : String(err);
+				phase = 'error';
+			}
+		}
+	}
+
 	let contractResult = $state<GenerateContractResult | null>(null);
 
 	async function generateContract() {
@@ -840,6 +917,8 @@
 						? 'duplication-options'
 						: reportType === 'outlier'
 							? 'outlier-options'
+							: reportType === 'benford'
+							? 'benford-options'
 							: reportType === 'contract'
 								? 'contract-options'
 								: reportType === 'document-notes'
@@ -857,6 +936,8 @@
 						? duplicationResult?.pdfBytes
 						: reportType === 'outlier'
 							? outlierResult?.pdfBytes
+							: reportType === 'benford'
+							? benfordResult?.pdfBytes
 							: reportType === 'contract'
 								? contractResult?.pdfBytes
 								: reportType === 'document-notes'
@@ -872,6 +953,8 @@
 						? 'data-duplication-report'
 						: reportType === 'outlier'
 							? 'data-outlier-analysis'
+							: reportType === 'benford'
+							? 'benfords-law-analysis'
 							: reportType === 'contract'
 								? 'contract-risk-report'
 								: reportType === 'document-notes'
@@ -946,6 +1029,21 @@
 						title="Data Outlier Analysis"
 						description=""
 						lockedHint="No numeric columns detected on this sheet."
+					/>
+				{/if}
+				{#if headers.length > 0}
+					<ReportOption
+						kind="benford"
+						title="Benford's Law Analysis"
+						description="Compare how often each digit appears first in a column with the Benford pattern, and see how close the fit is. Text columns can be added too."
+						onselect={() => { reportType = 'benford'; phase = 'benford-options'; }}
+					/>
+				{:else}
+					<ReportOption
+						kind="benford"
+						title="Benford's Law Analysis"
+						description=""
+						lockedHint="No columns detected on this sheet."
 					/>
 				{/if}
 			{/if}
@@ -1259,6 +1357,87 @@
 			</label>
 		</div>
 
+	{:else if phase === 'benford-options'}
+		<div class="space-y-4">
+			{#if isExcel && workbook && workbook.sheets.length > 1}
+				<label class="block">
+					<span class="text-xs font-medium text-gray-700 dark:text-gray-300">Sheet</span>
+					<select bind:value={selectedSheetName} class="mt-1 w-full rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm px-2 py-1.5">
+						{#each workbook.sheets as s (s.name)}
+							<option value={s.name}>{s.name}</option>
+						{/each}
+					</select>
+				</label>
+			{/if}
+
+			<div>
+				<span class="text-xs font-medium text-gray-700 dark:text-gray-300">Analyze these columns</span>
+				<div class="mt-1 space-y-1 max-h-40 overflow-y-auto rounded-lg border border-gray-200 dark:border-slate-800 p-2">
+					{#if numericHeaders.length === 0}
+						<p class="text-xs text-gray-500 dark:text-gray-400">No numeric columns on this sheet.</p>
+					{/if}
+					{#each numericHeaders as h (h)}
+						<label class="flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300">
+							<input
+								type="checkbox"
+								checked={benfordColumns.has(h)}
+								onchange={() => toggleBenfordColumn(h)}
+								class="rounded border-gray-300 dark:border-slate-700"
+							/>
+							<span class="truncate" title={h}>{h}</span>
+						</label>
+					{/each}
+				</div>
+				{#if textHeaders.length > 0}
+					<div class="mt-3">
+						<span class="text-xs font-medium text-gray-700 dark:text-gray-300">Text columns (first number in each value)</span>
+						<div class="mt-1 space-y-1 max-h-40 overflow-y-auto rounded-lg border border-gray-200 dark:border-slate-800 p-2">
+							{#each textHeaders as h (h)}
+								<label class="flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300">
+									<input
+										type="checkbox"
+										checked={benfordTextColumns.has(h)}
+										onchange={() => toggleBenfordTextColumn(h)}
+										class="rounded border-gray-300 dark:border-slate-700"
+									/>
+									<span class="truncate" title={h}>{h}</span>
+								</label>
+							{/each}
+						</div>
+						<p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
+							Takes the first number found in each value. Identifier and code columns (zip codes,
+							phone numbers, account numbers) are not expected to follow this pattern.
+						</p>
+					</div>
+				{/if}
+				{#if benfordSelectionCount === 0}
+					<p class="text-xs text-amber-600 dark:text-amber-400 mt-1">Select at least one column.</p>
+				{/if}
+			</div>
+
+			<label class="block">
+				<span class="text-xs font-medium text-gray-700 dark:text-gray-300">Report detail</span>
+				<select bind:value={benfordDetail} class="mt-1 w-full rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm px-2 py-1.5">
+					<option value="summary">Summary only (fit and digit table per column, a few pages)</option>
+					<option value="summary-and-detail">Summary + most repeated values and sample rows</option>
+				</select>
+			</label>
+
+			<p class="text-xs text-gray-500 dark:text-gray-400">
+				Compares how often each digit appears first with the Benford pattern. Works best on
+				amounts spanning several orders of magnitude, with at least 100 values. Columns that
+				don't meet this are reported as such rather than given a fit.
+			</p>
+
+			<label class="block">
+				<span class="text-xs font-medium text-gray-700 dark:text-gray-300">Page size</span>
+				<select bind:value={pageSize} class="mt-1 w-full rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm px-2 py-1.5">
+					<option value="Letter">Letter</option>
+					<option value="A4">A4</option>
+				</select>
+			</label>
+		</div>
+
 	{:else if phase === 'contract-options'}
 		<div class="space-y-4">
 			{#if contractProfile}
@@ -1513,6 +1692,8 @@
 								? generateDuplication
 								: reportType === 'outlier'
 									? generateOutlier
+									: reportType === 'benford'
+									? generateBenford
 									: reportType === 'contract'
 										? generateContract
 										: reportType === 'document-notes'
@@ -1540,6 +1721,18 @@
 					found across {outlierResult.columnsAnalyzed.toLocaleString()} column{outlierResult.columnsAnalyzed === 1 ? '' : 's'}.
 				</p>
 			{/if}
+			{#if benfordResult && reportType === 'benford'}
+				<p class="text-xs text-gray-500 dark:text-gray-400 max-w-sm">
+					{benfordResult.columnsTested.toLocaleString()} of {benfordResult.columnsAnalyzed.toLocaleString()}
+					column{benfordResult.columnsAnalyzed === 1 ? '' : 's'} could be compared with the Benford pattern.
+				</p>
+			{/if}
+			{#if benfordResult && reportType === 'benford' && benfordResult.replacedCharacterCount > 0}
+				<p class="text-xs text-amber-600 dark:text-amber-400 max-w-sm">
+					{benfordResult.replacedCharacterCount.toLocaleString()} character(s) could not be displayed and were
+					replaced with "?" — likely a non-Latin script this report doesn't yet support.
+				</p>
+			{/if}
 			{#if contractResult && reportType === 'contract'}
 				<p class="text-xs text-gray-500 dark:text-gray-400 max-w-sm">
 					{contractResult.clauseCount.toLocaleString()} clause{contractResult.clauseCount === 1 ? '' : 's'} included.
@@ -1557,7 +1750,7 @@
 					</p>
 				{/if}
 			{/if}
-			{#if result && reportType !== 'column-visual' && reportType !== 'cell-commentary' && reportType !== 'duplication' && reportType !== 'outlier' && reportType !== 'contract' && reportType !== 'document-notes' && result.replacedCharacterCount > 0}
+			{#if result && reportType !== 'column-visual' && reportType !== 'cell-commentary' && reportType !== 'duplication' && reportType !== 'outlier' && reportType !== 'benford' && reportType !== 'contract' && reportType !== 'document-notes' && result.replacedCharacterCount > 0}
 				<p class="text-xs text-amber-600 dark:text-amber-400 max-w-sm">
 					{result.replacedCharacterCount.toLocaleString()} character(s) could not be displayed and were replaced
 					with "?" — likely a non-Latin script (e.g. Japanese, Arabic) this report doesn't yet support.
@@ -1599,7 +1792,7 @@
 					replaced with "?" — likely a non-Latin script this report doesn't yet support.
 				</p>
 			{/if}
-			{#if result && reportType !== 'column-visual' && reportType !== 'cell-commentary' && reportType !== 'duplication' && reportType !== 'outlier' && reportType !== 'contract'}
+			{#if result && reportType !== 'column-visual' && reportType !== 'cell-commentary' && reportType !== 'duplication' && reportType !== 'outlier' && reportType !== 'benford' && reportType !== 'contract'}
 				{#each result.warnings as w (w)}
 					<p class="text-xs text-gray-500 dark:text-gray-400 max-w-sm">⚠ {w}</p>
 				{/each}
@@ -1655,6 +1848,19 @@
 				<button
 					onclick={generateOutlier}
 					disabled={outlierColumns.size === 0}
+					class="rounded-lg bg-green-600 px-4 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-green-500 disabled:opacity-50 disabled:cursor-not-allowed"
+				>
+					Generate
+				</button>
+			</div>
+		{:else if phase === 'benford-options'}
+			<div class="flex justify-between gap-2">
+				<button onclick={() => (phase = 'type')} class="rounded-lg px-3 py-1.5 text-xs font-medium text-gray-500 transition-colors hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200">
+					Back
+				</button>
+				<button
+					onclick={generateBenford}
+					disabled={benfordSelectionCount === 0}
 					class="rounded-lg bg-green-600 px-4 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-green-500 disabled:opacity-50 disabled:cursor-not-allowed"
 				>
 					Generate

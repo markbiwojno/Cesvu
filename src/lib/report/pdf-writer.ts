@@ -76,6 +76,43 @@ export interface ReportTableSection {
 	lines: ReportLine[];
 }
 
+/** One row of a {@link GaugeSpec}: a marker on a banded track. */
+export interface GaugeRowSpec {
+	label: string;
+	/** Position on the track; null = not measured (drawn as an empty track). */
+	value: number | null;
+	/** Short text at the right, e.g. the fit label. */
+	result: string;
+	/** Hex colour for the result text; null = grey. */
+	color: string | null;
+}
+
+/** A horizontal banded gauge, one marker per row: "where does each column fall?" */
+export interface GaugeSpec {
+	heading: string;
+	/** Track runs 0..max; values above max sit at the right end. */
+	max: number;
+	/** Tick labels drawn once above the track. */
+	marks: { at: number; label: string }[];
+	bands: { from: number; to: number; color: string }[];
+	rows: GaugeRowSpec[];
+}
+
+/** A 9-bar chart (observed) with an expected curve drawn over it. */
+export interface DigitChartSpec {
+	title: string;
+	subtitle: string;
+	/** Hex colour for bars whose `notable` flag is set. */
+	accentColor: string;
+	digits: { label: string; observed: number; expected: number; notable: boolean }[];
+}
+
+/** Vector charts drawn between the summary block and the tables (no images, no canvas). */
+export interface ReportVisuals {
+	gauge?: GaugeSpec;
+	charts?: DigitChartSpec[];
+}
+
 export interface ReportPdfInput {
 	title: string;
 	fileName: string;
@@ -87,6 +124,8 @@ export interface ReportPdfInput {
 	warnings: string[];
 	pageSize: 'Letter' | 'A4';
 	sections: ReportTableSection[];
+	/** Optional charts, drawn after the summary block and before the tables. */
+	visuals?: ReportVisuals;
 }
 
 export interface ReportPdfResult {
@@ -135,6 +174,7 @@ function sanitizeInput(
 		settingsLines: sArr(input.settingsLines),
 		kpiLines: sArr(input.kpiLines),
 		warnings: sArr(input.warnings),
+		visuals: input.visuals ? sanitizeVisuals(input.visuals, s) : undefined,
 		sections: input.sections.map((section) => ({
 			heading: section.heading !== undefined ? s(section.heading) : undefined,
 			columns: sArr(section.columns),
@@ -149,6 +189,234 @@ function sanitizeInput(
 		}))
 	};
 	return { input: sanitized, replacedCount };
+}
+
+/** Sanitize every string in the chart specs so the embedded font can draw them. */
+function sanitizeVisuals(v: ReportVisuals, s: (text: string) => string): ReportVisuals {
+	return {
+		gauge: v.gauge
+			? {
+					...v.gauge,
+					heading: s(v.gauge.heading),
+					marks: v.gauge.marks.map((m) => ({ ...m, label: s(m.label) })),
+					rows: v.gauge.rows.map((r) => ({ ...r, label: s(r.label), result: s(r.result) }))
+				}
+			: undefined,
+		charts: v.charts?.map((c) => ({
+			...c,
+			title: s(c.title),
+			subtitle: s(c.subtitle),
+			digits: c.digits.map((d) => ({ ...d, label: s(d.label) }))
+		}))
+	};
+}
+
+const GAUGE_ROW_HEIGHT = 20;
+const GAUGE_LABEL_WIDTH = 150;
+const GAUGE_RESULT_WIDTH = 96;
+const DIGIT_CHART_HEIGHT = 128;
+
+/** Height the gauge needs, so the caller can start a fresh page when it won't fit. */
+function gaugeHeight(g: GaugeSpec): number {
+	return SECTION_SIZE + 6 + 14 + g.rows.length * GAUGE_ROW_HEIGHT + 10;
+}
+
+/**
+ * Banded gauge: one row per item, a track coloured in bands (one warm hue, light
+ * to dark) with a dot where the item's value falls. Drawn from vector shapes.
+ * Text is truncated, never overflowed.
+ */
+function drawGauge(
+	cursor: PageCursor,
+	g: GaugeSpec,
+	regular: PDFFont,
+	bold: PDFFont,
+	contentWidth: number
+): void {
+	const page = cursor.page;
+	drawTextLine(page, g.heading, cursor.left, cursor.y - SECTION_SIZE, SECTION_SIZE, bold);
+	cursor.y -= SECTION_SIZE + 6;
+
+	const trackX = cursor.left + GAUGE_LABEL_WIDTH;
+	const trackW = Math.max(60, contentWidth - GAUGE_LABEL_WIDTH - GAUGE_RESULT_WIDTH - 8);
+	const xAt = (v: number) => trackX + (Math.min(Math.max(v, 0), g.max) / g.max) * trackW;
+
+	for (const m of g.marks) {
+		const w = regular.widthOfTextAtSize(m.label, FOOTER_SIZE);
+		const x = Math.min(Math.max(xAt(m.at) - w / 2, trackX - 4), trackX + trackW - w + 4);
+		drawTextLine(page, m.label, x, cursor.y - FOOTER_SIZE - 1, FOOTER_SIZE, regular, rgb(0.4, 0.4, 0.4));
+	}
+	cursor.y -= 14;
+
+	for (const row of g.rows) {
+		const mid = cursor.y - GAUGE_ROW_HEIGHT / 2;
+		drawTextLine(
+			page,
+			truncateToWidth(row.label, regular, BODY_SIZE, GAUGE_LABEL_WIDTH - 8),
+			cursor.left,
+			mid - BODY_SIZE / 2 + 1,
+			BODY_SIZE,
+			regular
+		);
+		for (const b of g.bands) {
+			const bandColor = parseHexColor(b.color);
+			if (!bandColor) continue;
+			page.drawRectangle({
+				x: xAt(b.from),
+				y: mid - 4,
+				width: Math.max(0, xAt(b.to) - xAt(b.from)),
+				height: 8,
+				color: bandColor,
+				opacity: row.value === null ? 0.25 : 0.85
+			});
+		}
+		if (row.value !== null) {
+			const cx = xAt(row.value);
+			page.drawCircle({ x: cx, y: mid, size: 4.6, color: rgb(1, 1, 1) });
+			page.drawCircle({ x: cx, y: mid, size: 3.4, color: rgb(0.1, 0.1, 0.1) });
+		}
+		const resColor = (row.color ? parseHexColor(row.color) : null) ?? rgb(0.45, 0.45, 0.45);
+		drawTextLine(
+			page,
+			truncateToWidth(row.result, bold, BODY_SIZE, GAUGE_RESULT_WIDTH),
+			trackX + trackW + 8,
+			mid - BODY_SIZE / 2 + 1,
+			BODY_SIZE,
+			bold,
+			resColor
+		);
+		cursor.y -= GAUGE_ROW_HEIGHT;
+	}
+	cursor.y -= 10;
+}
+
+/**
+ * One digit chart: nine bars (observed share) with the expected Benford curve
+ * drawn over them as a line with markers. Bars whose difference is notable use
+ * the accent colour; the rest are neutral grey. Every bar carries its value, so
+ * it reads in a greyscale print too.
+ */
+function drawDigitChart(
+	cursor: PageCursor,
+	c: DigitChartSpec,
+	regular: PDFFont,
+	bold: PDFFont,
+	contentWidth: number
+): void {
+	const page = cursor.page;
+	drawTextLine(
+		page,
+		truncateToWidth(c.title, bold, SECTION_SIZE, contentWidth),
+		cursor.left,
+		cursor.y - SECTION_SIZE,
+		SECTION_SIZE,
+		bold
+	);
+	drawTextLine(
+		page,
+		truncateToWidth(c.subtitle, regular, FOOTER_SIZE + 1, contentWidth),
+		cursor.left,
+		cursor.y - SECTION_SIZE - 10,
+		FOOTER_SIZE + 1,
+		regular,
+		rgb(0.35, 0.35, 0.35)
+	);
+	cursor.y -= SECTION_SIZE + 18;
+
+	const axisW = 30; // room for the % labels
+	const plotX = cursor.left + axisW;
+	const plotW = contentWidth - axisW;
+	const labelH = 12;
+	const plotH = DIGIT_CHART_HEIGHT - labelH - 12; // top padding for the value labels
+	const plotBottom = cursor.y - DIGIT_CHART_HEIGHT + labelH;
+	const peak = Math.max(0.05, ...c.digits.flatMap((d) => [d.observed, d.expected]));
+	const yMax = Math.min(1, Math.ceil((peak + 0.02) * 10) / 10);
+	const yAt = (share: number) => plotBottom + (Math.min(share, yMax) / yMax) * plotH;
+
+	const steps = 4;
+	for (let i = 0; i <= steps; i++) {
+		const v = (yMax / steps) * i;
+		const y = yAt(v);
+		page.drawLine({
+			start: { x: plotX, y },
+			end: { x: plotX + plotW, y },
+			thickness: i === 0 ? 0.8 : 0.4,
+			color: rgb(0.8, 0.8, 0.8)
+		});
+		const label = `${Math.round(v * 100)}%`;
+		const lw = regular.widthOfTextAtSize(label, FOOTER_SIZE);
+		drawTextLine(page, label, plotX - 4 - lw, y - FOOTER_SIZE / 2 + 1, FOOTER_SIZE, regular, rgb(0.45, 0.45, 0.45));
+	}
+
+	const slot = plotW / c.digits.length;
+	const barW = slot * 0.56;
+	const accent = parseHexColor(c.accentColor) ?? rgb(0.76, 0.25, 0.05);
+	const neutral = rgb(0.72, 0.7, 0.67);
+	// expected-curve points, computed up front so each value label can clear the curve
+	const centers = c.digits.map((d, i) => ({ x: plotX + slot * i + slot / 2, y: yAt(d.expected) }));
+	c.digits.forEach((d, i) => {
+		const cx = plotX + slot * i + slot / 2;
+		const top = yAt(d.observed);
+		page.drawRectangle({
+			x: cx - barW / 2,
+			y: plotBottom,
+			width: barW,
+			height: Math.max(0, top - plotBottom),
+			color: d.notable ? accent : neutral
+		});
+		const vl = `${(d.observed * 100).toFixed(1)}%`;
+		const vw = regular.widthOfTextAtSize(vl, FOOTER_SIZE);
+		// above whichever is higher, the bar or the expected-curve marker, so the
+		// curve never runs through the number
+		let clear = Math.max(top, centers[i].y);
+		for (const j of [i - 1, i + 1]) {
+			const nb = centers[j];
+			if (!nb) continue;
+			// height of the curve segment toward that neighbour at this label's edge
+			const edgeX = j < i ? cx - vw / 2 : cx + vw / 2;
+			const t = (edgeX - cx) / (nb.x - cx);
+			clear = Math.max(clear, centers[i].y + t * (nb.y - centers[i].y));
+		}
+		const labelY = clear + 4;
+		drawTextLine(page, vl, cx - vw / 2, labelY, FOOTER_SIZE, regular, rgb(0.25, 0.25, 0.25));
+		const dw = bold.widthOfTextAtSize(d.label, BODY_SIZE);
+		drawTextLine(page, d.label, cx - dw / 2, plotBottom - labelH + 2, BODY_SIZE, bold, rgb(0.2, 0.2, 0.2));
+
+	});
+
+	// expected curve on top: polyline + markers
+	const ink = rgb(0.1, 0.1, 0.1);
+	for (let i = 1; i < centers.length; i++) {
+		page.drawLine({ start: centers[i - 1], end: centers[i], thickness: 1.4, color: ink });
+	}
+	for (const p of centers) page.drawCircle({ x: p.x, y: p.y, size: 2.2, color: ink });
+
+	cursor.y -= DIGIT_CHART_HEIGHT + 4;
+}
+
+/** One-line key under the charts' heading: what the bars and the curve mean. */
+function drawChartLegend(cursor: PageCursor, regular: PDFFont, accentColor: string): void {
+	const page = cursor.page;
+	const y = cursor.y - FOOTER_SIZE - 2;
+	const neutral = rgb(0.72, 0.7, 0.67);
+	const accent = parseHexColor(accentColor) ?? rgb(0.76, 0.25, 0.05);
+	const ink = rgb(0.1, 0.1, 0.1);
+	let x = cursor.left;
+	const keyText = (text: string) => {
+		drawTextLine(page, text, x, y, FOOTER_SIZE + 1, regular, rgb(0.3, 0.3, 0.3));
+		x += regular.widthOfTextAtSize(text, FOOTER_SIZE + 1) + 14;
+	};
+	page.drawRectangle({ x, y, width: 9, height: 7, color: neutral });
+	x += 13;
+	keyText('Observed share');
+	page.drawRectangle({ x, y, width: 9, height: 7, color: accent });
+	x += 13;
+	keyText('Observed, notably different from expected');
+	page.drawLine({ start: { x, y: y + 3 }, end: { x: x + 14, y: y + 3 }, thickness: 1.4, color: ink });
+	page.drawCircle({ x: x + 7, y: y + 3, size: 2.2, color: ink });
+	x += 18;
+	keyText('Benford expected');
+	cursor.y -= FOOTER_SIZE + 12;
 }
 
 /** Decide portrait vs. landscape from the natural (pre-shrink) column widths. */
@@ -476,17 +744,50 @@ export async function buildReportPdf(
 		drawParagraphBlock('Warnings', input.warnings.map((w) => `⚠ ${w}`));
 	}
 
+	// ── Optional vector charts: gauge summary, then one digit chart per column ──
+	let visualsDrawn = false;
+	if (input.visuals?.gauge) {
+		const g = input.visuals.gauge;
+		if (!cursor.hasRoom(gaugeHeight(g))) cursor = newPage();
+		drawGauge(cursor, g, regular, bold, contentWidth);
+		visualsDrawn = true;
+	}
+	const charts = input.visuals?.charts ?? [];
+	if (charts.length > 0) {
+		const chartBlock = SECTION_SIZE + 18 + DIGIT_CHART_HEIGHT + 4 + 14;
+		const startCharts = () => {
+			drawTextLine(cursor.page, 'Digit charts', cursor.left, cursor.y - SECTION_SIZE, SECTION_SIZE, bold);
+			cursor.y -= SECTION_SIZE + 6;
+			drawChartLegend(cursor, regular, charts[0].accentColor);
+			cursor.y -= 6;
+		};
+		// heading + legend + one chart must fit, or the charts start on a fresh page
+		if (!cursor.hasRoom(SECTION_SIZE + 6 + FOOTER_SIZE + 18 + chartBlock)) cursor = newPage();
+		startCharts();
+		for (const chart of charts) {
+			if (!cursor.hasRoom(chartBlock)) {
+				cursor = newPage();
+				startCharts();
+			}
+			drawDigitChart(cursor, chart, regular, bold, contentWidth);
+			cursor.y -= 14;
+		}
+		visualsDrawn = true;
+	}
+
 	// ── One or more table sections (e.g. "Group summary" then "Detail") ────
 	// Each section starts on a FRESH page (except the very first, which
-	// continues straight on from the settings/KPI block above) and owns its
-	// own column set + repeating header.
+	// continues straight on from the settings/KPI block above, unless charts
+	// were drawn first) and owns its own column set + repeating header.
 	const totalLines = input.sections.reduce((sum, s) => sum + s.lines.length, 0);
 	let linesDrawn = 0;
 
 	for (let sectionIdx = 0; sectionIdx < input.sections.length; sectionIdx++) {
 		const section = input.sections[sectionIdx];
 		const colWidths = perSectionColWidths[sectionIdx];
-		if (sectionIdx > 0) {
+		// After charts, the first table continues on the same page when a heading,
+		// its header row and a couple of rows fit; otherwise it starts a fresh page.
+		if (sectionIdx > 0 || (visualsDrawn && !cursor.hasRoom(120))) {
 			cursor = newPage();
 		}
 		if (section.heading) {

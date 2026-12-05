@@ -13,6 +13,7 @@ import type {
 	CellCommentaryBuildRequest,
 	DuplicationBuildRequest,
 	OutlierBuildRequest,
+	BenfordBuildRequest,
 	ContractBuildRequest,
 	DocumentNotesBuildRequest
 } from './report-worker.js';
@@ -22,6 +23,7 @@ export type {
 	CellCommentaryBuildRequest,
 	DuplicationBuildRequest,
 	OutlierBuildRequest,
+	BenfordBuildRequest,
 	ContractBuildRequest,
 	DocumentNotesBuildRequest
 } from './report-worker.js';
@@ -452,6 +454,89 @@ export function generateOutlierReport(
 		const copy = request.fileBytes.slice(0);
 		worker.postMessage(
 			{ type: 'build-outlier', id, request: { ...request, fileBytes: copy } },
+			[copy]
+		);
+	});
+
+	return {
+		promise,
+		cancel: () => {
+			cancelled = true;
+			cleanup();
+		}
+	};
+}
+
+export interface GenerateBenfordResult {
+	pdfBytes: Uint8Array;
+	replacedCharacterCount: number;
+	columnsAnalyzed: number;
+	columnsTested: number;
+	sha256Full: string;
+}
+
+export interface GenerateBenfordHandle {
+	promise: Promise<GenerateBenfordResult>;
+	cancel: () => void;
+}
+
+/**
+ * Run the "Benford's Law Analysis" build in a Web Worker. Same
+ * `{ promise, cancel }` + progress-callback shape as the Outlier report.
+ */
+export function generateBenfordReport(
+	request: BenfordBuildRequest,
+	onProgress?: (progress: ReportProgress) => void
+): GenerateBenfordHandle {
+	let worker: Worker;
+	try {
+		worker = new Worker(new URL('./report-worker.ts', import.meta.url), { type: 'module' });
+	} catch (err) {
+		return {
+			promise: Promise.reject(
+				err instanceof Error ? err : new Error('Failed to start the report worker')
+			),
+			cancel: () => {}
+		};
+	}
+
+	const id = newId('report');
+	let cancelled = false;
+	const cleanup = () => worker.terminate();
+
+	const promise = new Promise<GenerateBenfordResult>((resolve, reject) => {
+		worker.onmessage = (event: MessageEvent) => {
+			const msg = event.data;
+			if (!msg || msg.id !== id || cancelled) return;
+			switch (msg.type) {
+				case 'progress':
+					onProgress?.({ stage: msg.stage, processed: msg.processed, total: msg.total });
+					break;
+				case 'done':
+					cleanup();
+					resolve({
+						pdfBytes: msg.pdfBytes,
+						replacedCharacterCount: msg.replacedCharacterCount,
+						columnsAnalyzed: msg.columnsAnalyzed,
+						columnsTested: msg.columnsTested,
+						sha256Full: msg.sha256Full
+					});
+					break;
+				case 'error':
+					cleanup();
+					reject(new Error(msg.message ?? 'Report generation failed'));
+					break;
+			}
+		};
+		worker.onerror = (e) => {
+			if (cancelled) return;
+			cleanup();
+			reject(new Error(e.message ?? 'Report worker crashed'));
+		};
+
+		const copy = request.fileBytes.slice(0);
+		worker.postMessage(
+			{ type: 'build-benford', id, request: { ...request, fileBytes: copy } },
 			[copy]
 		);
 	});
