@@ -13,7 +13,8 @@
 		| 'benford'
 		| 'text-analysis'
 		| 'contract'
-		| 'document-notes';
+		| 'document-notes'
+		| 'auto-report';
 </script>
 
 <script lang="ts">
@@ -82,6 +83,21 @@
 		<rect x="9" y="29" width="3" height="10" rx="1.5" fill="#f59e0b" />
 		<rect x="9" y="44" width="3" height="10" rx="1.5" fill="#16a34a" />
 		<path d="M17 16.5h30M17 21.5h20M17 31.5h30M17 36.5h22M17 46.5h30M17 51.5h16" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" opacity="0.38" />
+	{:else if kind === 'auto-report'}
+		<!-- a sheet (one column picked out) turning into a finished report page, with a tick for "ready" -->
+		<rect x="5" y="26" width="14" height="20" rx="2" stroke="currentColor" stroke-width="1.2" opacity="0.5" />
+		<path d="M5 32.7h14M5 39.3h14M12.5 26v20" stroke="currentColor" stroke-width="1" opacity="0.35" />
+		<rect x="12.5" y="26" width="6.5" height="20" fill="var(--accent)" opacity="0.22" />
+		<path d="M12.5 26v20" stroke="var(--accent)" stroke-width="1.6" stroke-linecap="round" />
+		<path d="M21 36h4.5M23.3 33.3 26 36l-2.7 2.7" stroke="var(--accent)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+		<rect x="27" y="19" width="24" height="34" rx="2" stroke="currentColor" stroke-width="1.2" opacity="0.5" />
+		<path d="M30 24h8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" opacity="0.55" />
+		<rect x="30.5" y="34" width="4" height="8" rx="0.8" fill="currentColor" opacity="0.35" />
+		<rect x="36.5" y="28.5" width="4" height="13.5" rx="0.8" fill="var(--accent)" />
+		<rect x="42.5" y="36.5" width="4" height="5.5" rx="0.8" fill="currentColor" opacity="0.35" />
+		<path d="M30 44.5h17.5M30 48h12" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" opacity="0.3" />
+		<circle cx="46.5" cy="23.8" r="3.3" fill="var(--accent)" />
+		<path d="M44.9 23.9l1.2 1.2 2.2-2.4" stroke="white" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" />
 	{:else}
 		<path d="M10 16h36M10 22h36M10 28h24M10 38h36M10 44h30M10 50h36" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" opacity="0.3" />
 		<rect x="35" y="12" width="11" height="9" rx="2" fill="#facc15" />

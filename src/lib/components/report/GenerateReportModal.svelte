@@ -16,6 +16,8 @@
 	import { untrack } from 'svelte';
 	import Modal from '$lib/components/common/Modal.svelte';
 	import ReportOption from './ReportOption.svelte';
+	import AutoReportPanel from './AutoReportPanel.svelte';
+  import { IDLE_PANEL_STATE, type AutoPanelState } from '$lib/report/auto/panel-state.js';
 	import { buildReportSource } from '$lib/report/report-source.js';
 	import { workspace } from '$lib/stores/workspace.svelte.js';
 	import {
@@ -91,6 +93,7 @@
 	type ReportType = 'summary' | 'column-visual' | 'cell-commentary' | 'duplication' | 'outlier' | 'benford' | 'text-analysis' | 'contract' | 'document-notes';
 	type Phase =
 		| 'type'
+		| 'auto'
 		| 'options'
 		| 'column-visual-options'
 		| 'cell-commentary-options'
@@ -105,6 +108,7 @@
 		| 'error';
 
 	let phase = $state<Phase>('type');
+  let autoState = $state<AutoPanelState>(IDLE_PANEL_STATE);
 	let reportType = $state<ReportType>('summary');
 	let error = $state('');
 
@@ -1068,11 +1072,19 @@
 	}
 </script>
 
-<Modal open={true} title="Generate Report" onclose={isDismissiblePhase(phase) ? onclose : undefined} dismissible={isDismissiblePhase(phase)}>
-	{#if phase === 'type'}
+<Modal open={true} title={phase === 'auto' ? 'Automated Report Generator' : 'Generate Report'} onclose={isDismissiblePhase(phase) ? onclose : undefined} dismissible={isDismissiblePhase(phase)}>
+	{#if phase === 'auto'}
+		<AutoReportPanel bind:state={autoState} />
+	{:else if phase === 'type'}
 		<div>
 			<div class="-mx-2">
 			{#if isTabularFile}
+				<ReportOption
+					kind="auto-report"
+					title="Automated Report Generator"
+					description="Detects which reports your data supports, shows how it read your columns, and generates the one you choose."
+					onselect={() => { phase = 'auto'; }}
+				/>
 				<p class="px-3.5 pt-1 pb-0.5 text-[11px] font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400">Summarize and visualize</p>
 				<ReportOption
 					kind="summary"
@@ -2007,7 +2019,20 @@
 	{/if}
 
 	{#snippet footer()}
-		{#if phase === 'column-visual-options'}
+		{#if phase === 'auto'}
+			<div class="flex justify-between gap-2">
+				<button onclick={() => (phase = 'type')} class="rounded-lg px-3 py-1.5 text-xs font-medium text-gray-500 transition-colors hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200">
+					Back
+				</button>
+				<button
+					onclick={autoState.generate}
+					disabled={!autoState.canGenerate || autoState.generating}
+					class="rounded-lg bg-green-600 px-4 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-green-500 disabled:opacity-50 disabled:cursor-not-allowed"
+				>
+					{autoState.generating ? 'Generating...' : 'Generate'}
+				</button>
+			</div>
+		{:else if phase === 'column-visual-options'}
 			<div class="flex justify-between gap-2">
 				<button onclick={() => (phase = 'type')} class="rounded-lg px-3 py-1.5 text-xs font-medium text-gray-500 transition-colors hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200">
 					Back
