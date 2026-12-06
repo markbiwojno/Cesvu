@@ -1,6 +1,6 @@
 /**
  * src/lib/report/summary-report.ts — pure grouping/aggregation math for the
- * "Summary report" Generate Report option.
+ * "Summary Report" Generate Report option.
  *
  * Deliberately format/source-agnostic: callers (report-worker.ts) adapt
  * SheetJS cell objects (Excel, with `.z`/`.w`/`.v`) or plain CSV strings into

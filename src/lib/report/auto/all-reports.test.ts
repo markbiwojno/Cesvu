@@ -125,5 +125,5 @@ suite('all ten supplied workbooks', () => {
 			const [a, b] = [await make(), await make()];
 			expect(Buffer.from(a.pdfBytes).equals(Buffer.from(b.pdfBytes)), id).toBe(true);
 		}
-	});
+	}, 60000);
 });

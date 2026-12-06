@@ -3,11 +3,11 @@
 	 * GenerateReportModal.svelte — "Generate Report" popup.
 	 *
 	 * Step flow:
-	 *   'type'    — pick a report type: Summary report, Column Visual
-	 *               Analysis, Your Cell Commentary Report (only when cell
+	 *   'type'    — pick a report type: Summary Report, Column Visual
+	 *               Analysis, Cell Commentary Report (only when cell
 	 *               notes exist), Data Duplication Report, and Data Outlier
 	 *               Analysis (only when numeric columns exist).
-	 *   'options' — Summary report: sheet/group-by/aggregation/sort/detail/
+	 *   'options' — Summary Report: sheet/group-by/aggregation/sort/detail/
 	 *               page-size controls.
 	 *   'generating' — spinner while report-worker.ts builds the PDF.
 	 *   'done'    — PDF downloaded; offer "Download again".
@@ -613,7 +613,7 @@
 			const handle = generateCellCommentaryReport(
 				{
 					fileName: file.name,
-					title: `${file.name} — Your Cell Commentary Report`,
+					title: `${file.name} — Cell Commentary Report`,
 					pageSize,
 					generatedAtDisplay: new Date().toLocaleString(),
 					fileBytes: file.rawContent,
@@ -1088,7 +1088,7 @@
 				<p class="px-3.5 pt-1 pb-0.5 text-[11px] font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400">Summarize and visualize</p>
 				<ReportOption
 					kind="summary"
-					title="Summary report"
+					title="Summary Report"
 					description="Group rows by a column, add subtotals and a grand total, and get a KPI header with page-by-page tables."
 					onselect={() => { reportType = 'summary'; phase = 'options'; }}
 				/>
@@ -1156,14 +1156,14 @@
 				{#if hasCellNotes}
 					<ReportOption
 						kind="cell-commentary"
-						title="Your Cell Commentary Report"
+						title="Cell Commentary Report"
 						description="Every cell-anchored note you've left: note content, cell content and row number, newest first."
 						onselect={() => { reportType = 'cell-commentary'; phase = 'cell-commentary-options'; }}
 					/>
 				{:else}
 					<ReportOption
 						kind="cell-commentary"
-						title="Your Cell Commentary Report"
+						title="Cell Commentary Report"
 						description=""
 						lockedHint={'Right-click a cell and "Add note" to unlock this report.'}
 					/>

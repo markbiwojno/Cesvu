@@ -226,7 +226,7 @@ export interface GenerateCellCommentaryHandle {
 }
 
 /**
- * Run "Your Cell Commentary Report" build in a Web Worker. The table
+ * Run "Cell Commentary Report" build in a Web Worker. The table
  * section (notes + cell content + row numbers, newest-first) is already
  * built by the caller via cell-commentary-report.ts's pure helpers — the
  * worker only lays out, draws, and saves the PDF. Same `{ promise, cancel }`

@@ -127,7 +127,7 @@ export interface ColumnVisualBuildResult {
 }
 
 /**
- * Request for "Your Cell Commentary Report". The caller (generate-report.ts)
+ * Request for "Cell Commentary Report". The caller (generate-report.ts)
  * has already built the table rows via cell-commentary-report.ts's pure
  * helpers (cheap — no DOM, no Worker needed for that part); this worker
  * only lays out, draws, and saves the PDF, same division of labor as the
@@ -691,7 +691,7 @@ export async function buildColumnVisualReport(
 }
 
 /**
- * Build pipeline for "Your Cell Commentary Report". The table section
+ * Build pipeline for "Cell Commentary Report". The table section
  * (Sheet/Column/Row/Cell Content/Note, newest-first) is already built by
  * the caller via cell-commentary-report.ts's pure helpers — this function
  * just hashes the file, wraps it as a single-section ReportPdfInput, and
