@@ -184,9 +184,6 @@
 	/** Whether the red-flag/glossary underlines are shown. User-toggleable. */
 	let showRedFlags = $state(true);
 
-	/** Whether the note pins are shown on the document. User-toggleable, on by default. */
-	let showNotePins = $state(true);
-
 	// ── Perspective (employee ↔ investor) ─────────────────────────────────────
 	//
 	// The same glossary terms carry opposite polarity depending on who's reading:
@@ -694,6 +691,8 @@
 		// viewed in the document lens, where PdfViewer's pin is only
 		// approximate.
 		const note = notesStore.addNote(offset, '', 'contract');
+		// A new pin is always shown: switch the pins back on if they were hidden.
+		workspace.setShowNotePins(true);
 		flashedNoteId = note.id;
 		setTimeout(() => {
 			if (flashedNoteId === note.id) flashedNoteId = null;
@@ -863,18 +862,6 @@
 			{/if}
 
 
-			<!-- Notes show/hide: hides all note pins on the document (default on),
-			     mirroring the Red flags toggle. Doesn't delete notes — just visibility. -->
-			<label class="inline-flex items-center gap-1.5 text-[11px] text-gray-500 dark:text-gray-400 cursor-pointer select-none" title="Show or hide note pins on the document">
-				<input
-					type="checkbox"
-					bind:checked={showNotePins}
-					class="accent-amber-500 h-3 w-3"
-				/>
-				Notes
-			</label>
-
-
 			{#if paragraphCount <= 1 && clauseStore.count === 0}
 				<button
 					type="button"
@@ -992,7 +979,7 @@
 		     aware) markers anchored at each note's character offset. Clicking a pin
 		     focuses that note's editor in the Notes pane. Hidden when the "Notes"
 		     show/hide checkbox is off (notes are preserved, just not displayed). -->
-		{#each showNotePins ? pinPositions : [] as pin (pin.id)}
+		{#each workspace.showNotePins ? pinPositions : [] as pin (pin.id)}
 			<!-- A precise downward-facing yellow triangle whose bottom tip sits exactly
 			     on the note's character offset (the wrapper is translated so its
 			     bottom-center — the triangle's point — lands on pin.x/pin.y). The

@@ -41,9 +41,6 @@
 	/** The scroll/selection container. Pin coords are computed relative to it. */
 	let containerEl = $state<HTMLDivElement | null>(null);
 
-	/** Whether note pins are shown on the document. User-toggleable, on by default. */
-	let showNotePins = $state(true);
-
 	const notesMode = $derived(workspace.notesMode);
 
 	// ── Selection → document offset mapping ───────────────────────────────────
@@ -123,6 +120,8 @@
 	function dropNoteAt(offset: number) {
 		if (offset < 0) return;
 		const note = notesStore.addNote(offset);
+		// A new pin is always shown: switch the pins back on if they were hidden.
+		workspace.setShowNotePins(true);
 		flashedNoteId = note.id;
 		setTimeout(() => {
 			if (flashedNoteId === note.id) flashedNoteId = null;
@@ -307,7 +306,7 @@
 				class="inline-flex items-center gap-1.5 text-[11px] text-gray-500 dark:text-gray-400 cursor-pointer select-none"
 				title="Show or hide note pins on the document"
 			>
-				<input type="checkbox" bind:checked={showNotePins} class="accent-amber-500 h-3 w-3" />
+				<input type="checkbox" checked={workspace.showNotePins} onchange={(e) => workspace.setShowNotePins(e.currentTarget.checked)} class="accent-amber-500 h-3 w-3" />
 				Notes
 			</label>
 		</div>
@@ -329,7 +328,7 @@
 		</div>
 
 		<!-- Note pins overlay (container-relative, scroll-aware). -->
-		{#each showNotePins ? pinPositions : [] as pin (pin.id)}
+		{#each workspace.showNotePins ? pinPositions : [] as pin (pin.id)}
 			<button
 				type="button"
 				data-note-pin

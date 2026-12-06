@@ -2281,6 +2281,20 @@
 					</svg>
 					Add Note
 				</button>
+				<!-- Show/hide the note pins on the document (default on). Same control as the plain
+				     document view's toolbar; one shared setting. Doesn't delete notes, only hides pins. -->
+				<label
+					class="flex-shrink-0 inline-flex items-center gap-1.5 text-[11px] text-gray-500 dark:text-gray-400 cursor-pointer select-none"
+					title="Show or hide note pins on the document"
+				>
+					<input
+						type="checkbox"
+						checked={workspace.showNotePins}
+						onchange={(e) => workspace.setShowNotePins(e.currentTarget.checked)}
+						class="accent-amber-500 h-3 w-3"
+					/>
+					Notes
+				</label>
 			{/if}
 
 			<!-- "Page [n] / numPages" jump control — PDFs in the DOCUMENT lens

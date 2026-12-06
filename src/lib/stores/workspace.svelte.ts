@@ -273,6 +273,12 @@ let scrollToClauseId = $state<string | null>(null);
  *                    editor, then clears it.
  */
 let notesMode = $state(false);
+/**
+* Whether note pins are drawn on the document (PDF, contract and plain document views).
+* On by default; the "Notes" checkbox next to Add Note turns it off, and dropping a new pin
+* turns it back on. Spreadsheet cell pins are not affected. Session only.
+*/
+let showNotePins = $state(true);
 let scrollToNoteId = $state<string | null>(null);
 let focusNoteId = $state<string | null>(null);
 
@@ -788,6 +794,11 @@ function setNotesMode(on: boolean) {
 	notesMode = on;
 }
 
+/** Show or hide the note pins on the document (the "Notes" checkbox). */
+function setShowNotePins(on: boolean) {
+	showNotePins = on;
+}
+
 	/**
 	 * PUSH: ask the active tabular viewer (CSV or XLSX) to scroll a cell into
 	 * view and briefly highlight it. Mirrors `requestScrollToNote` for the
@@ -1011,6 +1022,7 @@ function closeDocument() {
 	contractProfileLoading = false;
 	scrollToClauseId = null;
 	notesMode = false;
+	showNotePins = true;
 	scrollToNoteId = null;
 	focusNoteId = null;
 	// A fresh upload / workspace reset is not opened from a .cesvu until the
@@ -1094,6 +1106,7 @@ export const workspace = {
 	get contractProfileLoading() { return contractProfileLoading; },
 	get scrollToClauseId() { return scrollToClauseId; },
 	get notesMode() { return notesMode; },
+	get showNotePins() { return showNotePins; },
 	get scrollToNoteId() { return scrollToNoteId; },
 	get focusNoteId() { return focusNoteId; },
 	get scrollToCell() { return scrollToCell; },
@@ -1117,6 +1130,7 @@ export const workspace = {
 	requestScrollToClause,
 	clearScrollToClause,
 	setNotesMode,
+	setShowNotePins,
 	requestScrollToNote,
 	clearScrollToNote,
 	requestFocusNote,

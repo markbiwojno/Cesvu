@@ -375,6 +375,8 @@
 		// Also save WHERE on the page the click landed. `offset` above is only a
 		// proportional estimate; the Document Notes Report uses this exact spot.
 		const note = notesStore.addNote(offset, '', 'document', pinPositionAt(e));
+		// A new pin is always shown: switch the pins back on if they were hidden.
+		workspace.setShowNotePins(true);
 		flashedNoteId = note.id;
 		setTimeout(() => {
 			if (flashedNoteId === note.id) flashedNoteId = null;
@@ -503,7 +505,7 @@
 		<!-- Approximate note pins. Positioned in the left margin at the proportional
 		     vertical offset; they live inside the scrolled container so they track
 		     the pages on scroll. Shared with the text/contract lenses. -->
-		{#each pinPositions as pin (pin.id)}
+		{#each workspace.showNotePins ? pinPositions : [] as pin (pin.id)}
 			<button
 				type="button"
 				data-note-pin
