@@ -14,6 +14,7 @@ import { PDFDocument, rgb, type PDFFont, type PDFImage, type PDFPage } from 'pdf
 import fontkit from '@pdf-lib/fontkit';
 import { buildCoverageSet, sanitizeForFont } from '../font-coverage.js';
 import { wrapText, wrapTitle, truncateToWidth } from '../pdf-layout.js';
+import { reportDisclaimer } from '../disclaimer.js';
 import { LOGO_PATHS, LOGO_VIEWBOX } from './logo-paths.js';
 import type { BrandLogo, Orientation, PageSize } from './settings.js';
 export { sniffImageFormat } from './image-format.js';
@@ -227,6 +228,7 @@ export function drawCover(brand: Brand, id: ReportIdentity): Cursor {
 	const c = newPage(brand);
 	const logoW = drawLogo(brand, c.page, MARGIN, c.y, 90, 26);
 	c.page.drawText(brand.s('Automated Report'), { x: MARGIN + logoW + 10, y: c.y - 16, size: SIZES.small, font: brand.regular, color: COLORS.muted });
+	drawCoverDisclaimer(brand, c.page, c.y);
 	c.y -= 38;
 	c.page.drawRectangle({ x: MARGIN, y: c.y, width: brand.contentWidth, height: 3, color: COLORS.brand });
 	c.y -= 12;
@@ -264,6 +266,23 @@ export function drawCover(brand: Brand, id: ReportIdentity): Cursor {
 	return c;
 }
 
+/**
+* The disclaimer to the right of the logo: a block in the right 42% of the page, small and
+* grey, wrapped to at most three lines (cut with an ellipsis after that), so a wide uploaded
+* logo can neither push it off the page nor overlap it. Locked content, drawn on every cover.
+*/
+export function drawCoverDisclaimer(brand: Brand, page: PDFPage, yTop: number): void {
+	const size = 6.5;
+	const width = brand.contentWidth * 0.42;
+	const x = MARGIN + brand.contentWidth - width;
+	const lines = wrapText(brand.s(reportDisclaimer('general').full), brand.regular, size, width);
+	const shown = lines.slice(0, 3);
+	if (lines.length > 3) shown[2] = truncateToWidth(shown[2] + ' ' + lines.slice(3).join(' '), brand.regular, size, width);
+	shown.forEach((line, i) => {
+		page.drawText(line, { x, y: yTop - 8 - i * (size + 2.5), size, font: brand.regular, color: COLORS.muted });
+	});
+}
+
 /** Footer on every page: file name, short hash, generated time, page x of y. Locked content. */
 export function drawFooters(brand: Brand, id: ReportIdentity): void {
 	const total = brand.pages.length;
@@ -275,5 +294,6 @@ export function drawFooters(brand: Brand, id: ReportIdentity): void {
 		const leftText = brand.s(id.fileName + ' \u00B7 ' + id.title + ' \u00B7 SHA-256 ' + id.sha256Full.slice(0, 12) + ' \u00B7 Generated ' + id.generatedAtDisplay);
 		page.drawText(truncateToWidth(leftText, brand.regular, SIZES.tiny, brand.contentWidth - rightW - 12), { x: MARGIN, y, size: SIZES.tiny, font: brand.regular, color: COLORS.muted });
 		page.drawText(right, { x: MARGIN + brand.contentWidth - rightW, y, size: SIZES.tiny, font: brand.regular, color: COLORS.muted });
+		page.drawText(truncateToWidth(brand.s(reportDisclaimer('general').short), brand.regular, SIZES.tiny, brand.contentWidth), { x: MARGIN, y: y - 9, size: SIZES.tiny, font: brand.regular, color: COLORS.muted });
 	});
 }

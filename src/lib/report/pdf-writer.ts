@@ -136,6 +136,8 @@ export interface ReportPdfInput {
 	visuals?: ReportVisuals;
 	/** Let a table section continue on the same page when it fits (default: every section starts a fresh page). */
 	flowSections?: boolean;
+	/** Disclaimer: full text under the title on page 1, short text in every footer. Omitted = none. */
+	disclaimer?: { full: string; short: string };
 }
 
 export interface ReportPdfResult {
@@ -184,6 +186,7 @@ function sanitizeInput(
 		settingsLines: sArr(input.settingsLines),
 		kpiLines: sArr(input.kpiLines),
 		warnings: sArr(input.warnings),
+		disclaimer: input.disclaimer ? { full: s(input.disclaimer.full), short: s(input.disclaimer.short) } : undefined,
 		visuals: input.visuals ? sanitizeVisuals(input.visuals, s) : undefined,
 		sections: input.sections.map((section) => ({
 			heading: section.heading !== undefined ? s(section.heading) : undefined,
@@ -614,7 +617,9 @@ function drawFooterOnPage(
 	/** Everything after the filename: " · SHA-256 abc… · Generated …". Never shortened. */
 	detail: string,
 	label: string,
-	font: PDFFont
+	font: PDFFont,
+	/** Optional second footer line (the short disclaimer), drawn under the file details. */
+	note?: string
 ): void {
 	const footerY = MARGIN;
 	const labelWidth = font.widthOfTextAtSize(label, FOOTER_SIZE);
@@ -626,6 +631,20 @@ function drawFooterOnPage(
 	const gray = rgb(0.4, 0.4, 0.4);
 	drawTextLine(page, left, MARGIN, footerY + 12, FOOTER_SIZE, font, gray);
 	drawTextLine(page, label, page.getWidth() - MARGIN - labelWidth, footerY + 12, FOOTER_SIZE, font, gray);
+	if (note) {
+		drawTextLine(page, truncateToWidth(note, font, FOOTER_SIZE, page.getWidth() - MARGIN * 2), MARGIN, footerY + 3, FOOTER_SIZE, font, rgb(0.5, 0.5, 0.5));
+	}
+}
+
+/** The full disclaimer under the title on page 1, small and grey; moves the cursor below it. */
+function drawDisclaimerBlock(cursor: PageCursor, font: PDFFont, contentWidth: number, text: string | undefined): void {
+	if (!text) return;
+	const size = FOOTER_SIZE + 0.5;
+	for (const line of wrapText(text, font, size, contentWidth)) {
+		drawTextLine(cursor.page, line, cursor.left, cursor.y - size, size, font, rgb(0.45, 0.45, 0.45));
+		cursor.y -= size + 2;
+	}
+	cursor.y -= 8;
 }
 
 function drawTextLine(
@@ -807,6 +826,7 @@ export async function buildReportPdf(
 
 	// ── Page 1: title + compact settings block + KPI header + warnings ──────
 	drawTitle(cursor, input.title, bold, contentWidth);
+	drawDisclaimerBlock(cursor, regular, contentWidth, input.disclaimer?.full);
 
 	const drawParagraphBlock = (heading: string, lines: string[], size = BODY_SIZE) => {
 		if (lines.length === 0) return;
@@ -928,7 +948,8 @@ export async function buildReportPdf(
 			input.fileName,
 			` · SHA-256 ${shortHash} · Generated ${input.generatedAtDisplay}`,
 			`Page ${idx + 1} of ${total}`,
-			regular
+			regular,
+			input.disclaimer?.short
 		);
 	});
 
@@ -959,6 +980,7 @@ export interface ColumnVisualPdfInput {
 	sha256Full: string;
 	pageSize: 'Letter' | 'A4';
 	columns: ColumnVisualInput[];
+	disclaimer?: { full: string; short: string };
 }
 
 /** Charts packed per page — "most compact design possible" per requirement. */
@@ -1000,6 +1022,7 @@ export async function buildColumnVisualPdf(
 
 	let cursor = newPage();
 	drawTitle(cursor, input.title, bold, contentWidth);
+	drawDisclaimerBlock(cursor, regular, contentWidth, input.disclaimer?.full);
 
 	const embeddedImages = await Promise.all(
 		input.columns.map((c) => (c.chartPng ? doc.embedPng(c.chartPng) : null))
@@ -1067,7 +1090,8 @@ export async function buildColumnVisualPdf(
 			input.fileName,
 			` · SHA-256 ${shortHash} · Generated ${input.generatedAtDisplay}`,
 			`Page ${idx + 1} of ${total}`,
-			regular
+			regular,
+			input.disclaimer?.short
 		);
 	});
 
@@ -1092,6 +1116,7 @@ function sanitizeVisualInput(
 			title: s(input.title),
 			fileName: s(input.fileName),
 			generatedAtDisplay: s(input.generatedAtDisplay),
+			disclaimer: input.disclaimer ? { full: s(input.disclaimer.full), short: s(input.disclaimer.short) } : undefined,
 			columns: input.columns.map((c) => ({ ...c, title: s(c.title), statSummary: s(c.statSummary) }))
 		},
 		replacedCount

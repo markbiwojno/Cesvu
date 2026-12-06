@@ -19,6 +19,7 @@
 
 import { buildSummaryReport, type SortOption, type ReportDetail, type ColumnAggSpec, type ParsedRow } from './summary-report.js';
 import { adaptExcelCell, adaptCsvCell, columnLooksLikeDate, type Xlsxish } from './report-cells.js';
+import { reportDisclaimer } from './disclaimer.js';
 import { buildSettingsLines, buildKpiLines, buildGroupSummarySection, buildDetailSection, type FormatTotalFn } from './report-pdf-input.js';
 import { findDuplicateGroups, buildDuplicationSection, type DuplicationDetail } from './duplication-report.js';
 import {
@@ -612,6 +613,7 @@ export async function buildReport(
 
 	const pdfInput: ReportPdfInput = {
 		title: request.title,
+		disclaimer: reportDisclaimer('general'),
 		fileName: request.fileName,
 		generatedAtDisplay: request.generatedAtDisplay,
 		sha256Full,
@@ -677,6 +679,7 @@ export async function buildColumnVisualReport(
 			fileName: request.fileName,
 			generatedAtDisplay: request.generatedAtDisplay,
 			sha256Full,
+			disclaimer: reportDisclaimer('general'),
 			pageSize: request.pageSize,
 			columns: request.columns
 		},
@@ -783,6 +786,7 @@ export async function buildDuplicationReport(
 
 	const pdfInput: ReportPdfInput = {
 		title: request.title,
+		disclaimer: reportDisclaimer('general'),
 		fileName: request.fileName,
 		generatedAtDisplay: request.generatedAtDisplay,
 		sha256Full,
@@ -852,6 +856,7 @@ export async function buildOutlierReport(
 
 	const pdfInput: ReportPdfInput = {
 		title: request.title,
+		disclaimer: reportDisclaimer('general'),
 		fileName: request.fileName,
 		generatedAtDisplay: request.generatedAtDisplay,
 		sha256Full,
@@ -940,6 +945,7 @@ export async function buildTextAnalysisReport(
 	const ignored = request.ignoreWords?.filter((w) => w.trim() !== '') ?? [];
 	const pdfInput: ReportPdfInput = {
 		title: request.title,
+		disclaimer: reportDisclaimer('text'),
 		fileName: request.fileName,
 		generatedAtDisplay: request.generatedAtDisplay,
 		sha256Full,
@@ -1017,6 +1023,7 @@ export async function buildBenfordReport(
 
 	const pdfInput: ReportPdfInput = {
 		title: request.title,
+		disclaimer: reportDisclaimer('benford'),
 		fileName: request.fileName,
 		generatedAtDisplay: request.generatedAtDisplay,
 		sha256Full,
@@ -1087,6 +1094,7 @@ export async function buildContractReport(
 
 	const pdfInput: ReportPdfInput = {
 		title: request.title,
+		disclaimer: reportDisclaimer('general'),
 		fileName: request.fileName,
 		generatedAtDisplay: request.generatedAtDisplay,
 		sha256Full,
