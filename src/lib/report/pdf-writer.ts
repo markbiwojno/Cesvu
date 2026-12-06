@@ -75,6 +75,43 @@ export interface ReportTableSection {
 	/** Sample display values per column, used only to size columns. */
 	columnSamples: string[][];
 	lines: ReportLine[];
+	/**
+		* Cell Commentary "row context" layout: when present the section is drawn as these blocks
+		* (columns and lines are then ignored; pass empty arrays).
+		*/
+	commentBlocks?: CommentBlock[];
+}
+
+/** One comment under a commented row. */
+export interface BlockComment {
+	/** Bold first line, e.g. "Comment on Amount - 2026-11-03 09:15 UTC". */
+	label: string;
+	text: string;
+	/** Author to show after the label as "By: name", the name in red. Omitted = no author line. */
+	by?: string;
+}
+
+/** One drawn line of a comment: bold or plain text, optionally followed by "By: " and a red name. */
+interface CommentLine {
+	text: string;
+	bold: boolean;
+	pre?: string;
+	red?: string;
+	/** Extra indent for a continuation line of a long name, so it lines up under the first. */
+	hang?: number;
+}
+
+/**
+* A whole spreadsheet row with its commented cell(s) filled yellow and each comment in a
+* contrasting row beneath. Wide rows are drawn in bands (as many columns per line as fit).
+*/
+export interface CommentBlock {
+	heading: string;
+	headers: string[];
+	values: string[];
+	/** Indexes into headers/values that are filled yellow. */
+	highlighted: number[];
+	comments: BlockComment[];
 }
 
 /** One row of a {@link GaugeSpec}: a marker on a banded track. */
@@ -190,6 +227,13 @@ function sanitizeInput(
 		visuals: input.visuals ? sanitizeVisuals(input.visuals, s) : undefined,
 		sections: input.sections.map((section) => ({
 			heading: section.heading !== undefined ? s(section.heading) : undefined,
+			commentBlocks: section.commentBlocks?.map((b) => ({
+				heading: s(b.heading),
+				headers: sArr(b.headers),
+				values: sArr(b.values),
+				highlighted: b.highlighted,
+				comments: b.comments.map((c) => ({ label: s(c.label), text: s(c.text), by: c.by !== undefined ? s(c.by) : undefined }))
+			})),
 			columns: sArr(section.columns),
 			columnSamples: section.columnSamples.map(sArr),
 			lines: section.lines.map((line) =>
@@ -889,7 +933,142 @@ export async function buildReportPdf(
 	// Each section starts on a FRESH page (except the very first, which
 	// continues straight on from the settings/KPI block above, unless charts
 	// were drawn first) and owns its own column set + repeating header.
-	const totalLines = input.sections.reduce((sum, s) => sum + s.lines.length, 0);
+	const BAND_HEADER_SIZE = 7.5;
+	const BLOCK_YELLOW = rgb(1, 0.92, 0.3);
+	const BLOCK_YELLOW_EDGE = rgb(0.72, 0.55, 0);
+	const COMMENT_FILL = rgb(0.8, 0.87, 0.95);
+	const COMMENT_BAR = rgb(0.15, 0.35, 0.65);
+	const AUTHOR_RED = rgb(0.753, 0, 0); // #C00000: clearly red, still readable on the blue bar and in print
+
+	/**
+		* Draw one commented row: heading, the whole row in bands with the commented cell(s) yellow,
+		* then each comment in a contrasting row. Kept together on a page when it fits; otherwise it
+		* continues on the next page at a band or comment-line boundary, never dropping anything.
+		*/
+	const drawCommentBlock = (block: CommentBlock): void => {
+		const pad = CELL_PADDING;
+		const natural = block.headers.map((h, i) => {
+			const w = Math.max(bold.widthOfTextAtSize(h, BAND_HEADER_SIZE), bold.widthOfTextAtSize(block.values[i] ?? '', BODY_SIZE));
+			return Math.min(170, Math.max(60, w + pad * 2 + 2));
+		});
+		const bands: Array<{ cols: number[]; widths: number[] }> = [];
+		let band = { cols: [] as number[], widths: [] as number[] };
+		let used = 0;
+		natural.forEach((w, i) => {
+			const wi = Math.min(w, contentWidth);
+			if (band.cols.length > 0 && used + wi > contentWidth) {
+				bands.push(band);
+				band = { cols: [], widths: [] };
+				used = 0;
+			}
+			band.cols.push(i);
+			band.widths.push(wi);
+			used += wi;
+		});
+		if (band.cols.length > 0) bands.push(band);
+		const planned = bands.map((b) => {
+			const headerLines = b.cols.map((c, k) => wrapText(block.headers[c], bold, BAND_HEADER_SIZE, b.widths[k] - pad * 2));
+			const valueLines = b.cols.map((c, k) => wrapText(block.values[c] ?? '', regular, BODY_SIZE, b.widths[k] - pad * 2));
+			const headerH = Math.max(1, ...headerLines.map((l) => l.length)) * (BAND_HEADER_SIZE + 2) + 3;
+			const valueH = Math.max(1, ...valueLines.map((l) => l.length)) * (BODY_SIZE + LINE_GAP) + pad * 2;
+			return { ...b, headerLines, valueLines, headerH, valueH };
+		});
+		const lineH = BODY_SIZE + LINE_GAP;
+		const inner = contentWidth - 16;
+		const comments = block.comments.map((c): CommentLine[] => {
+			const out: CommentLine[] = [{ text: c.label, bold: true }];
+			if (c.by) {
+				const pre = '   By: ';
+				if (bold.widthOfTextAtSize(c.label + pre + c.by, BODY_SIZE) <= inner) {
+					out[0] = { text: c.label, bold: true, pre, red: c.by };
+				} else {
+					// Too long for the label line: the author goes on its own line(s), wrapped, never cut.
+					const lead = bold.widthOfTextAtSize('By: ', BODY_SIZE);
+					wrapText(c.by, bold, BODY_SIZE, inner - lead).forEach((part, i) => {
+						out.push(i === 0 ? { text: '', bold: true, pre: 'By: ', red: part } : { text: '', bold: true, red: part, hang: lead });
+					});
+				}
+			}
+			for (const t of wrapText(c.text, regular, BODY_SIZE, inner)) out.push({ text: t, bold: false });
+			return out;
+		});
+		const headingH = 15;
+		const first = planned[0];
+		const need = headingH + (first ? first.headerH + first.valueH : 0) + lineH * 2 + 8;
+		if (!cursor.hasRoom(need)) cursor = newPage();
+		const drawHeading = (continued: boolean) => {
+			drawTextLine(cursor.page, block.heading + (continued ? ' (continued)' : ''), cursor.left, cursor.y - 9.5, 9.5, bold, rgb(0.1, 0.1, 0.1));
+			cursor.y -= headingH;
+		};
+		drawHeading(false);
+		for (const b of planned) {
+			const h = b.headerH + b.valueH;
+			if (!cursor.hasRoom(h)) {
+				cursor = newPage();
+				drawHeading(true);
+			}
+			let x = cursor.left;
+			b.cols.forEach((c, k) => {
+				const w = b.widths[k];
+				let hy = cursor.y - BAND_HEADER_SIZE - 1;
+				for (const ln of b.headerLines[k]) {
+					drawTextLine(cursor.page, ln, x + pad, hy, BAND_HEADER_SIZE, bold, rgb(0.4, 0.4, 0.4));
+					hy -= BAND_HEADER_SIZE + 2;
+				}
+				const top = cursor.y - b.headerH;
+				const hi = block.highlighted.includes(c);
+				cursor.page.drawRectangle({
+					x,
+					y: top - b.valueH,
+					width: w,
+					height: b.valueH,
+					color: hi ? BLOCK_YELLOW : rgb(1, 1, 1),
+					borderColor: hi ? BLOCK_YELLOW_EDGE : rgb(0.82, 0.82, 0.82),
+					borderWidth: hi ? 1 : 0.4
+				});
+				let vy = top - pad - BODY_SIZE;
+				for (const ln of b.valueLines[k]) {
+					drawTextLine(cursor.page, ln, x + pad, vy, BODY_SIZE, hi ? bold : regular, rgb(0.1, 0.1, 0.1));
+					vy -= lineH;
+				}
+				x += w;
+			});
+			cursor.y -= h + 3;
+		}
+		for (const lines of comments) {
+			let i = 0;
+			while (i < lines.length) {
+				if (!cursor.hasRoom(lineH * 3 + 8)) cursor = newPage();
+				const continued = i > 0;
+				const room = Math.floor((cursor.y - cursor.bottom - 8) / lineH) - (continued ? 1 : 0);
+				const take = Math.max(1, Math.min(lines.length - i, room));
+				const shown = [...(continued ? [{ text: '(comment continued)', bold: true }] : []), ...lines.slice(i, i + take)];
+				const h = shown.length * lineH + 8;
+				cursor.page.drawRectangle({ x: cursor.left, y: cursor.y - h, width: contentWidth, height: h, color: COMMENT_FILL });
+				cursor.page.drawRectangle({ x: cursor.left, y: cursor.y - h, width: 3, height: h, color: COMMENT_BAR });
+				let ty = cursor.y - 4 - BODY_SIZE;
+				const ink = rgb(0.08, 0.1, 0.16);
+				for (const l of shown) {
+					let lx = cursor.left + 10;
+					drawTextLine(cursor.page, l.text, lx, ty, BODY_SIZE, l.bold ? bold : regular, ink);
+					if (l.text) lx += bold.widthOfTextAtSize(l.text, BODY_SIZE);
+					if (l.pre) {
+						drawTextLine(cursor.page, l.pre, lx, ty, BODY_SIZE, bold, ink);
+						lx += bold.widthOfTextAtSize(l.pre, BODY_SIZE);
+					} else if (l.hang) {
+						lx += l.hang;
+					}
+					if (l.red) drawTextLine(cursor.page, l.red, lx, ty, BODY_SIZE, bold, AUTHOR_RED);
+					ty -= lineH;
+				}
+				cursor.y -= h + 2;
+				i += take;
+			}
+		}
+		cursor.y -= 10;
+	};
+
+	const totalLines = input.sections.reduce((sum, s) => sum + s.lines.length + (s.commentBlocks?.length ?? 0), 0);
 	let linesDrawn = 0;
 
 	for (let sectionIdx = 0; sectionIdx < input.sections.length; sectionIdx++) {
@@ -907,6 +1086,17 @@ export async function buildReportPdf(
 		if (section.heading) {
 			drawTextLine(cursor.page, section.heading, cursor.left, cursor.y - SECTION_SIZE, SECTION_SIZE, bold);
 			cursor.y -= SECTION_SIZE + 10;
+		}
+		if (section.commentBlocks) {
+			for (const block of section.commentBlocks) {
+				drawCommentBlock(block);
+				linesDrawn++;
+				if (linesDrawn % 50 === 0) {
+					onProgress?.(linesDrawn, totalLines);
+					await yieldToEventLoop();
+				}
+			}
+			continue;
 		}
 		cursor.y = drawColumnHeader(cursor.page, section.columns, colWidths, cursor.left, cursor.y, bold);
 

@@ -5,6 +5,12 @@ import {
 	formatCellContent,
 	formatRowNumber,
 	buildCellCommentarySection,
+	buildCellCommentaryBlocks,
+	buildCellCommentaryBlockSection,
+	authorToShow,
+	AUTHOR_RED_HEX,
+	countSectionNotes,
+	formatNoteTime,
 	type CellCommentaryRow
 } from './cell-commentary-report.js';
 import type { Note } from '$lib/stores/notesStore.svelte.js';
@@ -129,6 +135,14 @@ describe('formatCellContent / formatRowNumber', () => {
 		expect(formatRowNumber(row)).toBe('—');
 	});
 
+	it('says "(row not available)" when the row could not be looked up, never "(blank)"', () => {
+		const row: CellCommentaryRow = {
+			sheet: 'S', column: 'C', rowIndex: 9, rowNumber: 10,
+			cellContent: null, noteBody: 'x', author: 'You', createdAt: 0
+		};
+		expect(formatCellContent(row)).toBe('(row not available)');
+	});
+
 	it('formats an empty/blank cell value as "(blank)"', () => {
 		const row: CellCommentaryRow = {
 			sheet: 'S', column: 'C', rowIndex: 0, rowNumber: 1,
@@ -166,5 +180,237 @@ describe('buildCellCommentarySection', () => {
 			kind: 'data',
 			cells: ['Sheet1', 'Name', '1', 'Alice', '(empty note)']
 		});
+	});
+});
+
+describe('buildCellCommentaryBlocks (row-context layout)', () => {
+	const wide: Sheet = {
+		name: 'Sheet1',
+		headers: ['Name', 'Amount', 'Region'],
+		rows: [
+			{ Name: 'Alice', Amount: '100', Region: 'North' },
+			{ Name: 'Bob', Amount: '', Region: 'South' },
+			{ Name: 'Cara', Amount: '300', Region: 'East' }
+		],
+		rowCount: 3
+	};
+	const at = (column: string, rowIndex: number, over: Partial<Note> = {}): Note =>
+		cellNote({ anchor: { kind: 'cell', sheet: 'Sheet1', column, rowIndex }, ...over });
+
+	it('carries the whole row in column order and marks the commented cell', () => {
+		const [b] = buildCellCommentaryBlocks([at('Amount', 0, { body: 'Check this' })], [wide], null);
+		expect(b.heading).toBe('Sheet1 - Row 1');
+		expect(b.headers).toEqual(['Name', 'Amount', 'Region']);
+		expect(b.values).toEqual(['Alice', '100', 'North']);
+		expect(b.highlighted).toEqual([1]);
+		expect(b.comments).toHaveLength(1);
+		expect(b.comments[0].text).toBe('Check this');
+		expect(b.comments[0].label).toContain('Comment on Amount');
+	});
+
+	it('puts comments from several cells of one row in one block, with each cell marked', () => {
+		const notes = [at('Name', 0, { id: 'a', createdAt: 100, body: 'first' }), at('Region', 0, { id: 'b', createdAt: 200, body: 'second' })];
+		const blocks = buildCellCommentaryBlocks(notes, [wide], null);
+		expect(blocks).toHaveLength(1);
+		expect(blocks[0].highlighted).toEqual([0, 2]);
+		expect(blocks[0].comments.map((c) => c.text)).toEqual(['first', 'second']);
+	});
+
+	it('puts two comments on the same cell in one block with one yellow cell, oldest first', () => {
+		const notes = [at('Amount', 2, { id: 'a', createdAt: 900, body: 'later' }), at('Amount', 2, { id: 'b', createdAt: 100, body: 'earlier' })];
+		const [b] = buildCellCommentaryBlocks(notes, [wide], null);
+		expect(b.highlighted).toEqual([1]);
+		expect(b.comments.map((c) => c.text)).toEqual(['earlier', 'later']);
+	});
+
+	it('orders blocks newest first, by their newest comment', () => {
+		const notes = [at('Name', 0, { id: 'a', createdAt: 100, body: 'old row' }), at('Name', 1, { id: 'b', createdAt: 500, body: 'new row' }), at('Region', 0, { id: 'c', createdAt: 300, body: 'second on old row' })];
+		const blocks = buildCellCommentaryBlocks(notes, [wide], null);
+		expect(blocks.map((b) => b.heading)).toEqual(['Sheet1 - Row 2', 'Sheet1 - Row 1']);
+	});
+
+	it('shows a blank commented cell as (blank) and does not turn blank cells elsewhere into text', () => {
+		const [b] = buildCellCommentaryBlocks([at('Amount', 1)], [wide], null);
+		expect(b.values).toEqual(['Bob', '(blank)', 'South']);
+	});
+
+	it('says so when the row is not available, and still keeps the comment', () => {
+		const [b] = buildCellCommentaryBlocks([at('Amount', 500, { body: 'far row' })], [wide], null);
+		expect(b.heading).toContain('Row 501');
+		expect(b.heading).toContain('row not available');
+		expect(b.values).toEqual(['(row not available)']);
+		expect(b.comments[0].text).toBe('far row');
+	});
+
+	it('puts column-level notes in their own blocks after the row blocks', () => {
+		const notes = [at('Amount', -1, { id: 'c', createdAt: 9999, body: 'whole column' }), at('Name', 0, { id: 'r', createdAt: 1, body: 'one row' })];
+		const blocks = buildCellCommentaryBlocks(notes, [wide], null);
+		expect(blocks).toHaveLength(2);
+		expect(blocks[0].heading).toBe('Sheet1 - Row 1');
+		expect(blocks[1].heading).toBe('Sheet1 - whole column');
+		expect(blocks[1].headers).toEqual(['Amount']);
+		expect(blocks[1].highlighted).toEqual([0]);
+	});
+
+	it('keeps a note on a column the sheet no longer has, marking it at the end of the row', () => {
+		const [b] = buildCellCommentaryBlocks([at('Gone', 0, { body: 'old column' })], [wide], null);
+		expect(b.headers).toEqual(['Name', 'Amount', 'Region', 'Gone']);
+		expect(b.highlighted).toEqual([3]);
+	});
+
+	it('respects the sheet filter and ignores prose notes', () => {
+		const notes = [at('Name', 0), cellNote({ id: 'x', anchor: { kind: 'cell', sheet: 'Sheet2', column: 'Z', rowIndex: 0 } }), proseNote()];
+		expect(buildCellCommentaryBlocks(notes, [wide], 'Sheet1')).toHaveLength(1);
+	});
+
+	it('does not mix the same row number on two sheets', () => {
+		const other: Sheet = { name: 'Other', headers: ['K'], rows: [{ K: 'zz' }], rowCount: 1 };
+		const notes = [at('Name', 0, { id: 'a' }), cellNote({ id: 'b', anchor: { kind: 'cell', sheet: 'Other', column: 'K', rowIndex: 0 } })];
+		expect(buildCellCommentaryBlocks(notes, [wide, other], null)).toHaveLength(2);
+	});
+
+	it('prints the same time text for the same note every time (UTC)', () => {
+		expect(formatNoteTime(Date.UTC(2026, 10, 3, 9, 15))).toBe('2026-11-03 09:15 UTC');
+	});
+
+	it('counts notes in either layout', () => {
+		const notes = [at('Name', 0, { id: 'a' }), at('Region', 0, { id: 'b' }), at('Name', 1, { id: 'c' })];
+		const block = buildCellCommentaryBlockSection(buildCellCommentaryBlocks(notes, [wide], null));
+		expect(countSectionNotes(block)).toBe(3);
+		expect(block.commentBlocks).toHaveLength(2);
+		const compact = buildCellCommentarySection(buildCellCommentaryRows(notes, [wide], null));
+		expect(countSectionNotes(compact)).toBe(3);
+	});
+});
+
+describe('authorToShow', () => {
+	it('hides the default author "You" however it is spelled, and a blank author', () => {
+		for (const a of ['You', 'you', ' YOU ', 'You  ', '', '   ', null, undefined]) expect(authorToShow(a), String(a)).toBeNull();
+	});
+	it('returns any other name, tidied', () => {
+		expect(authorToShow('Dana Park')).toBe('Dana Park');
+		expect(authorToShow('  Dana   Park ')).toBe('Dana Park');
+		expect(authorToShow('Younes')).toBe('Younes');
+		expect(authorToShow('Your Team')).toBe('Your Team');
+	});
+});
+
+describe('author in the row-context layout', () => {
+	const s: Sheet = { name: 'Sheet1', headers: ['A', 'B'], rows: [{ A: '1', B: '2' }, { A: '3', B: '4' }], rowCount: 2 };
+	const by = (author: string, rowIndex: number, createdAt: number): Note =>
+		cellNote({ id: author + rowIndex + createdAt, author, anchor: { kind: 'cell', sheet: 'Sheet1', column: 'A', rowIndex }, createdAt });
+
+	it('leaves "by" off notes by "You" and keeps the label free of the author', () => {
+		const [b] = buildCellCommentaryBlocks([by('You', 0, 1)], [s], null);
+		expect(b.comments[0].by).toBeUndefined();
+		expect(b.comments[0].label).not.toContain('You');
+	});
+	it('sets "by" for another author, per note', () => {
+		const blocks = buildCellCommentaryBlocks([by('Dana Park', 0, 100), by('You', 0, 200), by('Lee', 0, 300)], [s], null);
+		expect(blocks[0].comments.map((c) => c.by)).toEqual(['Dana Park', undefined, 'Lee']);
+	});
+	it('treats a blank author like the default (no "Unknown")', () => {
+		const [b] = buildCellCommentaryBlocks([by('', 0, 1)], [s], null);
+		expect(b.comments[0].by).toBeUndefined();
+		expect(JSON.stringify(b)).not.toContain('Unknown');
+	});
+});
+
+describe('author in the compact list', () => {
+	const s: Sheet = { name: 'Sheet1', headers: ['A'], rows: [{ A: '1' }, { A: '2' }], rowCount: 2 };
+	const mk = (author: string, rowIndex: number): Note =>
+		cellNote({ id: author + rowIndex, author, anchor: { kind: 'cell', sheet: 'Sheet1', column: 'A', rowIndex }, createdAt: rowIndex + 1 });
+
+	it('adds no Author column when every note is by "You"', () => {
+		const sec = buildCellCommentarySection(buildCellCommentaryRows([mk('You', 0), mk('you', 1)], [s], null));
+		expect(sec.columns).toEqual(['Sheet', 'Column', 'Row', 'Cell Content', 'Note']);
+		expect(sec.lines.every((l) => l.kind === 'data' && l.cells.length === 5 && l.cellColors === undefined)).toBe(true);
+	});
+	it('adds an Author column when any note is by someone else; "You" rows stay blank there', () => {
+		const sec = buildCellCommentarySection(buildCellCommentaryRows([mk('You', 0), mk('Dana Park', 1)], [s], null));
+		expect(sec.columns).toEqual(['Sheet', 'Column', 'Row', 'Cell Content', 'Note', 'Author']);
+		const dana = sec.lines.find((l) => l.kind === 'data' && l.cells[5] === 'By: Dana Park');
+		const you = sec.lines.find((l) => l.kind === 'data' && l.cells[5] === '');
+		expect(dana).toBeDefined();
+		expect(you).toBeDefined();
+		expect(dana && dana.kind === 'data' ? dana.cellColors?.[5] : null).toBe(AUTHOR_RED_HEX);
+		expect(you && you.kind === 'data' ? you.cellColors?.[5] : 'x').toBeNull();
+	});
+});
+
+describe('order: newest comment first (default) or by row', () => {
+	const two = (name: string, n: number): Sheet => ({ name, headers: ['A', 'B', 'C'], rows: Array.from({ length: n }, (_, i) => ({ A: name + 'a' + i, B: name + 'b' + i, C: name + 'c' + i })), rowCount: n });
+	const s1 = two('First', 12);
+	const s2 = two('Second', 12);
+	const at = (sheet: string, column: string, rowIndex: number, createdAt: number, body = 'x'): Note =>
+		cellNote({ id: `${sheet}${column}${rowIndex}${createdAt}`, body, createdAt, anchor: { kind: 'cell', sheet, column, rowIndex } });
+	const headings = (notes: Note[], order?: 'newest' | 'row', sheets = [s1, s2]) => buildCellCommentaryBlocks(notes, sheets, null, order).map((b) => b.heading);
+
+	// The newest comment is on the highest row, so the two orders give opposite sequences.
+	const scrambled = [at('First', 'A', 9, 900), at('First', 'A', 2, 100), at('First', 'A', 5, 500)];
+
+	it('keeps newest first as the default, with or without saying so', () => {
+		expect(headings(scrambled)).toEqual(['First - Row 10', 'First - Row 6', 'First - Row 3']);
+		expect(headings(scrambled, 'newest')).toEqual(headings(scrambled));
+		expect(buildCellCommentaryRows(scrambled, [s1], null).map((r) => r.rowNumber)).toEqual([10, 6, 3]);
+	});
+
+	it('orders blocks by row, lowest first', () => {
+		expect(headings(scrambled, 'row')).toEqual(['First - Row 3', 'First - Row 6', 'First - Row 10']);
+		const other = [at('First', 'A', 2, 100), at('First', 'A', 9, 900), at('First', 'A', 5, 500)];
+		expect(headings(other, 'newest')).toEqual(['First - Row 10', 'First - Row 6', 'First - Row 3']);
+		expect(headings(other, 'row')).toEqual(['First - Row 3', 'First - Row 6', 'First - Row 10']);
+	});
+
+	it('compares rows as numbers, not text (row 10 after row 9, not after row 1)', () => {
+		const notes = [at('First', 'A', 9, 1), at('First', 'A', 0, 2), at('First', 'A', 10, 3), at('First', 'A', 1, 4)];
+		expect(buildCellCommentaryRows(notes, [s1], null, 'row').map((r) => r.rowNumber)).toEqual([1, 2, 10, 11]);
+	});
+
+	it('puts one sheet after another in tab order, and a sheet the workbook lacks last', () => {
+		const notes = [at('Second', 'A', 0, 900), at('Gone', 'A', 0, 800), at('First', 'A', 8, 100), at('First', 'A', 1, 200)];
+		expect(headings(notes, 'row')).toEqual(['First - Row 2', 'First - Row 9', 'Second - Row 1', 'Gone - Row 1 (row not available: it is not in the sheet kept for display)']);
+		expect(headings(notes, 'row', [s2, s1])[0]).toBe('Second - Row 1');
+	});
+
+	it('does not mix the same row on different sheets', () => {
+		const notes = [at('Second', 'A', 3, 1), at('First', 'A', 3, 2)];
+		expect(headings(notes, 'row')).toEqual(['First - Row 4', 'Second - Row 4']);
+	});
+
+	it('lists several notes on one row by column position, then oldest first (compact list)', () => {
+		const notes = [at('First', 'C', 4, 300, 'c'), at('First', 'A', 4, 700, 'a-late'), at('First', 'A', 4, 100, 'a-early'), at('First', 'B', 4, 200, 'b')];
+		expect(buildCellCommentaryRows(notes, [s1], null, 'row').map((r) => r.noteBody)).toEqual(['a-early', 'a-late', 'b', 'c']);
+	});
+
+	it('keeps the comments inside one block oldest first, whatever the order', () => {
+		const notes = [at('First', 'A', 4, 700, 'late'), at('First', 'C', 4, 100, 'early')];
+		for (const order of ['newest', 'row'] as const) {
+			expect(buildCellCommentaryBlocks(notes, [s1], null, order)[0].comments.map((c) => c.text)).toEqual(['early', 'late']);
+		}
+	});
+
+	it('keeps column-level notes at the end in both orders, by column position when ordering by row', () => {
+		const notes = [at('First', 'C', -1, 999, 'col C'), at('First', 'A', -1, 5, 'col A'), at('First', 'A', 7, 1, 'row 8'), at('First', 'A', 0, 2, 'row 1')];
+		const row = buildCellCommentaryBlocks(notes, [s1], null, 'row').map((b) => b.heading);
+		expect(row).toEqual(['First - Row 1', 'First - Row 8', 'First - whole column', 'First - whole column']);
+		expect(buildCellCommentaryBlocks(notes, [s1], null, 'row').slice(2).map((b) => b.headers[0])).toEqual(['A', 'C']);
+		expect(buildCellCommentaryBlocks(notes, [s1], null, 'newest').slice(2).map((b) => b.headers[0])).toEqual(['C', 'A']);
+		expect(buildCellCommentaryRows(notes, [s1], null, 'row').map((r) => r.rowNumber)).toEqual([1, 8, null, null]);
+	});
+
+	it('still sorts rows that are past the display buffer (not available) by their row number', () => {
+		const notes = [at('First', 'A', 500, 1), at('First', 'A', 3, 2)];
+		expect(headings(notes, 'row')[0]).toBe('First - Row 4');
+		expect(headings(notes, 'row')[1]).toContain('Row 501');
+	});
+
+	it('applies the sheet filter in both orders and does not change how many notes there are', () => {
+		const notes = [at('First', 'A', 5, 1), at('Second', 'A', 1, 2), at('First', 'B', 2, 3)];
+		for (const order of ['newest', 'row'] as const) {
+			expect(buildCellCommentaryBlocks(notes, [s1, s2], 'First', order)).toHaveLength(2);
+			const all = buildCellCommentaryRows(notes, [s1, s2], null, order);
+			expect(all).toHaveLength(3);
+		}
 	});
 });

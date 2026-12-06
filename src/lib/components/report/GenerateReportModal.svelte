@@ -72,6 +72,10 @@
 	import {
 		buildCellCommentaryRows,
 		buildCellCommentarySection,
+	buildCellCommentaryBlocks,
+	buildCellCommentaryBlockSection,
+	type CellCommentaryLayout,
+	type CellCommentaryOrder,
 		sheetsWithCellNotes
 	} from '$lib/report/cell-commentary-report.js';
 	import type { DuplicationDetail } from '$lib/report/duplication-report.js';
@@ -245,6 +249,11 @@
 	const hasCellNotes = $derived(cellNotes.length > 0);
 	const cellNoteSheets = $derived(sheetsWithCellNotes(cellNotes));
 	let cellCommentarySheetFilter = $state<string>('all');
+	// 'context' (default): each commented row in full, the commented cell in yellow, the comment
+	// beneath. 'compact': the original one-line-per-note table.
+	let cellCommentaryLayout = $state<CellCommentaryLayout>('context');
+	// 'newest' (default): latest comment first. 'row': lowest commented row first, to the last.
+	let cellCommentaryOrder = $state<CellCommentaryOrder>('newest');
 
 	const cellCommentaryPreviewCount = $derived.by(() => {
 		const filter = cellCommentarySheetFilter === 'all' ? null : cellCommentarySheetFilter;
@@ -607,8 +616,10 @@
 		progressTotal = 0;
 		try {
 			const filter = cellCommentarySheetFilter === 'all' ? null : cellCommentarySheetFilter;
-			const rows = buildCellCommentaryRows(cellNotes, workbook?.sheets ?? [], filter);
-			const section = buildCellCommentarySection(rows);
+			const section =
+				cellCommentaryLayout === 'context'
+					? buildCellCommentaryBlockSection(buildCellCommentaryBlocks(cellNotes, workbook?.sheets ?? [], filter, cellCommentaryOrder))
+					: buildCellCommentarySection(buildCellCommentaryRows(cellNotes, workbook?.sheets ?? [], filter, cellCommentaryOrder));
 
 			const handle = generateCellCommentaryReport(
 				{
@@ -1335,8 +1346,47 @@
 
 			<p class="text-sm text-gray-600 dark:text-gray-400">
 				{cellCommentaryPreviewCount.toLocaleString()} note{cellCommentaryPreviewCount === 1 ? '' : 's'}
-				will be included, newest first.
+				will be included, {cellCommentaryOrder === 'row' ? 'by row, lowest first' : 'newest first'}.
 			</p>
+
+			<fieldset class="space-y-2">
+				<legend class="text-xs font-medium text-gray-700 dark:text-gray-300">Order</legend>
+				<label class="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-300">
+					<input type="radio" name="cell-commentary-order" value="newest" bind:group={cellCommentaryOrder} class="mt-0.5" />
+					<span>
+						<span class="font-medium">Newest comment first</span>
+						<span class="block text-xs text-gray-500 dark:text-gray-400">The most recent comment comes first.</span>
+					</span>
+				</label>
+				<label class="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-300">
+					<input type="radio" name="cell-commentary-order" value="row" bind:group={cellCommentaryOrder} class="mt-0.5" />
+					<span>
+						<span class="font-medium">By row, lowest first</span>
+						<span class="block text-xs text-gray-500 dark:text-gray-400">From the first commented row to the last, sheet by sheet.</span>
+					</span>
+				</label>
+			</fieldset>
+
+			<fieldset class="space-y-2">
+				<legend class="text-xs font-medium text-gray-700 dark:text-gray-300">Layout</legend>
+				<label class="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-300">
+					<input type="radio" name="cell-commentary-layout" value="context" bind:group={cellCommentaryLayout} class="mt-0.5" />
+					<span>
+						<span class="font-medium">Show the whole row</span>
+						<span class="block text-xs text-gray-500 dark:text-gray-400">Each commented row is shown in full, the commented cell in yellow, with the comment beneath it.</span>
+					</span>
+				</label>
+				<label class="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-300">
+					<input type="radio" name="cell-commentary-layout" value="compact" bind:group={cellCommentaryLayout} class="mt-0.5" />
+					<span>
+						<span class="font-medium">Compact list</span>
+						<span class="block text-xs text-gray-500 dark:text-gray-400">One line per comment: sheet, column, row, the cell and the comment.</span>
+					</span>
+				</label>
+				{#if cellCommentaryLayout === 'context'}
+					<p class="text-xs text-amber-700 dark:text-amber-400">This layout includes every value in each commented row, not only the commented cell.</p>
+				{/if}
+			</fieldset>
 
 			<label class="block">
 				<span class="text-xs font-medium text-gray-700 dark:text-gray-300">Page size</span>

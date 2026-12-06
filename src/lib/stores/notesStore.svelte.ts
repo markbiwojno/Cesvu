@@ -32,6 +32,7 @@
 import type { DocumentAnnotation, PdfPinPosition } from '$lib/schema.js';
 import { getDocument, updateDocument } from '$lib/stores/contract-store.svelte.js';
 import { newId } from '$lib/utils/id.js';
+import { DEFAULT_AUTHOR } from '$lib/stores/note-default-author.js';
 
 
 /** Cell-anchor payload. `rowIndex = -1` means the whole column. */
@@ -66,8 +67,7 @@ export interface Note {
 	createdAt: number;
 }
 
-/** Default author for v1 (no auth). */
-const DEFAULT_AUTHOR = 'You';
+/* Default author for v1 (no auth): see note-default-author.ts. */
 
 /** localStorage key for the user's self-set display name (v1.6+). */
 const AUTHOR_NAME_KEY = 'cesvu:authorName';

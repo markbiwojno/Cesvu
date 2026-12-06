@@ -5,7 +5,7 @@
 * currency and the as-of date behave. Nothing here imports a per-report calculation.
 */
 
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,6 +16,9 @@ import { REPORT_DEFINITIONS, REPORT_IDS, REPORT_TITLES, type ReportId } from './
 import { generateReport } from './generate.js';
 import { REPORT_MODULES } from './modules.js';
 import { analyzeSheet } from './analyze.js';
+
+// Each test builds up to ten real PDFs; the 5 s default is too tight when the machine is busy.
+vi.setConfig({ testTimeout: 60000 });
 
 const DIR = process.env.CESVU_SAMPLE_WORKBOOKS ?? 'C:/Users/mark/Desktop/excel templates';
 const HAVE = existsSync(DIR);

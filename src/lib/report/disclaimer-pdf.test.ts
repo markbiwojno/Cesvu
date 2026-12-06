@@ -5,7 +5,7 @@
 * people's notes carry none.
 */
 
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { readFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,6 +20,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 const ab = (b: Buffer): ArrayBuffer => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
 const DIR = process.env.CESVU_SAMPLE_WORKBOOKS ?? 'C:/Users/mark/Desktop/excel templates';
 const HAVE = existsSync(DIR);
+
+vi.setConfig({ testTimeout: 60000 });
 
 async function pagesText(bytes: Uint8Array): Promise<string[]> {
 	const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');

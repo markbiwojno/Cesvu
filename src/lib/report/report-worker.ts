@@ -20,6 +20,7 @@
 import { buildSummaryReport, type SortOption, type ReportDetail, type ColumnAggSpec, type ParsedRow } from './summary-report.js';
 import { adaptExcelCell, adaptCsvCell, columnLooksLikeDate, type Xlsxish } from './report-cells.js';
 import { reportDisclaimer } from './disclaimer.js';
+import { countSectionNotes } from './cell-commentary-report.js';
 import { buildSettingsLines, buildKpiLines, buildGroupSummarySection, buildDetailSection, type FormatTotalFn } from './report-pdf-input.js';
 import { findDuplicateGroups, buildDuplicationSection, type DuplicationDetail } from './duplication-report.js';
 import {
@@ -724,7 +725,7 @@ export async function buildCellCommentaryReport(
 		fileName: request.fileName,
 		generatedAtDisplay: request.generatedAtDisplay,
 		sha256Full,
-		settingsLines: [`Notes: ${request.section.lines.length.toLocaleString()}`, `SHA-256: ${sha256Full}`],
+		settingsLines: [`Notes: ${countSectionNotes(request.section).toLocaleString()}`, `SHA-256: ${sha256Full}`],
 		kpiLines: [],
 		warnings: [],
 		pageSize: request.pageSize,
