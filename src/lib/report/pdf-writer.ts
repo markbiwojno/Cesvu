@@ -23,6 +23,7 @@
 import { PDFDocument, rgb, degrees, type PDFFont, type PDFPage } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import { buildCoverageSet, sanitizeForFont } from './font-coverage.js';
+import { layoutWordCloud } from './word-cloud.js';
 import {
 	wrapText,
 	wrapTitle,
@@ -107,10 +108,17 @@ export interface DigitChartSpec {
 	digits: { label: string; observed: number; expected: number; notable: boolean }[];
 }
 
+/** One word cloud: the words, sized by weight, drawn in a box. Layout happens in the writer, where the font is known. */
+export interface WordCloudSpec {
+	title: string;
+	subtitle: string;
+	words: { text: string; weight: number; color: string }[];
+}
 /** Vector charts drawn between the summary block and the tables (no images, no canvas). */
 export interface ReportVisuals {
 	gauge?: GaugeSpec;
 	charts?: DigitChartSpec[];
+	clouds?: WordCloudSpec[];
 }
 
 export interface ReportPdfInput {
@@ -204,6 +212,12 @@ function sanitizeVisuals(v: ReportVisuals, s: (text: string) => string): ReportV
 					rows: v.gauge.rows.map((r) => ({ ...r, label: s(r.label), result: s(r.result) }))
 				}
 			: undefined,
+			clouds: v.clouds?.map((c) => ({
+				...c,
+				title: s(c.title),
+				subtitle: s(c.subtitle),
+				words: c.words.map((w) => ({ ...w, text: s(w.text) }))
+			})),
 		charts: v.charts?.map((c) => ({
 			...c,
 			title: s(c.title),
@@ -213,6 +227,73 @@ function sanitizeVisuals(v: ReportVisuals, s: (text: string) => string): ReportV
 	};
 }
 
+const WORD_CLOUD_HEIGHT = 190;
+/** Title + subtitle + box + note, so the caller can start a fresh page when it won't fit. */
+const WORD_CLOUD_BLOCK = SECTION_SIZE + 18 + WORD_CLOUD_HEIGHT + 4 + 14;
+
+/**
+* Word cloud: words sized by weight, laid out by layoutWordCloud() with the
+* embedded bold font's real widths, drawn from vector text (no image).
+*/
+function drawWordCloud(
+	cursor: PageCursor,
+	spec: WordCloudSpec,
+	bold: PDFFont,
+	regular: PDFFont,
+	contentWidth: number
+): void {
+	const page = cursor.page;
+	drawTextLine(
+		page,
+		truncateToWidth(spec.title, bold, SECTION_SIZE, contentWidth),
+		cursor.left,
+		cursor.y - SECTION_SIZE,
+		SECTION_SIZE,
+		bold
+	);
+	drawTextLine(
+		page,
+		truncateToWidth(spec.subtitle, regular, FOOTER_SIZE + 1, contentWidth),
+		cursor.left,
+		cursor.y - SECTION_SIZE - 10,
+		FOOTER_SIZE + 1,
+		regular,
+		rgb(0.35, 0.35, 0.35)
+	);
+	cursor.y -= SECTION_SIZE + 18;
+	const top = cursor.y;
+	page.drawRectangle({
+		x: cursor.left,
+		y: top - WORD_CLOUD_HEIGHT,
+		width: contentWidth,
+		height: WORD_CLOUD_HEIGHT,
+		color: rgb(1, 1, 1),
+		borderColor: rgb(0.85, 0.85, 0.85),
+		borderWidth: 0.6
+	});
+	const layout = layoutWordCloud(
+		spec.words,
+		(text, size) => bold.widthOfTextAtSize(text, size),
+		{ width: contentWidth, height: WORD_CLOUD_HEIGHT, minSize: 8, maxSize: 30, padding: 2.5 }
+	);
+	for (const w of layout.words) {
+		const color = parseHexColor(w.color) ?? rgb(0.3, 0.3, 0.3);
+		drawTextLine(page, w.text, cursor.left + w.x, top - w.baseline, w.size, bold, color);
+	}
+	cursor.y = top - WORD_CLOUD_HEIGHT - 4;
+	if (layout.omitted > 0) {
+		drawTextLine(
+			page,
+			`${layout.omitted.toLocaleString()} more term${layout.omitted === 1 ? '' : 's'} did not fit in the cloud (see the key terms table).`,
+			cursor.left,
+			cursor.y - FOOTER_SIZE,
+			FOOTER_SIZE,
+			regular,
+			rgb(0.4, 0.4, 0.4)
+		);
+	}
+	cursor.y -= 14;
+}
 const GAUGE_ROW_HEIGHT = 20;
 const GAUGE_LABEL_WIDTH = 150;
 const GAUGE_RESULT_WIDTH = 96;
@@ -777,6 +858,13 @@ export async function buildReportPdf(
 		visualsDrawn = true;
 	}
 
+	const clouds = input.visuals?.clouds ?? [];
+	for (const cloud of clouds) {
+		if (!cursor.hasRoom(WORD_CLOUD_BLOCK)) cursor = newPage();
+		drawWordCloud(cursor, cloud, bold, regular, contentWidth);
+		cursor.y -= 6;
+		visualsDrawn = true;
+	}
 	// ── One or more table sections (e.g. "Group summary" then "Detail") ────
 	// Each section starts on a FRESH page (except the very first, which
 	// continues straight on from the settings/KPI block above, unless charts

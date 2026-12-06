@@ -33,8 +33,6 @@ export const COMMON_SHARE = 0.25;
 export const MIN_ROWS_FOR_COMMON = 8;
 /** The "wording unlike the rest" check needs at least this many filled rows. */
 export const MIN_ROWS_FOR_UNLIKE = 20;
-/** Default cap on analysed (filled) rows. */
-export const DEFAULT_MAX_ROWS = 20000;
 
 export const STOP_WORDS: ReadonlySet<string> = new Set(
 	(
@@ -53,7 +51,7 @@ export interface TextAnalysisOptions {
 	spellingMerge?: boolean;
 	/** Extra words to leave out of terms and phrases (e.g. "inc", "ltd"). */
 	ignoreWords?: string[];
-	/** Cap on filled rows analysed (default {@link DEFAULT_MAX_ROWS}). */
+	/** Optional cap on filled rows analysed. Default: no cap, every row is analysed. */
 	maxRows?: number;
 	/** Row number to report for each input value (default: index + 1). */
 	rowNumbers?: number[];
@@ -175,7 +173,7 @@ export function analyzeTextColumn(
 	values: ReadonlyArray<string | null | undefined>,
 	options: TextAnalysisOptions = {}
 ): TextColumnAnalysis {
-	const maxRows = options.maxRows ?? DEFAULT_MAX_ROWS;
+	const maxRows = options.maxRows ?? Infinity;
 	const ignore = new Set((options.ignoreWords ?? []).map((w) => w.toLowerCase().trim()).filter(Boolean));
 	const ignoreStems = new Set([...ignore].map(stemWord));
 	const isNoise = (w: string) =>
@@ -210,10 +208,24 @@ export function analyzeTextColumn(
 	const raw: Map<string, number> = new Map();
 	for (const e of entries) for (const t of e.tokens) for (const w of t) raw.set(w, (raw.get(w) ?? 0) + 1);
 	const found = options.spellingMerge === false ? [] : findSpellingMerges(raw);
-	const merges: SpellingMergeRows[] = found.map((m) => ({
-		...m,
-		rows: entries.filter((e) => e.tokens.some((t) => t.includes(m.from))).map((e) => e.row)
-	}));
+	// One pass over the tokens finds the rows of every merged spelling (a scan per
+	// merge would be slow on a large column).
+	const mergeRows = new Map<string, number[]>(found.map((m) => [m.from, []]));
+	if (found.length) {
+		for (const e of entries) {
+			const seen = new Set<string>();
+			for (const t of e.tokens) {
+				for (const w of t) {
+					const list = mergeRows.get(w);
+					if (list && !seen.has(w)) {
+						seen.add(w);
+						list.push(e.row);
+					}
+				}
+			}
+		}
+	}
+	const merges: SpellingMergeRows[] = found.map((m) => ({ ...m, rows: mergeRows.get(m.from)! }));
 	if (found.length) for (const e of entries) e.tokens = e.tokens.map((t) => applySpellingMerges(t, found));
 
 	// 3. terms (rows containing each stem), phrases, offerings

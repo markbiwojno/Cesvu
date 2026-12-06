@@ -730,6 +730,7 @@
 	let textAnalysisColumns = $state<Set<string>>(new Set());
 	let textAnalysisSpelling = $state(true);
 	let textAnalysisIgnore = $state('');
+	let textAnalysisCloud = $state(true);
 	let textAnalysisResult = $state<GenerateTextAnalysisResult | null>(null);
 
 	function toggleTextAnalysisColumn(name: string) {
@@ -757,6 +758,7 @@
 					title: `${file.name} — Text Column Analysis`,
 					columns: [...textAnalysisColumns],
 					spellingMerge: textAnalysisSpelling,
+					wordCloud: textAnalysisCloud,
 					ignoreWords: textAnalysisIgnore
 						.split(/[,;\n]+/)
 						.map((w) => w.trim())
@@ -1598,6 +1600,14 @@
 				<span>
 					Count likely misspellings with the common spelling
 					<span class="block text-gray-500 dark:text-gray-400">Only rare words that closely match a much more common word. Every change is listed in the report.</span>
+				</span>
+			</label>
+
+			<label class="flex items-start gap-2 text-xs text-gray-700 dark:text-gray-300">
+				<input type="checkbox" bind:checked={textAnalysisCloud} class="mt-0.5 rounded border-gray-300 dark:border-slate-700" />
+				<span>
+					Include a word cloud
+					<span class="block text-gray-500 dark:text-gray-400">A picture of the key terms, sized by how many rows use each word. Skipped for columns with very few terms.</span>
 				</span>
 			</label>
 

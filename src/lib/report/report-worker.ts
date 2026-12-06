@@ -35,11 +35,12 @@ import {
 	BENFORD_TEXT_CAUTION,
 	type BenfordReportDetail
 } from './benford-report.js';
-import { analyzeTextColumn, DEFAULT_MAX_ROWS } from './text-analysis.js';
+import { analyzeTextColumn } from './text-analysis.js';
 import {
 	buildTextAnalysisSections,
 	buildTextAnalysisKpis,
 	buildTextAnalysisWarnings,
+	buildTextAnalysisVisuals,
 	TEXT_ANALYSIS_METHOD_LINES,
 	type ColumnAnalysis
 } from './text-analysis-report.js';
@@ -226,6 +227,8 @@ export interface TextAnalysisBuildRequest {
 	spellingMerge?: boolean;
 	/** Extra words to leave out of terms and phrases. */
 	ignoreWords?: string[];
+	/** Draw a word cloud of the key terms for each column (default: no). */
+	wordCloud?: boolean;
 	pageSize: 'Letter' | 'A4';
 	generatedAtDisplay: string;
 }
@@ -920,8 +923,7 @@ export async function buildTextAnalysisReport(
 			column,
 			analysis: analyzeTextColumn(values, {
 				spellingMerge: request.spellingMerge,
-				ignoreWords: request.ignoreWords,
-				maxRows: DEFAULT_MAX_ROWS
+				ignoreWords: request.ignoreWords
 			})
 		});
 		await yieldToEventLoop();
@@ -945,12 +947,14 @@ export async function buildTextAnalysisReport(
 			`Columns analyzed: ${request.columns.join(', ')}`,
 			`Spelling variants: ${request.spellingMerge === false ? 'not merged' : 'rare misspellings counted with a much more common close spelling (listed in the report)'}`,
 			...(ignored.length > 0 ? [`Words ignored: ${ignored.join(', ')}`] : []),
+			...(request.wordCloud === true ? ['Word cloud: included (word size = rows using the word)'] : []),
 			...TEXT_ANALYSIS_METHOD_LINES,
 			`SHA-256: ${sha256Full}`
 		],
 		kpiLines: buildTextAnalysisKpis(results),
-		warnings: buildTextAnalysisWarnings(results, DEFAULT_MAX_ROWS),
+		warnings: buildTextAnalysisWarnings(results),
 		flowSections: true,
+		visuals: request.wordCloud === true ? buildTextAnalysisVisuals(results) : undefined,
 		pageSize: request.pageSize,
 		sections
 	};

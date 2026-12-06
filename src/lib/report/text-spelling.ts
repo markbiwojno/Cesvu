@@ -76,15 +76,22 @@ export interface SpellingMerge {
 * alphabetically — stable for reports and tests.
 */
 export function findSpellingMerges(counts: Map<string, number>): SpellingMerge[] {
-	const common: Array<[string, number]> = [];
-	for (const [w, c] of counts) if (c >= MIN_TARGET) common.push([w, c]);
+	// Common words grouped by first letter: a rare word is only ever compared with
+	// words that start with the same letter, which keeps a big vocabulary fast.
+	const common = new Map<string, Array<[string, number]>>();
+	for (const [w, c] of counts) {
+		if (c < MIN_TARGET) continue;
+		const list = common.get(w[0]);
+		if (list) list.push([w, c]);
+		else common.set(w[0], [[w, c]]);
+	}
 	const merges: SpellingMerge[] = [];
 	for (const [word, count] of counts) {
 		if (count > MAX_RARE || word.length < MIN_LENGTH) continue;
 		const limit = allowedEdits(word.length);
 		let best: { to: string; toCount: number; d: number } | null = null;
 		let tie = false;
-		for (const [target, tc] of common) {
+		for (const [target, tc] of common.get(word[0]) ?? []) {
 			if (target === word || target[0] !== word[0] || tc < count * RATIO) continue;
 			const d = damerauLevenshtein(word, target, limit);
 			if (d > limit) continue;

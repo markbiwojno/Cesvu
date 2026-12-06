@@ -63,6 +63,12 @@ describe('analyzeTextColumn - overview', () => {
 		expect(capped.truncated).toBe(true);
 	});
 
+	it('analyses every row when no cap is given', () => {
+		const big = analyzeTextColumn(Array.from({ length: 25000 }, (_, i) => 'Item ' + (i % 40) + ' repair'));
+		expect(big.filled).toBe(25000);
+		expect(big.truncated).toBe(false);
+	}, 30000);
+
 	it('handles an empty column', () => {
 		const e = analyzeTextColumn([]);
 		expect(e.filled).toBe(0);

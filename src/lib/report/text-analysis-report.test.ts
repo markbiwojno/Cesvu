@@ -10,7 +10,12 @@ import {
 	buildTextAnalysisKpis,
 	buildTextAnalysisWarnings,
 	clip,
-	CELL_TEXT_LIMIT
+	CELL_TEXT_LIMIT,
+	ROWS_PER_LINE,
+	MAX_LISTED_ROWS,
+	buildTextAnalysisVisuals,
+	CLOUD_COMMON_COLOR,
+	CLOUD_DISTINCT_COLOR
 } from './text-analysis-report.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -148,6 +153,48 @@ describe('buildTextAnalysisSections', () => {
 		}
 	});
 
+	it('wraps a long list of row numbers over several lines instead of one huge cell', () => {
+		const same = Array.from({ length: 60 }, () => 'Lawn mowing and hedge trimming');
+		const sections = buildTextAnalysisSections([{ column: 'D', analysis: analyzeTextColumn(same) }]);
+		const s = sections.find((x) => x.heading?.includes('same or similar'))!;
+		const rowLines = s.lines.filter((l) => l.kind === 'data' && (l.cells[0] === 'All rows' || l.cells[0] === ''));
+		expect(rowLines.length).toBeGreaterThan(1);
+		expect(rowLines[0].kind === 'data' && rowLines[0].cells[0]).toBe('All rows');
+		for (const l of rowLines) if (l.kind === 'data') expect(l.cells[1].split(', ').length).toBeLessThanOrEqual(ROWS_PER_LINE);
+		const all = rowLines.flatMap((l) => (l.kind === 'data' ? l.cells[1].split(', ').map(Number) : []));
+		expect(all).toEqual(Array.from({ length: 60 }, (_, i) => i + 1));
+	});
+
+	it('lists at most 500 row numbers of a big cluster and counts the rest', () => {
+		const same = Array.from({ length: 1300 }, () => 'Lawn mowing and hedge trimming');
+		const sections = buildTextAnalysisSections([{ column: 'D', analysis: analyzeTextColumn(same) }]);
+		const s = sections.find((x) => x.heading?.includes('same or similar'))!;
+		const cells = s.lines.flatMap((l) => (l.kind === 'data' ? [l.cells] : []));
+		const labelIdx = cells.findIndex((c) => c[0].startsWith('First '));
+		expect(cells[labelIdx][0]).toBe('First ' + MAX_LISTED_ROWS + ' rows');
+		const listed = cells.slice(labelIdx).filter((c) => /^[0-9]/.test(c[1])).flatMap((c) => c[1].split(', ').map(Number));
+		expect(listed).toHaveLength(MAX_LISTED_ROWS);
+		expect(listed[MAX_LISTED_ROWS - 1]).toBe(MAX_LISTED_ROWS);
+		expect(cells[cells.length - 1][1]).toBe('and 800 more rows');
+	});
+
+	it('says All rows when the whole cluster fits under the cap', () => {
+		const same = Array.from({ length: 30 }, () => 'Lawn mowing and hedge trimming');
+		const sections = buildTextAnalysisSections([{ column: 'D', analysis: analyzeTextColumn(same) }]);
+		const s = sections.find((x) => x.heading?.includes('same or similar'))!;
+		const labels = s.lines.flatMap((l) => (l.kind === 'data' ? [l.cells[0]] : []));
+		expect(labels).toContain('All rows');
+		expect(labels.some((x) => x.startsWith('First '))).toBe(false);
+	});
+
+	it('has no row cap: every row of a large column is analysed', () => {
+		const many = Array.from({ length: 30000 }, (_, i) => 'Service number ' + (i % 50) + ', repair work');
+		const a = analyzeTextColumn(many);
+		expect(a.filled).toBe(30000);
+		expect(a.truncated).toBe(false);
+		expect(buildTextAnalysisWarnings([{ column: 'D', analysis: a }])).toEqual([]);
+	}, 30000);
+
 	it('skips a column with no text', () => {
 		const none = buildTextAnalysisSections([{ column: 'Empty', analysis: analyzeTextColumn(['', null]) }]);
 		expect(none).toEqual([]);
@@ -157,9 +204,29 @@ describe('buildTextAnalysisSections', () => {
 		expect(buildTextAnalysisKpis(results)[0]).toBe('Columns analyzed: 1');
 		expect(buildTextAnalysisKpis(results)[1]).toContain('Description: 24 descriptions');
 		const capped = [{ column: 'D', analysis: analyzeTextColumn(ROWS, { maxRows: 5 }) }];
-		expect(buildTextAnalysisWarnings(capped, 5)[0]).toContain('only the first 5');
+		expect(buildTextAnalysisWarnings(capped)[0]).toContain('only the first 5');
 		const blank = [{ column: 'D', analysis: analyzeTextColumn([]) }];
-		expect(buildTextAnalysisWarnings(blank, 5)[0]).toContain('nothing to analyse');
+		expect(buildTextAnalysisWarnings(blank)[0]).toContain('nothing to analyse');
+	});
+});
+
+describe('buildTextAnalysisVisuals', () => {
+	it('builds one cloud per column, sized by rows and coloured by how common the term is', () => {
+		const v = buildTextAnalysisVisuals([{ column: 'Description', analysis: analyzeTextColumn(ROWS) }]);
+		expect(v?.clouds).toHaveLength(1);
+		const cloud = v!.clouds![0];
+		expect(cloud.title).toBe('Description: word cloud');
+		const mowing = cloud.words.find((w) => w.text === 'mowing')!;
+		expect(mowing.weight).toBe(6);
+		expect(mowing.color).toBe(CLOUD_COMMON_COLOR);
+		const edging = cloud.words.find((w) => w.text === 'edging')!;
+		expect(edging.color).toBe(CLOUD_DISTINCT_COLOR);
+	});
+
+	it('skips a column with too few terms, and returns nothing when no column qualifies', () => {
+		const few = analyzeTextColumn(['Roofing', 'Roofing', 'Siding']);
+		expect(buildTextAnalysisVisuals([{ column: 'D', analysis: few }])).toBeUndefined();
+		expect(buildTextAnalysisVisuals([])).toBeUndefined();
 	});
 });
 
@@ -196,6 +263,17 @@ describe('buildTextAnalysisReport: end to end (CSV source)', () => {
 		expect(text).toContain('same terms in a different order or form');
 		expect(text).not.toContain('at least 100%');
 	});
+	it('draws a word cloud only when asked', async () => {
+		const on = await buildTextAnalysisReport(request({ wordCloud: true }), fonts);
+		const onText = await pdfText(on.pdfBytes);
+		expect(onText).toContain('Description: word cloud');
+		expect(onText).toContain('Word cloud: included');
+		expect(onText).toContain('hedge');
+		const off = await buildTextAnalysisReport(request(), fonts);
+		expect(await pdfText(off.pdfBytes)).not.toContain('word cloud');
+		if (process.env.CESVU_WRITE_SAMPLE_PDF) writeFileSync(join(tmpdir(), 'text-analysis-cloud.pdf'), on.pdfBytes);
+	});
+
 	it('analyses several columns, each on its own', async () => {
 		const r = await buildTextAnalysisReport(
 			request({

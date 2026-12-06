@@ -8,9 +8,10 @@
 * the text, they do not say a description is wrong.
 */
 
-import type { ReportLine, ReportTableSection } from './pdf-writer.js';
+import type { ReportLine, ReportTableSection, ReportVisuals, WordCloudSpec } from './pdf-writer.js';
 import { COMMON_SHARE, type TextColumnAnalysis } from './text-analysis.js';
 import { GENERALIST_MIN, SPECIALIST_MAX, type DuplicateCluster } from './text-groups.js';
+import { MIN_CLOUD_WORDS } from './word-cloud.js';
 
 export const TOP_OFFERINGS = 25;
 export const TOP_TERMS = 30;
@@ -20,6 +21,10 @@ export const MAX_UNUSUAL = 60;
 export const MAX_MERGES = 40;
 /** Longest piece of a description shown in a table cell. */
 export const CELL_TEXT_LIMIT = 140;
+/** Row numbers per table line in a long list, so one cell never grows taller than a page. */
+export const ROWS_PER_LINE = 8;
+/** Most row numbers listed for one group of same or similar descriptions; the rest are counted. */
+export const MAX_LISTED_ROWS = 500;
 
 export const TEXT_ANALYSIS_METHOD_LINES: string[] = [
 	'Method: each description is split into separate offerings (at commas, semicolons, bullets, double spaces, dashes, "&" and slashes) and into words; word forms are counted together (remodel, remodeling).',
@@ -74,12 +79,40 @@ export function buildTextAnalysisKpis(results: ColumnAnalysis[]): string[] {
 	return lines;
 }
 
+/** Cloud colours: grey for terms common across the column, one warm hue for the rest. */
+export const CLOUD_COMMON_COLOR = '#8a8580';
+export const CLOUD_DISTINCT_COLOR = '#b3502a';
+/** Most terms offered to the cloud layout. */
+export const CLOUD_MAX_WORDS = 60;
+
+/**
+* One word cloud per column that has enough terms (MIN_CLOUD_WORDS). Size shows
+* the number of rows using the word; colour separates terms found in many rows
+* ("common across the column") from the rest, matching the key terms table.
+*/
+export function buildTextAnalysisVisuals(results: ColumnAnalysis[]): ReportVisuals | undefined {
+	const clouds: WordCloudSpec[] = [];
+	for (const { column, analysis: a } of results) {
+		if (a.terms.length < MIN_CLOUD_WORDS) continue;
+		clouds.push({
+			title: column + ': word cloud',
+			subtitle: 'Word size shows how many rows use the word. Grey words appear in many rows; coloured words are less common.',
+			words: a.terms.slice(0, CLOUD_MAX_WORDS).map((t) => ({
+				text: t.term,
+				weight: t.rows,
+				color: t.common ? CLOUD_COMMON_COLOR : CLOUD_DISTINCT_COLOR
+			}))
+		});
+	}
+	return clouds.length > 0 ? { clouds } : undefined;
+}
+
 /** Notes for the warnings block (row cap, nothing to analyse). */
-export function buildTextAnalysisWarnings(results: ColumnAnalysis[], maxRows: number): string[] {
+export function buildTextAnalysisWarnings(results: ColumnAnalysis[]): string[] {
 	const out: string[] = [];
 	for (const { column, analysis: a } of results) {
 		if (a.truncated) {
-			out.push(`${column}: only the first ${maxRows.toLocaleString()} non-blank descriptions were analysed.`);
+			out.push(`${column}: only the first ${a.filled.toLocaleString()} non-blank descriptions were analysed.`);
 		}
 		if (a.filled === 0) out.push(`${column}: no text found, so there is nothing to analyse.`);
 	}
@@ -176,7 +209,16 @@ export function buildTextAnalysisSections(results: ColumnAnalysis[]): ReportTabl
 					head(`${plural(c.size, 'row')}: ${duplicateLabel(c)}${more}`)
 				);
 				for (const it of c.items) lines.push(data(`Row ${it.row}`, clip(it.text)));
-				if (c.size > c.items.length) lines.push(data('All rows', c.rows.join(', ')));
+				if (c.size > c.items.length) {
+					const listed = c.rows.slice(0, MAX_LISTED_ROWS);
+					for (let k = 0; k < listed.length; k += ROWS_PER_LINE) {
+						const label = k > 0 ? '' : c.rows.length > listed.length ? `First ${listed.length.toLocaleString()} rows` : 'All rows';
+						lines.push(data(label, listed.slice(k, k + ROWS_PER_LINE).join(', ')));
+					}
+					if (c.rows.length > listed.length) {
+						lines.push(data('', `and ${(c.rows.length - listed.length).toLocaleString()} more rows`));
+					}
+				}
 			}
 			out.push(
 				section(

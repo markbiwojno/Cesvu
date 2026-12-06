@@ -97,8 +97,18 @@ export function findNearDuplicates(
 	const df = new Map<string, number>();
 	for (const r of rows) for (const s of r.stems) df.set(s, (df.get(s) ?? 0) + 1);
 	const postings = new Map<string, number[]>();
+	const bySignature = new Map<string, number>();
 	rows.forEach((r, i) => {
 		if (r.stems.size < MIN_TERMS_FOR_NEAR_DUPLICATE) return;
+		// Rows with exactly the same terms are linked at once and only the first one
+		// is compared with the rest, so thousands of identical rows stay cheap.
+		const signature = [...r.stems].sort().join(' ');
+		const same = bySignature.get(signature);
+		if (same !== undefined) {
+			link(same, i, 1);
+			return;
+		}
+		bySignature.set(signature, i);
 		const sorted = [...r.stems].sort((a, b) => df.get(a)! - df.get(b)! || a.localeCompare(b));
 		const prefixLen = sorted.length - Math.ceil(t * sorted.length) + 1;
 		const seen = new Set<number>();
@@ -156,6 +166,8 @@ export const GROUP_MIN_TERM_ROWS = 3;
 export const GROUP_LINK_OVERLAP = 0.6;
 /** ...and the two terms must share at least this many rows. */
 export const GROUP_MIN_SHARED_ROWS = 2;
+/** Only the most frequent terms are considered, so a very large column stays fast. */
+export const GROUP_MAX_CANDIDATES = 300;
 
 export interface GroupTerm {
 	stem: string;
@@ -201,7 +213,8 @@ export function buildServiceGroups(
 	const size = (g: GroupTerm) => rowSets.get(g.stem)?.size ?? 0;
 	const candidates = terms
 		.filter((t) => !t.common && size(t) >= GROUP_MIN_TERM_ROWS)
-		.sort((a, b) => size(b) - size(a) || a.term.localeCompare(b.term));
+		.sort((a, b) => size(b) - size(a) || a.term.localeCompare(b.term))
+		.slice(0, GROUP_MAX_CANDIDATES);
 
 	const groups: Array<{ seed: Set<number>; members: GroupTerm[] }> = [];
 	for (const t of candidates) {
