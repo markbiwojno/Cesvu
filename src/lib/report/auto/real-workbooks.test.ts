@@ -19,6 +19,12 @@ import { detectWorkbook } from './detect.js';
 import { REPORT_DEFINITIONS } from './catalog.js';
 import { analyzeSheet } from './analyze.js';
 import { generateReport } from './generate.js';
+import { resultOf } from './test-helpers.js';
+import type { FinancialResult } from './calc-financial.js';
+import type { LedgerResult } from './calc-ledger.js';
+
+const fin = (a: { result?: unknown }) => resultOf<FinancialResult>(a);
+const led = (a: { result?: unknown }) => resultOf<LedgerResult>(a);
 
 const DIR = process.env.CESVU_SAMPLE_WORKBOOKS ?? 'C:/Users/mark/Desktop/excel templates';
 const HAVE = existsSync(DIR);
@@ -113,11 +119,11 @@ suite('the ten supplied workbooks', () => {
 			const a = analyzeSheet(sheetOf('financial report.xlsx'), 'financial', { settings: { currency: 'USD' } });
 			const good = raw().rows.filter((r) => !isTotal(r, 'Transaction ID') && typeof r.v['Revenue'] === 'number');
 			const sum = (h: string) => round2(good.reduce((s, r) => s + (r.v[h] as number), 0));
-			expect(a.financial!.revenue.value).toBe(sum('Revenue'));
-			expect(a.financial!.expenses.value).toBe(sum('Expenses'));
-			expect(a.financial!.operatingCosts.value).toBe(sum('Operating Costs'));
-			expect(a.financial!.netProfit.value).toBe(round2(sum('Revenue') - sum('Expenses') - sum('Operating Costs')));
-			expect(a.financial!.rowsUsed).toBe(good.length);
+			expect(fin(a).revenue.value).toBe(sum('Revenue'));
+			expect(fin(a).expenses.value).toBe(sum('Expenses'));
+			expect(fin(a).operatingCosts.value).toBe(sum('Operating Costs'));
+			expect(fin(a).netProfit.value).toBe(round2(sum('Revenue') - sum('Expenses') - sum('Operating Costs')));
+			expect(fin(a).rowsUsed).toBe(good.length);
 		});
 
 		it('flags the Total row that disagrees with the valid rows', () => {
@@ -126,7 +132,7 @@ suite('the ten supplied workbooks', () => {
 			const good = raw().rows.filter((r) => !isTotal(r, 'Transaction ID') && typeof r.v['Revenue'] === 'number');
 			const opSum = round2(good.reduce((s, r) => s + (r.v['Operating Costs'] as number), 0));
 			const stated = total.v['Operating Costs'] as number;
-			const t = a.financial!.totals.find((x) => x.label === 'Operating Costs')!;
+			const t = fin(a).totals.find((x) => x.label === 'Operating Costs')!;
 			expect(t.stated).toBe(stated);
 			expect(t.computed).toBe(opSum);
 			expect(t.matches).toBe(Math.abs(stated - opSum) <= 0.005);
@@ -137,7 +143,7 @@ suite('the ten supplied workbooks', () => {
 		it('reads the dates as dates and finds the period', () => {
 			const a = analyzeSheet(sheetOf('financial report.xlsx'), 'financial', { settings: { currency: 'USD' } });
 			const dates = raw().rows.filter((r) => typeof r.v['Transaction Date'] === 'number').map((r) => serialToUtcMs(r.v['Transaction Date'] as number));
-			expect(a.financial!.period).toEqual({ start: Math.min(...dates), end: Math.max(...dates) });
+			expect(fin(a).period).toEqual({ start: Math.min(...dates), end: Math.max(...dates) });
 		});
 	});
 
@@ -159,10 +165,10 @@ suite('the ten supplied workbooks', () => {
 			const u = usable();
 			const invoiced = round2(u.reduce((s, r) => s + (r.v['Invoice Total'] as number), 0));
 			const paid = round2(u.reduce((s, r) => s + (r.v['Amount Paid'] as number), 0));
-			expect(a.ledger!.invoiced.value).toBe(invoiced);
-			expect(a.ledger!.paid.value).toBe(paid);
-			expect(a.ledger!.outstanding.value).toBe(round2(invoiced - paid));
-			expect(a.ledger!.rowsUsed).toBe(u.length);
+			expect(led(a).invoiced.value).toBe(invoiced);
+			expect(led(a).paid.value).toBe(paid);
+			expect(led(a).outstanding.value).toBe(round2(invoiced - paid));
+			expect(led(a).rowsUsed).toBe(u.length);
 		});
 
 		it('defaults the as-of date to the latest invoice or payment date, never a due date', () => {
@@ -172,15 +178,15 @@ suite('the ten supplied workbooks', () => {
 			for (const r of u) for (const h of ['Invoice Date', 'Payment Date']) if (typeof r.v[h] === 'number') dates.push(serialToUtcMs(r.v[h] as number));
 			const latestDue = Math.max(...u.map((r) => serialToUtcMs(r.v['Due Date'] as number)));
 			const expected = Math.max(...dates);
-			expect(a.ledger!.asOf).toBe(expected);
+			expect(led(a).asOf).toBe(expected);
 			expect(expected).toBeLessThan(latestDue);
-			expect(a.ledger!.asOfIsDefault).toBe(true);
+			expect(led(a).asOfIsDefault).toBe(true);
 		});
 
 		it('ages each unpaid invoice from its due date, independently', () => {
 			const a = analyzeSheet(sheetOf(file), 'accounts-receivable', { settings: { currency: 'USD' } });
 			const u = usable();
-			const asOf = a.ledger!.asOf as number;
+			const asOf = led(a).asOf as number;
 			const bands = [0, 0, 0, 0, 0];
 			for (const r of u) {
 				const out = round2((r.v['Invoice Total'] as number) - (r.v['Amount Paid'] as number));
@@ -189,8 +195,8 @@ suite('the ten supplied workbooks', () => {
 				const i = days <= 0 ? 0 : days <= 30 ? 1 : days <= 60 ? 2 : days <= 90 ? 3 : 4;
 				bands[i] = round2(bands[i] + out);
 			}
-			expect(a.ledger!.aging.map((b) => b.amount)).toEqual(bands);
-			expect(a.ledger!.aging.reduce((s, b) => s + b.amount, 0)).toBeCloseTo(a.ledger!.outstanding.value as number, 2);
+			expect(led(a).aging.map((b) => b.amount)).toEqual(bands);
+			expect(led(a).aging.reduce((s, b) => s + b.amount, 0)).toBeCloseTo(led(a).outstanding.value as number, 2);
 		});
 
 		it('treats a blank payment date as unavailable, not as a date', () => {
@@ -202,7 +208,7 @@ suite('the ten supplied workbooks', () => {
 
 		it('agrees with the stored formulas: the stored balance equals invoice minus paid on every used row', () => {
 			const a = analyzeSheet(sheetOf(file), 'accounts-receivable', { settings: { currency: 'USD' } });
-			expect(a.ledger!.storedBalance).toEqual({ checked: usable().length, differing: 0 });
+			expect(led(a).storedBalance).toEqual({ checked: usable().length, differing: 0 });
 		});
 	});
 

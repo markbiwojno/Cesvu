@@ -35,8 +35,8 @@ export async function drawLedgerReport(
 	let c: Cursor = drawCover(brand, identity);
 	c = heading(brand, c, 'Key figures');
 	const figs: KeyFigure[] = [
-		{ label: 'Invoiced', value: formatFigureMoney(r.invoiced, cur), sub: r.invoiced.reason ?? r.rowsUsed + ' invoice(s)' },
-		{ label: 'Paid', value: formatFigureMoney(r.paid, cur), sub: r.paid.reason ?? (r.collectionRate.value !== null ? formatPercent(r.collectionRate.value) + ' of invoiced' : r.collectionRate.reason ?? undefined) },
+		{ label: party === 'vendor' ? 'Billed' : 'Invoiced', value: formatFigureMoney(r.invoiced, cur), sub: r.invoiced.reason ?? r.rowsUsed + ' invoice(s)' },
+		{ label: 'Paid', value: formatFigureMoney(r.paid, cur), sub: r.paid.reason ?? (r.collectionRate.value !== null ? formatPercent(r.collectionRate.value) + (party === 'vendor' ? ' of billed' : ' of invoiced') : r.collectionRate.reason ?? undefined) },
 		{ label: 'Outstanding', value: formatFigureMoney(r.outstanding, cur), sub: r.outstanding.reason ?? r.openInvoices + ' open invoice(s)' },
 		{ label: 'Overdue as of ' + formatDate(r.asOf), value: formatFigureMoney(r.overdue, cur), sub: r.overdue.reason ?? (r.overdueShare.value !== null ? formatPercent(r.overdueShare.value) + ' of outstanding' : r.overdueShare.reason ?? undefined), tone: r.overdue.value !== null && r.overdue.value > 0 ? 'warn' : 'normal' }
 	];

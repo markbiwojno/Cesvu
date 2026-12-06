@@ -57,7 +57,8 @@
 	const visible = $derived(previews.filter((p) => p.status !== 'unsupported'));
 	const hidden = $derived(previews.filter((p) => p.status === 'unsupported'));
 	const asOfMs = $derived(asOfText !== '' && !Number.isNaN(Date.parse(asOfText + 'T00:00:00Z')) ? Date.parse(asOfText + 'T00:00:00Z') : null);
-	const isAging = $derived(selected?.reportId === 'accounts-receivable' || selected?.reportId === 'accounts-payable');
+	// Reports that measure against a date (aging, overdue tasks) let the user choose it.
+	const usesAsOf = $derived(selected?.reportId === 'accounts-receivable' || selected?.reportId === 'accounts-payable' || selected?.reportId === 'project-status');
 
 	function settings(): Partial<ReportSettings> {
 		return {
@@ -373,13 +374,13 @@
 						</label>
 					</div>
 
-					{#if isAging}
-						<label class="block text-xs text-gray-600 dark:text-gray-400">As-of date for aging
+					{#if usesAsOf}
+						<label class="block text-xs text-gray-600 dark:text-gray-400">As-of date
 							<input type="date" bind:value={asOfText} class="mt-1 {selectClass}" />
 						</label>
 						<p class="text-xs text-gray-500 dark:text-gray-400">
 							Selected: <span class="font-medium">{formatDate(selected.asOf)}</span>
-							{selected.asOfIsDefault ? '(default: the latest invoice or payment date; due dates are not used for the default)' : '(chosen by you)'}.
+							{selected.asOfIsDefault ? '(default: the latest date in the data that is not a due date)' : '(chosen by you)'}.
 							Due dates are always used to work out what is overdue.
 							{#if asOfText !== ''}<button onclick={() => (asOfText = '')} class="underline">Use the default</button>{/if}
 						</p>

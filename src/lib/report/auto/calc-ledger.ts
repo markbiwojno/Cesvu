@@ -261,7 +261,7 @@ export function calculateLedger(quality: QualityResult, mapping: Mapping, option
 	const word = party === 'customer' ? 'customer' : 'vendor';
 	const summary: string[] = [];
 	if (n > 0) {
-		summary.push(n.toLocaleString('en-US') + ' invoice(s) totalling ' + money(roundMoney(invoicedSum)) + ' were issued; ' + money(roundMoney(paidSum)) + ' has been paid' + (collectionRate.value !== null ? ' (' + formatPercent(collectionRate.value) + ')' : '') + ' and ' + money(roundMoney(outstandingSum)) + ' is outstanding.');
+		summary.push(n.toLocaleString('en-US') + ' invoice(s) totalling ' + money(roundMoney(invoicedSum)) + ' were ' + (party === 'vendor' ? 'received' : 'issued') + '; ' + money(roundMoney(paidSum)) + ' has been paid' + (collectionRate.value !== null ? ' (' + formatPercent(collectionRate.value) + ')' : '') + ' and ' + money(roundMoney(outstandingSum)) + ' is outstanding.');
 		if (overdue.value !== null) summary.push(money(overdue.value) + (overdueShare.value !== null ? ' (' + formatPercent(overdueShare.value) + ' of the outstanding amount)' : '') + ' is past its due date as of ' + formatDate(asOf) + '.');
 		else summary.push('The overdue amount is not available: ' + (overdue.reason ?? '') + '.');
 	}

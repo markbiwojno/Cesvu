@@ -36,3 +36,12 @@ export function books(sheets: Array<{ name: string; aoa: unknown[][] }>): Uint8A
 	for (const s of sheets) XLSX.utils.book_append_sheet(wb, toSheet(s.aoa), s.name);
 	return write(wb);
 }
+
+/**
+* Tests read a report's calculation through this accessor. The preview carries it as one
+* generic `result`; the caller says which report it expects, and the type follows.
+*/
+export function resultOf<R>(preview: { result?: unknown }): R {
+	if (preview.result === undefined) throw new Error('The preview has no calculation result (the report was not usable)');
+	return preview.result as R;
+}

@@ -35,12 +35,12 @@ export interface LoadResult {
 
 export type UiQuality = Omit<QualityResult, 'valid'> & { validCount: number };
 export type UiDetection = Omit<DetectionResult, 'quality'> & { quality: UiQuality };
-export type UiPreview = Omit<ReportPreview, 'detection' | 'financial' | 'ledger'> & { detection: UiDetection };
+export type UiPreview = Omit<ReportPreview, 'detection' | 'result'> & { detection: UiDetection };
 
 /** Drop the heavy parts of a preview before it is sent to the page. Pure. */
 export function toUiPreview(p: ReportPreview): UiPreview {
 	const { valid, ...quality } = p.detection.quality;
-	const { financial: _f, ledger: _l, detection, ...rest } = p;
+	const { result: _result, detection, ...rest } = p;
 	return { ...rest, detection: { ...detection, quality: { ...quality, validCount: valid.length } } };
 }
 

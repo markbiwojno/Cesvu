@@ -23,4 +23,9 @@ export function roundMoney(n: number): number {
 /** Differences up to one cent count as equal. */
 export const MONEY_EPSILON = 0.005;
 
+/** Round a sum of non-money numbers (hours, shares) so float noise such as 27.199999999999996 never reaches a report. */
+export function roundNum(n: number): number {
+	return Math.round(n * 1e6) / 1e6;
+}
+
 export const DAY_MS = 86_400_000;

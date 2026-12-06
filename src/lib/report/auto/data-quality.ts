@@ -30,6 +30,8 @@ export interface FieldSpec {
 	policy: 'required' | 'optional';
 	/** Shown in the data quality summary when blanks in this field are expected (e.g. no payment date on an unpaid invoice). */
 	blankNote?: string;
+	/** false = adding this column up is meaningless (a unit price, a rate, a percentage): the Total row is not cross-checked against it. */
+	summable?: boolean;
 }
 
 /** Field key -> column index in the sheet (null = not mapped, so the data is not available). */
@@ -67,6 +69,8 @@ export interface MissingCount {
 export interface TotalsRow {
 	rowNumber: number;
 	values: Record<string, number | null>;
+	/** Numbers found in a Total row under a TEXT column (a sign the row is shifted). */
+	stray: Array<{ label: string; value: number }>;
 }
 
 export interface TotalsCheck {
@@ -81,6 +85,18 @@ export interface TotalsCheck {
 	/** Sum that also counts excluded rows that hold a number in this column (explains some gaps). */
 	computedWithExcluded: number;
 	matchesWithExcluded: boolean;
+	/** When the stated figure is not this column's sum but IS the sum of another column, that column's label. */
+	equalsSumOf?: string;
+}
+
+/** A Total-row figure that sits under the wrong heading: it equals the sum of a different column. */
+export interface TotalsShift {
+	rowNumber: number;
+	/** The heading the figure sits under. */
+	column: string;
+	stated: number;
+	/** The column whose sum it actually equals. */
+	equalsSumOf: string;
 }
 
 export interface QualityResult {
@@ -95,6 +111,8 @@ export interface QualityResult {
 	/** Numbers that were stored as text and read as numbers. */
 	numbersFromText: number;
 	totalsChecks: TotalsCheck[];
+	/** Total-row figures that look shifted under the wrong heading. */
+	totalsShifts: TotalsShift[];
 	/** Mapped fields (by key) that have no column, so their figures are not available. */
 	unmappedFields: string[];
 }
@@ -182,7 +200,14 @@ export function classifyRows(sheet: SheetData, specs: FieldSpec[], mapping: Mapp
 				const r = col == null ? null : readField(row.cells[col], 'number');
 				values[s.key] = r && typeof r.value === 'number' ? r.value : null;
 			}
-			totals.push({ rowNumber: row.rowNumber, values });
+			const stray: Array<{ label: string; value: number }> = [];
+			for (const s of specs) {
+				const col = mapping[s.key];
+				if (s.type !== 'text' || col === null || col === undefined) continue;
+				const cell = row.cells[col];
+				if (cell && cell.kind === 'number' && cell.num !== null) stray.push({ label: s.label, value: cell.num });
+			}
+			totals.push({ rowNumber: row.rowNumber, values, stray });
 			continue;
 		}
 
@@ -236,18 +261,36 @@ export function classifyRows(sheet: SheetData, specs: FieldSpec[], mapping: Mapp
 		.filter((s) => (missingTotals.get(s.key) ?? 0) > 0)
 		.map((s) => ({ field: s.key, label: s.label, count: missingTotals.get(s.key) ?? 0, rows: missingRows.get(s.key) ?? [], note: s.blankNote }));
 
+	// Sum of every number field over the valid rows (the Total row is checked against these).
+	const sums = new Map<string, number>();
+	for (const s of numberSpecs) {
+		let sum = 0;
+		for (const v of valid) {
+			const x = v.values[s.key];
+			if (typeof x === 'number') sum += x;
+		}
+		sums.set(s.key, sum);
+	}
+	const sumSpecs = numberSpecs.filter((s) => s.summable !== false);
+	const totalsShifts: TotalsShift[] = [];
 	const totalsChecks: TotalsCheck[] = [];
 	for (const t of totals) {
 		for (const s of numberSpecs) {
 			const stated = t.values[s.key];
 			if (stated === null || stated === undefined) continue;
-			let computed = 0;
-			for (const v of valid) {
-				const x = v.values[s.key];
-				if (typeof x === 'number') computed += x;
-			}
-			const withExcluded = computed + (excludedNumbers.get(s.key) ?? 0);
 			const tol = MONEY_TOLERANCE + 1e-9 * Math.abs(stated);
+			const ownOk = s.summable !== false && Math.abs((sums.get(s.key) ?? 0) - stated) <= tol;
+			let equalsSumOf: string | undefined;
+			if (!ownOk && stated !== 0) {
+				const other = sumSpecs.find((o) => o.key !== s.key && Math.abs((sums.get(o.key) ?? 0) - stated) <= tol);
+				if (other) {
+					equalsSumOf = other.label;
+					totalsShifts.push({ rowNumber: t.rowNumber, column: s.label, stated, equalsSumOf: other.label });
+				}
+			}
+			if (s.summable === false) continue;
+			const computed = sums.get(s.key) ?? 0;
+			const withExcluded = computed + (excludedNumbers.get(s.key) ?? 0);
 			totalsChecks.push({
 				field: s.key,
 				label: s.label,
@@ -257,8 +300,16 @@ export function classifyRows(sheet: SheetData, specs: FieldSpec[], mapping: Mapp
 				difference: computed - stated,
 				matches: Math.abs(computed - stated) <= tol,
 				computedWithExcluded: withExcluded,
-				matchesWithExcluded: Math.abs(withExcluded - stated) <= tol
+				matchesWithExcluded: Math.abs(withExcluded - stated) <= tol,
+				equalsSumOf
 			});
+		}
+	}
+	// A number sitting under a text heading in the Total row that equals a column sum: the row is shifted.
+	for (const t of totals) {
+		for (const st of t.stray) {
+			const other = sumSpecs.find((o) => Math.abs((sums.get(o.key) ?? 0) - st.value) <= MONEY_TOLERANCE + 1e-9 * Math.abs(st.value));
+			if (other && st.value !== 0) totalsShifts.push({ rowNumber: t.rowNumber, column: st.label, stated: st.value, equalsSumOf: other.label });
 		}
 	}
 
@@ -272,6 +323,7 @@ export function classifyRows(sheet: SheetData, specs: FieldSpec[], mapping: Mapp
 		missing,
 		numbersFromText,
 		totalsChecks,
+		totalsShifts,
 		unmappedFields
 	};
 }

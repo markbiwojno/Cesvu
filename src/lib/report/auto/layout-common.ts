@@ -38,8 +38,12 @@ export function headlineCaveats(quality: QualityResult, extra: string[] = [], cu
 	if (quality.excluded.length > 0) {
 		out.push(quality.excluded.length + ' row(s) were left out of every figure (rows ' + quality.excluded.slice(0, 8).map((e) => e.rowNumber).join(', ') + (quality.excluded.length > 8 ? ', ...' : '') + ').');
 	}
+	const shifted = [...new Set(quality.totalsShifts.map((x) => x.rowNumber))];
+	for (const row of shifted) {
+		out.push("The sheet's Total row (row " + row + ') appears shifted by one column: its figures sit under the wrong headings, so it cannot be used as a cross-check.');
+	}
 	for (const t of quality.totalsChecks) {
-		if (!t.matches) out.push("The sheet's Total row (row " + t.rowNumber + ') states ' + (t.field === 'net' ? 'a Net Profit total' : 'a ' + t.label + ' total') + ' that differs from the valid rows by ' + formatMoney(Math.abs(t.difference), currency) + '.');
+		if (!t.matches && !t.equalsSumOf) out.push("The sheet's Total row (row " + t.rowNumber + ') states ' + (t.field === 'net' ? 'a Net Profit total' : 'a ' + t.label + ' total') + ' that differs from the valid rows by ' + formatMoney(Math.abs(t.difference), currency) + '.');
 	}
 	return out;
 }
@@ -111,7 +115,7 @@ export function drawQualitySection(brand: Brand, c: Cursor, quality: QualityResu
 					formatMoney(t.stated, currency),
 					formatMoney(t.computed, currency),
 					formatMoney(t.difference, currency),
-					t.matches ? 'Agrees' : t.matchesWithExcluded ? 'Differs: equals the excluded row(s)' : 'Differs'
+					t.matches ? 'Agrees' : t.equalsSumOf ? 'Differs: this figure equals the ' + t.equalsSumOf + ' total (Total row looks shifted)' : t.matchesWithExcluded ? 'Differs: equals the excluded row(s)' : 'Differs'
 				],
 				color: t.matches ? undefined : 'bad'
 			}))

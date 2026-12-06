@@ -237,7 +237,7 @@ describe('detectWorkbook', () => {
 	const results = detectWorkbook(wb, REPORT_DEFINITIONS);
 
 	it('scores every sheet against every report, independently', () => {
-		expect(results).toHaveLength(4);
+		expect(results).toHaveLength(2 * REPORT_DEFINITIONS.length);
 		const fin = results.find((r) => r.sheetName === 'Ledger' && r.reportId === 'financial')!;
 		const ar = results.find((r) => r.sheetName === 'Receivables' && r.reportId === 'accounts-receivable')!;
 		expect(fin.status).toBe('ready');
@@ -247,7 +247,7 @@ describe('detectWorkbook', () => {
 	});
 
 	it('keeps the sheet index on every result and sorts best first', () => {
-		expect(results[0].score).toBeGreaterThanOrEqual(results[3].score);
+		expect(results[0].score).toBeGreaterThanOrEqual(results[results.length - 1].score);
 		expect(results.find((r) => r.sheetName === 'Receivables')!.sheetIndex).toBe(1);
 	});
 

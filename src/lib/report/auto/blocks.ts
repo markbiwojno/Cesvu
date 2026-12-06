@@ -145,7 +145,9 @@ export function barChart(brand: Brand, c: Cursor, title: string, items: BarItem[
 	for (const it of shown) {
 		cur.page.drawText(truncateToWidth(brand.s(it.label), brand.regular, SIZES.small + 0.5, labelW - 8), { x: MARGIN, y: cur.y - 11, size: SIZES.small + 0.5, font: brand.regular, color: COLORS.ink });
 		const w = Math.max(it.value === 0 ? 0 : 1.5, (Math.abs(it.value) / max) * plotW);
-		if (w > 0) cur.page.drawRectangle({ x: plotX, y: cur.y - 13, width: w, height: 9, color: it.tone === 'bad' || it.value < 0 ? COLORS.bad : COLORS.brand });
+		// An explicit tone wins (a negative variance can be good news); with no tone, a negative value is drawn in the warning colour.
+		const bad = it.tone === undefined ? it.value < 0 : it.tone === 'bad';
+		if (w > 0) cur.page.drawRectangle({ x: plotX, y: cur.y - 13, width: w, height: 9, color: bad ? COLORS.bad : COLORS.brand });
 		cur.page.drawText(truncateToWidth(brand.s(it.display), brand.regular, SIZES.small + 0.5, valueW + plotW - w - 4), { x: plotX + w + 5, y: cur.y - 11, size: SIZES.small + 0.5, font: brand.regular, color: COLORS.muted });
 		cur.y -= rowH;
 	}

@@ -11,10 +11,9 @@ import { analyzeSheet, type ReportPreview } from './analyze.js';
 import type { Mapping } from './data-quality.js';
 import type { Thresholds } from './detect.js';
 import type { SheetData } from './sheet-data.js';
-import { drawFinancialReport } from './layout-financial.js';
-import { drawLedgerReport } from './layout-ledger.js';
+import { REPORT_MODULES } from './modules.js';
 import { resolveSettings, type ReportSettings } from './layout-common.js';
-import { formatDate } from './format.js';
+
 import type { ReportIdentity } from './brand.js';
 
 export interface GenerateRequest {
@@ -56,6 +55,7 @@ export async function generateReport(
 		);
 	}
 
+	const mod = REPORT_MODULES[req.reportId];
 	const identity: ReportIdentity = {
 		title: preview.title,
 		fileName: req.fileName,
@@ -64,14 +64,11 @@ export async function generateReport(
 		generatedAtDisplay: req.generatedAtDisplay,
 		periodText: preview.periodText,
 		currency: settings.currency,
-		extraLines: req.reportId === 'accounts-receivable' ? ['As-of date: ' + formatDate(preview.asOf) + (preview.asOfIsDefault ? ' (default: latest invoice or payment date)' : ' (chosen by the user)')] : []
+		extraLines: mod.identityLines ? mod.identityLines(preview.result) : []
 	};
 	const input = { identity, settings, quality: preview.detection.quality };
 
-	let out: { bytes: Uint8Array; replacedCharacterCount: number; pageCount: number };
-	if (req.reportId === 'financial' && preview.financial) out = await drawFinancialReport(fonts, input, preview.financial);
-	else if (req.reportId === 'accounts-receivable' && preview.ledger) out = await drawLedgerReport(fonts, input, preview.ledger, 'customer');
-	else throw new Error('No layout exists yet for ' + preview.title);
+	const out = await mod.draw(fonts, input, preview.result);
 
 	return { pdfBytes: out.bytes, replacedCharacterCount: out.replacedCharacterCount, pageCount: out.pageCount, preview };
 }

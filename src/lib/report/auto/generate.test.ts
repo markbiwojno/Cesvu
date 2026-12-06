@@ -5,9 +5,12 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import * as XLSX from 'xlsx';
 import { readWorkbookData } from './sheet-data.js';
-import { book } from './test-helpers.js';
+import { book, resultOf } from './test-helpers.js';
 import { generateReport } from './generate.js';
 import { ALL_SECTIONS } from './layout-common.js';
+
+import type { FinancialResult } from './calc-financial.js';
+import type { LedgerResult } from './calc-ledger.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 let fonts: { regular: ArrayBuffer; bold: ArrayBuffer };
@@ -81,7 +84,7 @@ describe('Financial report PDF', () => {
 		expect(text).toContain('$1,030.00');
 		expect(text).toContain('$210.00');
 		expect(text).toContain('$610.00');
-		expect(result.preview.financial!.netProfit.value).toBe(610);
+		expect(resultOf<FinancialResult>(result.preview).netProfit.value).toBe(610);
 	});
 
 	it('lists the excluded row by its original row number, with the reason', () => {
@@ -168,7 +171,7 @@ describe('Accounts receivable report PDF', () => {
 		const r = await generateReport(request('accounts-receivable', [AR_HEAD, ...AR_ROWS], { asOf }), fonts);
 		const t = await pdfText(r.pdfBytes);
 		expect(t).toContain('As-of date 2026-09-01 (chosen by the user)');
-		expect(r.preview.ledger!.asOfIsDefault).toBe(false);
+		expect(resultOf<LedgerResult>(r.preview).asOfIsDefault).toBe(false);
 	});
 
 	it('names the customers, largest balance first', () => {

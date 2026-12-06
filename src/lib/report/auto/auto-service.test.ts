@@ -4,7 +4,8 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import * as XLSX from 'xlsx';
-import { book, books } from './test-helpers.js';
+import { book, books, resultOf } from './test-helpers.js';
+import type { FinancialResult } from './calc-financial.js';
 import { AutoService, toUiPreview } from './auto-service.js';
 import { readWorkbookData, looksLikeCsv } from './sheet-data.js';
 import { analyzeSheet } from './analyze.js';
@@ -41,8 +42,8 @@ describe('AutoService', () => {
 
 	it('tries every sheet against every report, best first, with slim previews', () => {
 		const p = svc.analyze(null, {});
-		expect(p).toHaveLength(4);
-		expect(p[0].score).toBeGreaterThanOrEqual(p[3].score);
+		expect(p).toHaveLength(20);
+		expect(p[0].score).toBeGreaterThanOrEqual(p[p.length - 1].score);
 		const fin = p.find((x) => x.sheetName === 'Ledger' && x.reportId === 'financial')!;
 		expect(fin.status).toBe('ready');
 		expect('valid' in fin.detection.quality).toBe(false);
@@ -99,9 +100,10 @@ describe('CSV files', () => {
 		const sheet = readWorkbookData(XLSX, csv(FIN_CSV)).sheets[0];
 		const p = analyzeSheet(sheet, 'financial', { settings: { currency: 'USD' } });
 		expect(p.detection.quality.excluded.map((e) => e.rowNumber)).toEqual([4]);
-		expect(p.financial!.revenue.value).toBe(1200.5);
-		expect(p.financial!.expenses.value).toBe(140.25);
-		const exp = p.financial!.totals.find((t) => t.label === 'Expenses')!;
+		const fin = resultOf<FinancialResult>(p);
+    expect(fin.revenue.value).toBe(1200.5);
+		expect(fin.expenses.value).toBe(140.25);
+		const exp = fin.totals.find((t) => t.label === 'Expenses')!;
 		expect(exp.matches).toBe(false);
 		expect(exp.explainedByExcluded).toBe(true);
 	});
