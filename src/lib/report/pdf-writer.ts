@@ -1684,7 +1684,7 @@ export interface PdfNotesOverlayInput {
 	sourceBytes: ArrayBuffer | Uint8Array;
 	placements: PdfTagPlacement[];
 	notes: NoteListEntry[];
-	/** Horizontal tag position: left page margin (default) or the exact spot. */
+	/** Horizontal tag position: the exact spot (default) or the left page margin. */
 	tagPlacement?: PdfTagPlacementMode;
 }
 
@@ -1700,8 +1700,8 @@ export interface PdfNotesOverlayResult {
 /**
  * Where a tag sits horizontally on a page of the original PDF:
  *  - 'margin': pinned to the page's left edge at the note's height, clear of
- *    the content (the default; matches the pin the viewer shows).
- *  - 'exact': on the spot the note was dropped / the word it follows.
+ *    the content.
+ *  - 'exact' (the default): on the spot the note was dropped / the word it follows. A note with no saved spot is placed as near as the app can tell, which can be the left edge of the page.
  */
 export type PdfTagPlacementMode = 'margin' | 'exact';
 
@@ -1893,7 +1893,7 @@ export async function buildPdfNotesOverlay(
 		return r.text;
 	};
 
-	await drawPdfTags(originalPages, input.placements, bold, input.tagPlacement ?? 'margin', onProgress);
+	await drawPdfTags(originalPages, input.placements, bold, input.tagPlacement ?? 'exact', onProgress);
 
 	// ── Front pages: settings + notes list ───────────────────────────────
 	// Inserted BEFORE the original pages so the reader sees every note first.

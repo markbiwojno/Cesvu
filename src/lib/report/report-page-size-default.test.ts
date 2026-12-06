@@ -37,8 +37,15 @@ describe('Generate Report modal PDF tag-position default', () => {
 		'utf8'
 	).replace(/\r\n/g, '\n');
 
-	it('defaults to the left margin', () => {
-		expect(source).toMatch(/let pdfTagPlacement = \$state<PdfTagPlacementMode>\('margin'\);/);
+	it('defaults to the exact position', () => {
+		expect(source).toMatch(/let pdfTagPlacement = \$state<PdfTagPlacementMode>\('exact'\);/);
+	});
+
+	it('lists Exact position first, so the first radio button is the default', () => {
+		const exact = source.indexOf('name="pdf-tag-placement" value="exact"');
+		const margin = source.indexOf('name="pdf-tag-placement" value="margin"');
+		expect(exact).toBeGreaterThan(-1);
+		expect(exact).toBeLessThan(margin);
 	});
 
 	it('offers both positions and passes the choice to the PDF overlay request', () => {

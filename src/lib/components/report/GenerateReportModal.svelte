@@ -896,9 +896,9 @@
 	 *  'excerpts' = just the notes table with surrounding-text excerpts. */
 	let documentNotesMode = $state<'full' | 'excerpts'>('full');
 	/** PDF full-document mode only: where each [n] tag sits horizontally.
-	 *  'margin' (default) = far left of the page at the note's height;
-	 *  'exact' = on the spot the note was dropped. */
-	let pdfTagPlacement = $state<PdfTagPlacementMode>('margin');
+	 *  'exact' (default) = on the spot the note was dropped;
+	 *  'margin' = far left of the page at the note's height. */
+	let pdfTagPlacement = $state<PdfTagPlacementMode>('exact');
 	/** Full mode on a very long document can run to hundreds of pages. */
 	const LARGE_DOCUMENT_CHARS = 500_000;
 	/** A PDF is annotated in memory page by page; very large ones are slow and memory-hungry. */
@@ -1756,24 +1756,23 @@
 				<fieldset class="space-y-2">
 					<legend class="text-xs font-medium text-gray-700 dark:text-gray-300">Tag position</legend>
 					<label class="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-300">
-						<input type="radio" name="pdf-tag-placement" value="margin" bind:group={pdfTagPlacement} class="mt-1" />
-						<span>
-							<span class="font-medium">Far left of the page</span>
-							<span class="block text-xs text-gray-500 dark:text-gray-400">
-								Each tag sits at the left edge of its page, level with the note, clear of the
-								content on most pages. If a page has almost no left margin, the tag can touch
-								the text; use Exact position there.
-							</span>
-						</span>
-					</label>
-					<label class="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-300">
 						<input type="radio" name="pdf-tag-placement" value="exact" bind:group={pdfTagPlacement} class="mt-1" />
 						<span>
 							<span class="font-medium">Exact position</span>
 							<span class="block text-xs text-gray-500 dark:text-gray-400">
 								Each tag sits on the spot where you dropped the note, and may cover the content
-								underneath. Exact for notes made in the PDF viewer from now on; notes made
-								earlier have no saved horizontal spot, so they stay in the margin.
+								underneath. A note with no saved spot is placed as near as the app can tell, at
+								the left edge of its page.
+							</span>
+						</span>
+					</label>
+					<label class="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-300">
+						<input type="radio" name="pdf-tag-placement" value="margin" bind:group={pdfTagPlacement} class="mt-1" />
+						<span>
+							<span class="font-medium">Far left of the page</span>
+							<span class="block text-xs text-gray-500 dark:text-gray-400">
+								Each tag sits at the left edge of its page, level with the note, clear of the
+								content on most pages. Use this if tags covering the page content is a problem.
 							</span>
 						</span>
 					</label>

@@ -27,7 +27,7 @@
 	import { workspace } from '$lib/stores/workspace.svelte.js';
 	import { notesStore } from '$lib/stores/notesStore.svelte.js';
 	import type { PdfPinPosition } from '$lib/schema.js';
-	import { pagePositionFromClick } from '$lib/report/pdf-viewer-geometry.js';
+	import { pagePositionFromClick, pinSpotInSlot } from '$lib/report/pdf-viewer-geometry.js';
 
 	interface Props {
 		/** Raw PDF bytes (the display pipeline never touches extracted text). */
@@ -304,7 +304,7 @@
 	 *  container, so they scroll with the pages — no per-scroll recompute of y).
 	 *  x is the left edge of the rendered page (pages are mx-auto-centered, so a
 	 *  fixed container-edge x would land in the empty margin beside the PDF). */
-	let pinPositions = $state<{ id: string; index: number; x: number; y: number }[]>([]);
+	let pinPositions = $state<{ id: string; index: number; x: number; y: number; exact: boolean }[]>([]);
 
 	function recomputePins() {
 		if (!scrollEl || docTextLength <= 0) {
@@ -317,16 +317,26 @@
 		const slotEl = scrollEl.querySelector('.pdf-page-slot') as HTMLElement | null;
 		const pageLeft = slotEl ? slotEl.offsetLeft : 16;
 		const pinX = Math.max(2, pageLeft - 14); // sit just outside the page's left margin
+		const slotEls = scrollEl.querySelectorAll<HTMLElement>('.pdf-page-slot');
 		const prose = notesStore.notes.filter((n) => n.anchor.kind === 'prose');
 		pinPositions = prose.map((n, i) => {
-			const offset = n.anchor.kind === 'prose' ? n.anchor.offset : 0;
+			const anchor = n.anchor.kind === 'prose' ? n.anchor : null;
+			const offset = anchor ? anchor.offset : 0;
+			// A note with a saved click position is drawn on the exact spot of its page (the slot
+			// sits inside this scrolled container, so the pin scrolls with the page).
+			const saved = anchor?.pdf;
+			const slot = saved ? slotEls[saved.page - 1] : undefined;
+			if (saved && slot) {
+				const spot = pinSpotInSlot(
+					{ left: slot.offsetLeft, top: slot.offsetTop, width: slot.offsetWidth, height: slot.offsetHeight },
+					saved.xFrac,
+					saved.yFrac
+				);
+				return { id: n.id, index: i + 1, x: spot.x, y: spot.y, exact: true };
+			}
+			// No saved position (a click in the gap between pages): approximate, in the left margin.
 			const frac = docTextLength > 0 ? offset / docTextLength : 0;
-			return {
-				id: n.id,
-				index: i + 1,
-				x: pinX,
-				y: Math.max(0, Math.min(frac * h, h))
-			};
+			return { id: n.id, index: i + 1, x: pinX, y: Math.max(0, Math.min(frac * h, h)), exact: false };
 		});
 	}
 
@@ -385,6 +395,26 @@
 	}
 
 
+	// Pages are centred, so resizing the window or the pane moves their left edge: redraw the
+	// pins so each stays on its spot of the page. One redraw per frame at most.
+	$effect(() => {
+		const el = scrollEl;
+		if (!el || typeof ResizeObserver === 'undefined') return;
+		let raf = 0;
+		const ro = new ResizeObserver(() => {
+			if (raf) return;
+			raf = requestAnimationFrame(() => {
+				raf = 0;
+				recomputePins();
+			});
+		});
+		ro.observe(el);
+		return () => {
+			ro.disconnect();
+			if (raf) cancelAnimationFrame(raf);
+		};
+	});
+
 	// Recompute pins whenever the note list, the text length, or the page count
 	// (scroll height grows as slots get their measured sizes) changes.
 	$effect(() => {
@@ -415,7 +445,10 @@
 			if (note && note.anchor.kind === 'prose' && scrollEl) {
 				const frac = note.anchor.offset / docTextLength;
 				const h = scrollEl.scrollHeight;
-				const target = Math.max(0, Math.min(frac * h, h)) - scrollEl.clientHeight / 2;
+				// Scroll to where the pin is actually drawn (exact when the click spot was saved).
+				const drawn = pinPositions.find((p) => p.id === id);
+				const pinY = drawn ? drawn.y : Math.max(0, Math.min(frac * h, h));
+				const target = pinY - scrollEl.clientHeight / 2;
 				const maxTop = scrollEl.scrollHeight - scrollEl.clientHeight;
 				scrollEl.scrollTo({ top: Math.max(0, Math.min(target, maxTop)), behavior: 'smooth' });
 				flashedNoteId = id;
@@ -474,12 +507,16 @@
 			<button
 				type="button"
 				data-note-pin
-				class="note-pin absolute z-20 flex -translate-y-1/2 items-center gap-1
+				class="note-pin absolute z-20 flex {pin.exact ? '' : '-translate-y-1/2'} items-center gap-1
 					text-amber-500 hover:text-amber-400"
-				class:pin-flash={flashedNoteId === pin.id}
-				style="left:{pin.x}px;top:{pin.y}px;"
-
-				title="Note {pin.index} — click to edit in the Notes pane (approximate position — switch to the Contract lens for the exact position)"
+				class:pin-flash={flashedNoteId === pin.id && !pin.exact}
+				class:pin-flash-exact={flashedNoteId === pin.id && pin.exact}
+				style={pin.exact
+					? `left:${pin.x - 8}px;top:${pin.y - 20}px;`
+					: `left:${pin.x}px;top:${pin.y}px;`}
+				title={pin.exact
+					? `Note ${pin.index} — click to edit in the Notes pane`
+					: `Note ${pin.index} — click to edit in the Notes pane (approximate position — switch to the Contract lens for the exact position)`}
 				aria-label="Note {pin.index}"
 				onclick={(e) => onPinClick(e, pin.id)}
 			>
@@ -530,6 +567,22 @@
 	/* Just-dropped / focused pin — brief pulse so the eye finds it. */
 	.pin-flash {
 		animation: pin-pulse 1.2s ease-out;
+	}
+	/* Exact pins: the tip sits on the clicked point, so pulse from the tip without moving it. */
+	.pin-flash-exact {
+		animation: pin-pulse-exact 1.2s ease-out;
+		transform-origin: 8px 20px;
+	}
+	@keyframes pin-pulse-exact {
+		0%,
+		100% {
+			filter: drop-shadow(0 0 0 rgba(245, 158, 11, 0));
+			transform: scale(1);
+		}
+		30% {
+			filter: drop-shadow(0 0 6px rgba(245, 158, 11, 0.9));
+			transform: scale(1.25);
+		}
 	}
 	@keyframes pin-pulse {
 		0%,

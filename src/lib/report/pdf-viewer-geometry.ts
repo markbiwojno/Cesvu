@@ -190,3 +190,24 @@ export function pdfPointFromFractions(
 	}
 	return { x: box.x + ux, y: box.y + uy };
 }
+
+/** A page slot's box in the scroll area's content coordinates (the slot's offsetLeft/Top/Width/Height). */
+export interface SlotBox {
+	left: number;
+	top: number;
+	width: number;
+	height: number;
+}
+
+/**
+* Where a saved pin position (fractions of its page, from the page's top-left) lands, in the
+* same coordinates as `box`. The viewer draws pins inside the scrolled container, so with the
+* slot's content-space box this is the pin's spot at any scroll position and window width: it
+* is always the same point on the page that was clicked. Fractions outside 0-1 are clamped.
+*/
+export function pinSpotInSlot(box: SlotBox, xFrac: number, yFrac: number): { x: number; y: number } {
+	return {
+		x: box.left + clamp01(xFrac) * box.width,
+		y: box.top + clamp01(yFrac) * box.height
+	};
+}

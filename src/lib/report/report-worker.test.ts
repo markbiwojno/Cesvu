@@ -985,14 +985,16 @@ describe('buildDocumentNotesReport — margin vs exact tag position (PDF)', () =
 		});
 	}
 
-	it('margin is the default when no mode is given', async () => {
+	it('exact is the default when no mode is given: the tag stays on the click', async () => {
 		const src = await onePage(0);
 		const result = await buildDocumentNotesReport(
 			overlayRequest(src, { placements: [tag(1, 0.6, 0.4)] as never }),
 			fontBytesOverride
 		);
 		const pos = (await tagPositions(result.pdfBytes))['[1]'];
-		expect(pos.fx).toBeLessThan(0.05);
+		expect(pos).toBeDefined();
+		expect(Math.abs(pos.fx - 0.6)).toBeLessThan(0.08);
+		expect(Math.abs(pos.fy - 0.4)).toBeLessThan(0.05);
 	});
 
 	it('exact mode keeps the tag on the click', async () => {

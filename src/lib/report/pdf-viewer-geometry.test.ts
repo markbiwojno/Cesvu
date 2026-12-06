@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
 	pagePositionFromClick,
 	pagePositionFromOffset,
+	pinSpotInSlot,
 	pdfPointFromFractions,
 	userToDisplayFractions,
 	VIEWER_SCALE,
@@ -149,4 +150,54 @@ describe('userToDisplayFractions is the inverse of pdfPointFromFractions', () =>
 			expect(back.fy).toBeCloseTo(0.7, 6);
 		});
 	}
+});
+
+describe('pinSpotInSlot', () => {
+	const box = { left: 100, top: 1000, width: 400, height: 600 };
+
+	it('puts the corners and the middle of the page where they belong', () => {
+		expect(pinSpotInSlot(box, 0, 0)).toEqual({ x: 100, y: 1000 });
+		expect(pinSpotInSlot(box, 1, 1)).toEqual({ x: 500, y: 1600 });
+		expect(pinSpotInSlot(box, 0.5, 0.5)).toEqual({ x: 300, y: 1300 });
+		expect(pinSpotInSlot(box, 0.25, 0.75)).toEqual({ x: 200, y: 1450 });
+	});
+
+	it('clamps fractions outside the page', () => {
+		expect(pinSpotInSlot(box, -0.4, 1.7)).toEqual({ x: 100, y: 1600 });
+	});
+
+	it('lands on the clicked point: click -> fractions -> pin spot, at any scroll position', () => {
+		// Scroll container at (50, 40) on screen, scrolled down 300px. Slot content box as above.
+		const container = { left: 50, top: 40 };
+		const scrollTop = 300;
+		const viewportRect = rect(container.left + box.left, container.top + box.top - scrollTop, box.width, box.height);
+		for (const [fx, fy] of [[0.1, 0.1], [0.5, 0.5], [0.93, 0.07], [0.02, 0.98]]) {
+			const clientX = viewportRect.left + fx * viewportRect.width;
+			const clientY = viewportRect.top + fy * viewportRect.height;
+			const saved = pagePositionFromClick([viewportRect], clientX, clientY)!;
+			const spot = pinSpotInSlot(box, saved.xFrac, saved.yFrac);
+			// The click in content coordinates is what the pin must be drawn at.
+			expect(spot.x).toBeCloseTo(clientX - container.left, 6);
+			expect(spot.y).toBeCloseTo(clientY - container.top + scrollTop, 6);
+		}
+	});
+
+	it('keeps the same spot on the page when the window is resized and the page moves sideways', () => {
+		const saved = { xFrac: 0.3, yFrac: 0.6 };
+		const narrow = pinSpotInSlot({ left: 16, top: 16, width: 400, height: 600 }, saved.xFrac, saved.yFrac);
+		const wide = pinSpotInSlot({ left: 316, top: 16, width: 400, height: 600 }, saved.xFrac, saved.yFrac);
+		expect(wide.x - narrow.x).toBe(300);
+		expect(wide.y).toBe(narrow.y);
+		expect(narrow.x - 16).toBeCloseTo(0.3 * 400, 6);
+	});
+
+	it('uses each page'+"'"+'s own size when pages differ', () => {
+		const slots = [rect(100, 20, 400, 600), rect(140, 636, 320, 450)];
+		const clientX = 140 + 0.5 * 320;
+		const clientY = 636 + 0.5 * 450;
+		const saved = pagePositionFromClick(slots, clientX, clientY)!;
+		expect(saved.page).toBe(2);
+		const spot = pinSpotInSlot({ left: 140, top: 636, width: 320, height: 450 }, saved.xFrac, saved.yFrac);
+		expect(spot).toEqual({ x: clientX, y: clientY });
+	});
 });
