@@ -389,6 +389,7 @@ async function sha256Hex(bytes: ArrayBuffer): Promise<string> {
 
 async function fetchFontBytes(url: string): Promise<ArrayBuffer> {
 	const res = await fetch(url);
+	if (!res.ok) throw new Error('Could not load the report font (' + res.status + ')');
 	return res.arrayBuffer();
 }
 

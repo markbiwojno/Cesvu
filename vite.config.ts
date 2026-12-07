@@ -142,7 +142,9 @@ export default defineConfig({
 				//   - /static/models.json (pinned CDN entries manifest)
 				// ONNX model weights are NOT in the bundle (they live on ai.cesvu.com)
 				// so they are handled by runtimeCaching below, not precache.
-				globPatterns: ['**/*.{js,mjs,css,html,ico,png,svg,woff2,wasm,json,txt}'],
+				// ttf: the report workers fetch the bundled Noto Sans fonts when a
+				// PDF is generated, so they must be precached for offline use.
+				globPatterns: ['**/*.{js,mjs,css,html,ico,png,svg,woff2,ttf,wasm,json,txt}'],
 				// onnxruntime-web wasm blobs and some vendor chunks exceed the 2 MiB
 				// default; raise the ceiling so the shell precaches fully.
 				maximumFileSizeToCacheInBytes: 150 * 1024 * 1024,
