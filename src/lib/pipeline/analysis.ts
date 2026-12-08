@@ -2155,7 +2155,7 @@ export async function runChatInference(
 	if (isTabularWithRows && queryContext) {
 		// Guard: empty row buffer
 		if (queryContext.rows.length === 0) {
-			return { text: 'No data loaded. Please upload a file first.', error: null };
+			return { text: 'No data loaded. Please open a file first.', error: null };
 		}
 
 

@@ -196,7 +196,7 @@
 			workspace.addMessage({
 				id: newId('msg'),
 				role: 'assistant',
-				content: 'Please upload a document first.',
+				content: 'Please open a document first.',
 				timestamp: new Date().toISOString()
 			});
 			return;

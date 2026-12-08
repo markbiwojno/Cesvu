@@ -59,7 +59,7 @@
 		return `I sent you a file — here's how to open it:
 
 1. Visit https://cesvu.com
-2. Upload this attachment
+2. Open this attachment
 
 Takes 30 seconds. Free, no account needed, your file never
 leaves your browser.

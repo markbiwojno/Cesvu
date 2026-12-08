@@ -72,7 +72,7 @@
 		// drag-drop.ts's doc comment). Reject it here with an inline
 		// message instead of ever reaching onFileSelected.
 		if (dropContainsDirectory(e)) {
-			dropError = "Folders can't be uploaded — drop an individual file instead.";
+			dropError = "Folders can't be opened — drop an individual file instead.";
 			return;
 		}
 		dropError = '';
@@ -130,7 +130,7 @@
 		</div>
 
 		{#if isDragOver}
-			<p class="text-base font-semibold text-blue-600 dark:text-blue-300">Drop to upload</p>
+			<p class="text-base font-semibold text-blue-600 dark:text-blue-300">Drop to open</p>
 		{:else}
 			<p class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
 				Drop a file here, or <span class="text-blue-600 dark:text-blue-400 underline underline-offset-2">browse</span>
@@ -150,7 +150,7 @@
 
 		{disabled}
 		class="sr-only"
-		aria-label="Upload file"
+		aria-label="Open file"
 		tabindex="-1"
 	/>
 

@@ -596,7 +596,7 @@
 			<div class="h-full flex flex-col items-center justify-center text-center">
 				<div class="text-3xl mb-3">📊</div>
 				<p class="text-sm font-medium text-gray-500 dark:text-gray-400">No columns yet</p>
-				<p class="text-xs text-gray-400 dark:text-gray-600 mt-1">Upload a CSV or Excel file to start.</p>
+				<p class="text-xs text-gray-400 dark:text-gray-600 mt-1">Open a CSV or Excel file to start.</p>
 			</div>
 
 		{:else if showSkeleton}

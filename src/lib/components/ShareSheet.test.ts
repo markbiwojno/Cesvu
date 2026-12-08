@@ -89,7 +89,7 @@ describe('buildEmailBody', () => {
 	it('includes the visit/upload instructions and the cesvu.com link', () => {
 		const body = buildEmailBody();
 		expect(body).toContain('https://cesvu.com');
-		expect(body).toContain('Upload this attachment');
+		expect(body).toContain('Open this attachment');
 	});
 
 	it('is stable/deterministic across calls', () => {
