@@ -29,6 +29,7 @@
 		generateBenfordReport,
 		generateTextAnalysisReport,
 		generateContractReport,
+		generatePlaybookReport,
 		generateDocumentNotesReport,
 		type GenerateReportResult,
 		type GenerateReportHandle,
@@ -46,6 +47,9 @@
 		type GenerateTextAnalysisHandle,
 		type GenerateContractResult,
 		type GenerateContractHandle,
+		type GeneratePlaybookResult,
+		type GeneratePlaybookHandle,
+		type Fuzziness,
 		type GenerateDocumentNotesResult,
 		type GenerateDocumentNotesHandle,
 		type ContractNoteInput,
@@ -87,6 +91,7 @@
 		buildNoteListEntries
 	} from '$lib/report/document-notes-report.js';
 	import { computePdfPlacements } from '$lib/report/pdf-note-extract.js';
+	import { parsePhraseList, DEFAULT_FUZZINESS, FUZZINESS_LEVELS, FUZZINESS_LABELS, FUZZINESS_HELP, MAX_PHRASES, type PageInput } from '$lib/report/playbook-search.js';
 	import { extractDocxImages } from '$lib/report/docx-images.js';
 
 	interface Props {
@@ -94,7 +99,7 @@
 	}
 	let { onclose }: Props = $props();
 
-	type ReportType = 'summary' | 'column-visual' | 'cell-commentary' | 'duplication' | 'outlier' | 'benford' | 'text-analysis' | 'contract' | 'document-notes';
+	type ReportType = 'summary' | 'column-visual' | 'cell-commentary' | 'duplication' | 'outlier' | 'benford' | 'text-analysis' | 'contract' | 'playbook-search' | 'document-notes';
 	type Phase =
 		| 'type'
 		| 'auto'
@@ -106,6 +111,7 @@
 		| 'benford-options'
 		| 'text-analysis-options'
 		| 'contract-options'
+		| 'playbook-search-options'
 		| 'document-notes-options'
 		| 'generating'
 		| 'done'
@@ -472,6 +478,7 @@
 		| GenerateBenfordHandle
 		| GenerateTextAnalysisHandle
 		| GenerateContractHandle
+		| GeneratePlaybookHandle
 		| GenerateDocumentNotesHandle
 		| null = null;
 	let visualResult = $state<GenerateColumnVisualResult | null>(null);
@@ -891,6 +898,65 @@
 		}
 	}
 
+	// ── Playbook Search (contract lens only) ─────────────────────────────
+	// Two lists typed or pasted by the user, one phrase per line. Nothing is saved between sessions.
+	let playbookNotPresent = $state('');
+	let playbookPresent = $state('');
+	let playbookFuzziness = $state<Fuzziness>(DEFAULT_FUZZINESS);
+	let playbookResult = $state<GeneratePlaybookResult | null>(null);
+	const playbookNotPresentCount = $derived(parsePhraseList(playbookNotPresent).length);
+	const playbookPresentCount = $derived(parsePhraseList(playbookPresent).length);
+	const playbookHasPhrases = $derived(playbookNotPresentCount + playbookPresentCount > 0);
+
+	/** One entry per PDF page (page numbers kept), or a single entry for a Word or text document. */
+	function playbookPages(): PageInput[] {
+		const file = workspace.file;
+		const pages = file?.type === 'pdf' ? (file.parsedData as { pages?: { pageNumber: number; text: string }[] })?.pages : undefined;
+		if (pages && pages.length > 0) return pages.map((p) => ({ page: p.pageNumber, text: p.text }));
+		return [{ page: null, text: workspace.documentText }];
+	}
+
+	async function generatePlaybook() {
+		const file = workspace.file;
+		if (!file || !playbookHasPhrases) return;
+
+		phase = 'generating';
+		progressStage = 'reading';
+		progressProcessed = 0;
+		progressTotal = 0;
+		try {
+			const handle = generatePlaybookReport(
+				{
+					fileName: file.name,
+					title: `${file.name} — Playbook Search`,
+					pages: playbookPages(),
+					notPresentText: playbookNotPresent,
+					presentText: playbookPresent,
+					fuzziness: playbookFuzziness,
+					pageSize,
+					generatedAtDisplay: new Date().toLocaleString(),
+					fileBytes: file.rawContent
+				},
+				(progress) => {
+					progressStage = progress.stage;
+					progressProcessed = progress.processed;
+					progressTotal = progress.total;
+				}
+			);
+			activeHandle = handle;
+			playbookResult = await handle.promise;
+			activeHandle = null;
+			downloadPdf();
+			phase = 'done';
+		} catch (err) {
+			activeHandle = null;
+			if (phase === 'generating') {
+				error = err instanceof Error ? err.message : String(err);
+				phase = 'error';
+			}
+		}
+	}
+
 	let documentNotesResult = $state<GenerateDocumentNotesResult | null>(null);
 	/** 'full' (default) = whole document with notes marked in place;
 	 *  'excerpts' = just the notes table with surrounding-text excerpts. */
@@ -1024,9 +1090,11 @@
 							? 'benford-options'
 							: reportType === 'contract'
 								? 'contract-options'
-								: reportType === 'document-notes'
-									? 'document-notes-options'
-									: 'options';
+								: reportType === 'playbook-search'
+									? 'playbook-search-options'
+									: reportType === 'document-notes'
+										? 'document-notes-options'
+										: 'options';
 	}
 
 	function downloadPdf() {
@@ -1045,9 +1113,11 @@
 							? benfordResult?.pdfBytes
 							: reportType === 'contract'
 								? contractResult?.pdfBytes
-								: reportType === 'document-notes'
-									? documentNotesResult?.pdfBytes
-									: result?.pdfBytes;
+								: reportType === 'playbook-search'
+									? playbookResult?.pdfBytes
+									: reportType === 'document-notes'
+										? documentNotesResult?.pdfBytes
+										: result?.pdfBytes;
 		if (!bytes) return;
 		const suffix =
 			reportType === 'column-visual'
@@ -1064,9 +1134,11 @@
 							? 'benfords-law-analysis'
 							: reportType === 'contract'
 								? 'contract-risk-report'
-								: reportType === 'document-notes'
-									? 'document-notes-report'
-									: 'summary-report';
+								: reportType === 'playbook-search'
+									? 'playbook-search'
+									: reportType === 'document-notes'
+										? 'document-notes-report'
+										: 'summary-report';
 		const blob = new Blob([bytes as BlobPart], { type: 'application/pdf' });
 		const url = URL.createObjectURL(blob);
 		const a = document.createElement('a');
@@ -1197,6 +1269,12 @@
 						lockedHint="Finish marking clauses to unlock this report."
 					/>
 				{/if}
+				<ReportOption
+					kind="playbook-search"
+					title="Playbook Search"
+					description="Search the contract for your own list of phrases, with page numbers. Get alerted when an expected phrase is missing or an unwanted one appears."
+					onselect={() => { reportType = 'playbook-search'; phase = 'playbook-search-options'; }}
+				/>
 			{/if}
 
 			{#if isDocumentLens}
@@ -1715,6 +1793,63 @@
 				</select>
 			</label>
 		</div>
+	{:else if phase === 'playbook-search-options'}
+		<div class="space-y-4">
+			<p class="text-sm text-gray-600 dark:text-gray-400">
+				Type or paste one phrase per line. Put <span class="font-mono">|</span> between alternatives (for example <span class="font-mono">force majeure | act of god</span>). Lines that start with <span class="font-mono">#</span> are ignored.
+			</p>
+
+			<label class="block">
+				<span class="text-xs font-medium text-gray-700 dark:text-gray-300">Alert if Not Present</span>
+				<span class="block text-xs text-gray-500 dark:text-gray-400">Phrases you expect in the document. Each one that isn't found is listed.</span>
+				<textarea
+					bind:value={playbookNotPresent}
+					rows="6"
+					spellcheck="false"
+					placeholder={'Governing law\nForce majeure | act of god\nLimitation of liability'}
+					class="mt-1 w-full rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm px-2 py-1.5 font-mono"
+				></textarea>
+				<span class="block text-xs text-gray-400 dark:text-gray-500">{playbookNotPresentCount.toLocaleString()} phrase{playbookNotPresentCount === 1 ? '' : 's'} (up to {MAX_PHRASES.toLocaleString()})</span>
+			</label>
+
+			<label class="block">
+				<span class="text-xs font-medium text-gray-700 dark:text-gray-300">Alert if Present</span>
+				<span class="block text-xs text-gray-500 dark:text-gray-400">Phrases you don't want to see. Each one that is found is listed with its page.</span>
+				<textarea
+					bind:value={playbookPresent}
+					rows="6"
+					spellcheck="false"
+					placeholder={'Unlimited liability\nSole discretion\nAutomatically renews'}
+					class="mt-1 w-full rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm px-2 py-1.5 font-mono"
+				></textarea>
+				<span class="block text-xs text-gray-400 dark:text-gray-500">{playbookPresentCount.toLocaleString()} phrase{playbookPresentCount === 1 ? '' : 's'} (up to {MAX_PHRASES.toLocaleString()})</span>
+			</label>
+
+			<fieldset class="space-y-1.5">
+				<legend class="text-xs font-medium text-gray-700 dark:text-gray-300">Matching</legend>
+				{#each FUZZINESS_LEVELS as level (level)}
+					<label class="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-300">
+						<input type="radio" name="playbook-fuzziness" value={level} bind:group={playbookFuzziness} class="mt-1" />
+						<span>
+							<span class="font-medium">{FUZZINESS_LABELS[level]}{level === DEFAULT_FUZZINESS ? ' (recommended)' : ''}</span>
+							<span class="block text-xs text-gray-500 dark:text-gray-400">{FUZZINESS_HELP[level]}</span>
+						</span>
+					</label>
+				{/each}
+			</fieldset>
+
+			<label class="block">
+				<span class="text-xs font-medium text-gray-700 dark:text-gray-300">Page size</span>
+				<select bind:value={pageSize} class="mt-1 w-full rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm px-2 py-1.5">
+					<option value="Letter">Letter</option>
+					<option value="A4">A4</option>
+				</select>
+			</label>
+
+			<p class="text-xs text-gray-500 dark:text-gray-400">
+				Your lists stay in this window and are not saved or sent anywhere. An alert is a prompt for you to check the document, not a finding.
+			</p>
+		</div>
 	{:else if phase === 'document-notes-options'}
 		<div class="space-y-4">
 			<fieldset class="space-y-2">
@@ -1951,9 +2086,11 @@
 									? generateBenford
 									: reportType === 'contract'
 										? generateContract
-										: reportType === 'document-notes'
-											? generateDocumentNotes
-											: generate
+										: reportType === 'playbook-search'
+											? generatePlaybook
+											: reportType === 'document-notes'
+												? generateDocumentNotes
+												: generate
 				}
 				class="rounded-lg bg-gray-100 px-3 py-1.5 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-200 dark:bg-slate-800 dark:text-gray-200 dark:hover:bg-slate-700"
 			>
@@ -2167,6 +2304,19 @@
 				<button
 					onclick={generateContract}
 					disabled={!contractProfile}
+					class="rounded-lg bg-green-600 px-4 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-green-500 disabled:opacity-50 disabled:cursor-not-allowed"
+				>
+					Generate
+				</button>
+			</div>
+		{:else if phase === 'playbook-search-options'}
+			<div class="flex justify-between gap-2">
+				<button onclick={() => (phase = 'type')} class="rounded-lg px-3 py-1.5 text-xs font-medium text-gray-500 transition-colors hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200">
+					Back
+				</button>
+				<button
+					onclick={generatePlaybook}
+					disabled={!playbookHasPhrases}
 					class="rounded-lg bg-green-600 px-4 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-green-500 disabled:opacity-50 disabled:cursor-not-allowed"
 				>
 					Generate

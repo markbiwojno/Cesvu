@@ -69,6 +69,13 @@ import {
 	type ContractNoteInput
 } from './contract-report.js';
 import type { ContractProfile } from '$lib/lenses/contract/types.js';
+import { parsePhraseList, searchPlaybook, type Fuzziness, type PageInput } from './playbook-search.js';
+import {
+	buildPlaybookSettingsLines,
+	buildPlaybookKpiLines,
+	buildPlaybookWarnings,
+	buildPlaybookSections
+} from './playbook-search-report.js';
 
 // Fonts are bundled static assets — resolved to their final hashed URL at
 // build time via Vite's `?url` import, then fetched (works identically in
@@ -292,6 +299,35 @@ export interface ContractBuildResult {
 	pdfBytes: Uint8Array;
 	replacedCharacterCount: number;
 	clauseCount: number;
+	sha256Full: string;
+}
+
+/**
+ * Request for the "Playbook Search" report (contract lens). The document text comes from the open
+ * file (one entry per PDF page, or one entry for a Word/text file); the two phrase lists are the raw
+ * text the user typed, parsed here. `fileBytes` is used only for the footer's SHA-256 hash.
+ */
+export interface PlaybookBuildRequest {
+	fileName: string;
+	title: string;
+	pages: PageInput[];
+	/** "Alert if Not Present" box, one phrase per line. */
+	notPresentText: string;
+	/** "Alert if Present" box, one phrase per line. */
+	presentText: string;
+	fuzziness: Fuzziness;
+	pageSize: 'Letter' | 'A4';
+	generatedAtDisplay: string;
+	fileBytes: ArrayBuffer;
+}
+
+export interface PlaybookBuildResult {
+	pdfBytes: Uint8Array;
+	replacedCharacterCount: number;
+	/** Expected phrases not found (alerts, not present). */
+	notPresentAlerts: number;
+	/** Flagged phrases that were found (alerts, present). */
+	presentAlerts: number;
 	sha256Full: string;
 }
 
@@ -1127,6 +1163,69 @@ export async function buildContractReport(
 }
 
 /**
+ * Build pipeline for the "Playbook Search" report. Parses the two phrase lists, searches the
+ * document text, builds the tables and draws them with the same renderer as the other reports.
+ */
+export async function buildPlaybookReport(
+	request: PlaybookBuildRequest,
+	fontBytesOverride?: { regular: ArrayBuffer; bold: ArrayBuffer },
+	onProgress?: (progress: ReportProgress) => void
+): Promise<PlaybookBuildResult> {
+	onProgress?.({ stage: 'reading', processed: 0, total: 0 });
+	const sha256Full = await sha256Hex(request.fileBytes);
+	onProgress?.({ stage: 'reading', processed: 1, total: 1 });
+
+	const { regular: regularBytes, bold: boldBytes } =
+		fontBytesOverride ??
+		(await (async () => {
+			const [regular, bold] = await Promise.all([fetchFontBytes(notoRegularUrl), fetchFontBytes(notoBoldUrl)]);
+			return { regular, bold };
+		})());
+
+	onProgress?.({ stage: 'preparing', processed: 0, total: 0 });
+	await yieldToEventLoop();
+	const notPresent = parsePhraseList(request.notPresentText);
+	const present = parsePhraseList(request.presentText);
+	const result = searchPlaybook(request.pages, notPresent, present, request.fuzziness);
+	const sections = buildPlaybookSections(result);
+
+	const pdfInput: ReportPdfInput = {
+		title: request.title,
+		disclaimer: reportDisclaimer('general'),
+		fileName: request.fileName,
+		generatedAtDisplay: request.generatedAtDisplay,
+		sha256Full,
+		settingsLines: buildPlaybookSettingsLines({
+			fuzziness: request.fuzziness,
+			notPresentCount: notPresent.length,
+			presentCount: present.length,
+			pageCount: result.pageCount,
+			pagesWithText: result.pagesWithText,
+			pageSize: request.pageSize,
+			sha256Full
+		}),
+		kpiLines: buildPlaybookKpiLines(result),
+		warnings: buildPlaybookWarnings(result),
+		pageSize: request.pageSize,
+		sections,
+		flowSections: true
+	};
+
+	const { bytes, replacedCharacterCount } = await buildReportPdf(pdfInput, { regular: regularBytes, bold: boldBytes }, (drawn, total) => {
+		if (drawn >= total) onProgress?.({ stage: 'saving', processed: 0, total: 0 });
+		else onProgress?.({ stage: 'drawing', processed: drawn, total });
+	});
+
+	return {
+		pdfBytes: bytes,
+		replacedCharacterCount,
+		notPresentAlerts: result.notPresent.filter((p) => p.status !== 'present').length,
+		presentAlerts: result.present.filter((p) => p.status === 'present').length,
+		sha256Full
+	};
+}
+
+/**
  * Build pipeline for the "Document Notes Report". The table section
  * (Page/Excerpt/Note, in reading order) is already built by the caller via
  * document-notes-report.ts's pure helpers — this function just hashes the
@@ -1267,8 +1366,25 @@ if (typeof self !== 'undefined' && typeof (self as unknown as { postMessage?: un
 				| BenfordBuildRequest
 				| TextAnalysisBuildRequest
 				| ContractBuildRequest
+				| PlaybookBuildRequest
 				| DocumentNotesBuildRequest;
 		};
+		if (msg?.type === 'build-playbook' && msg.request) {
+			buildPlaybookReport(msg.request as PlaybookBuildRequest, undefined, (progress) => {
+				(self as unknown as Worker).postMessage({ type: 'progress', id: msg.id, ...progress });
+			})
+				.then((result) => {
+					(self as unknown as Worker).postMessage({ type: 'done', id: msg.id, ...result }, [result.pdfBytes.buffer]);
+				})
+				.catch((err) => {
+					(self as unknown as Worker).postMessage({
+						type: 'error',
+						id: msg.id,
+						message: err instanceof Error ? err.message : String(err)
+					});
+				});
+			return;
+		}
 		if (msg?.type === 'build-contract' && msg.request) {
 			buildContractReport(msg.request as ContractBuildRequest, undefined, (progress) => {
 				(self as unknown as Worker).postMessage({ type: 'progress', id: msg.id, ...progress });

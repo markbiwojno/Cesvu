@@ -13,6 +13,7 @@
 		| 'benford'
 		| 'text-analysis'
 		| 'contract'
+		| 'playbook-search'
 		| 'document-notes'
 		| 'auto-report';
 </script>
@@ -83,6 +84,14 @@
 		<rect x="9" y="29" width="3" height="10" rx="1.5" fill="#f59e0b" />
 		<rect x="9" y="44" width="3" height="10" rx="1.5" fill="#16a34a" />
 		<path d="M17 16.5h30M17 21.5h20M17 31.5h30M17 36.5h22M17 46.5h30M17 51.5h16" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" opacity="0.38" />
+	{:else if kind === 'playbook-search'}
+		<!-- a page of text with a phrase picked out and ticked (found), and a red mark beside a line (an alert) -->
+		<rect x="9" y="10" width="38" height="52" rx="2" stroke="currentColor" stroke-width="1.2" opacity="0.5" />
+		<path d="M14 18h28M14 23h22M14 28h28M14 41h26M14 46h20M14 51h27" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" opacity="0.3" />
+		<rect x="13" y="31.5" width="22" height="5" rx="1.5" fill="var(--accent)" opacity="0.28" />
+		<circle cx="43" cy="34" r="4" fill="#16a34a" />
+		<path d="M41.2 34.1l1.4 1.4 2.5-2.7" stroke="white" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
+		<rect x="5" y="44" width="3" height="5" rx="1.5" fill="#dc2626" />
 	{:else if kind === 'auto-report'}
 		<!-- a sheet (one column picked out) turning into a finished report page, with a tick for "ready" -->
 		<rect x="5" y="26" width="14" height="20" rx="2" stroke="currentColor" stroke-width="1.2" opacity="0.5" />
