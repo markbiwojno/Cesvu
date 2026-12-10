@@ -176,6 +176,7 @@ export function showDuplicates(t: MenuTarget): void {
  *
  * Side effects:
  *  - turns workspace.notesMode on (so the pin is visible)
+ *  - opens the Notes pane when it is closed (so there is somewhere to type)
  *  - sets workspace.focusNoteId to the new note (so the bubble is in
  *    edit-ready state immediately)
  */
@@ -201,25 +202,18 @@ export function addCellNote(t: MenuTarget): void {
 		const note = notesStore.addNoteForCell(sheet, t.column, stableRowIdx);
 
 		workspace.setNotesMode(true);
-		// Note: we intentionally do NOT call openNotesPane() here. The
-		// popover is now a "collapse" affordance, not an "always-on editor".
-		// Auto-opening every time the user right-clicks "Add note" would
-		// pop a 320px strip over the table — blocking scroll in the
-		// region the user is looking at. Instead, the note is created
-		// silently (the pin appears), the pin becomes focus-ready, and
-		// the user opens the popover when they actually want to type
-		// (by clicking the pin, the sheet info bar's Notes button, or
-		// — when the popover is already open — by clicking another
-		// pin from inside it). requestFocusNote still runs so if the
-		// popover IS already open, the new bubble focuses immediately.
+		// Open the Notes pane so the user can type straight away. For tabular files it
+		// REPLACES the Chat pane in the right-hand slot (see Workspace.svelte), so it
+		// does not cover the table. Pin clicks and the PDF viewer already do the same.
+		// Only open when closed; requestFocusNote then focuses the new note's editor.
+		if (workspace.openPane?.kind !== 'notes') workspace.openNotesPane();
 		workspace.requestFocusNote(note.id);
 	} else if (t.kind === 'column' && t.column) {
 		const sheet = t.sheet ?? '';
 		const note = notesStore.addNoteForCell(sheet, t.column, -1);
 		workspace.setNotesMode(true);
-		// Same intentional non-open — see cell branch above. The pin
-		// appears in the column header; the user opens the popover when
-		// ready. (See cell branch for the full rationale.)
+		// Same as the cell branch: open the Notes pane so the user can type.
+		if (workspace.openPane?.kind !== 'notes') workspace.openNotesPane();
 		workspace.requestFocusNote(note.id);
 	}
 }
