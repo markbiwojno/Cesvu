@@ -76,6 +76,13 @@ import {
 	buildPlaybookWarnings,
 	buildPlaybookSections
 } from './playbook-search-report.js';
+import { extractKeyFacts, type FactKind } from './key-facts.js';
+import {
+	buildKeyFactsSettingsLines,
+	buildKeyFactsKpiLines,
+	buildKeyFactsWarnings,
+	buildKeyFactsSections
+} from './key-facts-report.js';
 
 // Fonts are bundled static assets — resolved to their final hashed URL at
 // build time via Vite's `?url` import, then fetched (works identically in
@@ -328,6 +335,29 @@ export interface PlaybookBuildResult {
 	notPresentAlerts: number;
 	/** Flagged phrases that were found (alerts, present). */
 	presentAlerts: number;
+	sha256Full: string;
+}
+
+/**
+ * Request for the "Key Facts Report" (document lens). The document text comes from the open file
+ * (one entry per PDF page, or one for a Word/text file). `fileBytes` is used only for the SHA-256.
+ */
+export interface KeyFactsBuildRequest {
+	fileName: string;
+	title: string;
+	pages: PageInput[];
+	/** Which kinds of fact to look for. */
+	kinds: FactKind[];
+	pageSize: 'Letter' | 'A4';
+	generatedAtDisplay: string;
+	fileBytes: ArrayBuffer;
+}
+
+export interface KeyFactsBuildResult {
+	pdfBytes: Uint8Array;
+	replacedCharacterCount: number;
+	/** Total facts found, across the chosen kinds. */
+	factCount: number;
 	sha256Full: string;
 }
 
@@ -1226,6 +1256,63 @@ export async function buildPlaybookReport(
 }
 
 /**
+ * Build pipeline for the "Key Facts Report": find dates, amounts, percentages and durations in the
+ * document text, build one table per kind and draw them with the same renderer as the others.
+ */
+export async function buildKeyFactsReport(
+	request: KeyFactsBuildRequest,
+	fontBytesOverride?: { regular: ArrayBuffer; bold: ArrayBuffer },
+	onProgress?: (progress: ReportProgress) => void
+): Promise<KeyFactsBuildResult> {
+	onProgress?.({ stage: 'reading', processed: 0, total: 0 });
+	const sha256Full = await sha256Hex(request.fileBytes);
+	onProgress?.({ stage: 'reading', processed: 1, total: 1 });
+
+	const { regular: regularBytes, bold: boldBytes } =
+		fontBytesOverride ??
+		(await (async () => {
+			const [regular, bold] = await Promise.all([fetchFontBytes(notoRegularUrl), fetchFontBytes(notoBoldUrl)]);
+			return { regular, bold };
+		})());
+
+	onProgress?.({ stage: 'preparing', processed: 0, total: 0 });
+	await yieldToEventLoop();
+	const result = extractKeyFacts(request.pages, request.kinds);
+
+	const pdfInput: ReportPdfInput = {
+		title: request.title,
+		disclaimer: reportDisclaimer('general'),
+		fileName: request.fileName,
+		generatedAtDisplay: request.generatedAtDisplay,
+		sha256Full,
+		settingsLines: buildKeyFactsSettingsLines({
+			kinds: result.kinds.map((k) => k.kind),
+			pageCount: result.pageCount,
+			pagesWithText: result.pagesWithText,
+			pageSize: request.pageSize,
+			sha256Full
+		}),
+		kpiLines: buildKeyFactsKpiLines(result),
+		warnings: buildKeyFactsWarnings(result),
+		pageSize: request.pageSize,
+		sections: buildKeyFactsSections(result.kinds),
+		flowSections: true
+	};
+
+	const { bytes, replacedCharacterCount } = await buildReportPdf(pdfInput, { regular: regularBytes, bold: boldBytes }, (drawn, total) => {
+		if (drawn >= total) onProgress?.({ stage: 'saving', processed: 0, total: 0 });
+		else onProgress?.({ stage: 'drawing', processed: drawn, total });
+	});
+
+	return {
+		pdfBytes: bytes,
+		replacedCharacterCount,
+		factCount: result.kinds.reduce((sum, k) => sum + k.total, 0),
+		sha256Full
+	};
+}
+
+/**
  * Build pipeline for the "Document Notes Report". The table section
  * (Page/Excerpt/Note, in reading order) is already built by the caller via
  * document-notes-report.ts's pure helpers — this function just hashes the
@@ -1367,8 +1454,25 @@ if (typeof self !== 'undefined' && typeof (self as unknown as { postMessage?: un
 				| TextAnalysisBuildRequest
 				| ContractBuildRequest
 				| PlaybookBuildRequest
+				| KeyFactsBuildRequest
 				| DocumentNotesBuildRequest;
 		};
+		if (msg?.type === 'build-key-facts' && msg.request) {
+			buildKeyFactsReport(msg.request as KeyFactsBuildRequest, undefined, (progress) => {
+				(self as unknown as Worker).postMessage({ type: 'progress', id: msg.id, ...progress });
+			})
+				.then((result) => {
+					(self as unknown as Worker).postMessage({ type: 'done', id: msg.id, ...result }, [result.pdfBytes.buffer]);
+				})
+				.catch((err) => {
+					(self as unknown as Worker).postMessage({
+						type: 'error',
+						id: msg.id,
+						message: err instanceof Error ? err.message : String(err)
+					});
+				});
+			return;
+		}
 		if (msg?.type === 'build-playbook' && msg.request) {
 			buildPlaybookReport(msg.request as PlaybookBuildRequest, undefined, (progress) => {
 				(self as unknown as Worker).postMessage({ type: 'progress', id: msg.id, ...progress });

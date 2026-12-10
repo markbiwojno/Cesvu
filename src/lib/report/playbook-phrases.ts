@@ -31,14 +31,9 @@ export type MatchStrength = 'exact' | 'close' | 'possible';
 export const MAX_PHRASES = 500;
 /** Hits listed per phrase; the report also says how many there were in all. */
 export const MAX_HITS_PER_PHRASE = 25;
-/** A page with fewer characters than this is counted as having no readable text. */
-export const MIN_READABLE_CHARS = 25;
+export { MIN_READABLE_CHARS } from './text-context.js';
 
-/** One page of text. `page` is null when the document has no pages (a Word or text file). */
-export interface PageInput {
-	page: number | null;
-	text: string;
-}
+export type { PageInput } from './text-context.js';
 
 export interface PhraseSpec {
 	/** The line as the reviewer wrote it (alternatives joined with " | "). */

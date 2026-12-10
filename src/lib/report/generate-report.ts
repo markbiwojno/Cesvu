@@ -17,6 +17,7 @@ import type {
 	TextAnalysisBuildRequest,
 	ContractBuildRequest,
 	PlaybookBuildRequest,
+	KeyFactsBuildRequest,
 	DocumentNotesBuildRequest
 } from './report-worker.js';
 export type { ReportProgress } from './report-worker.js';
@@ -29,9 +30,11 @@ export type {
 	TextAnalysisBuildRequest,
 	ContractBuildRequest,
 	PlaybookBuildRequest,
+	KeyFactsBuildRequest,
 	DocumentNotesBuildRequest
 } from './report-worker.js';
 export type { Fuzziness } from './playbook-phrases.js';
+export type { FactKind } from './key-facts-patterns.js';
 export type { ContractNoteInput } from './contract-report.js';
 export type { DocumentNoteInput } from './document-notes-report.js';
 export type { DocumentSegment, NoteListEntry, PdfTagPlacementMode } from './pdf-writer.js';
@@ -788,6 +791,82 @@ export function generatePlaybookReport(
 
 		const copy = request.fileBytes.slice(0);
 		worker.postMessage({ type: 'build-playbook', id, request: { ...request, fileBytes: copy } }, [copy]);
+	});
+
+	return {
+		promise,
+		cancel: () => {
+			cancelled = true;
+			cleanup();
+		}
+	};
+}
+
+export interface GenerateKeyFactsResult {
+	pdfBytes: Uint8Array;
+	replacedCharacterCount: number;
+	factCount: number;
+	sha256Full: string;
+}
+
+export interface GenerateKeyFactsHandle {
+	promise: Promise<GenerateKeyFactsResult>;
+	cancel: () => void;
+}
+
+/**
+ * Run the "Key Facts Report" build in a Web Worker: find dates, amounts, percentages and durations
+ * in the document text, then lay out and draw the PDF. Same `{ promise, cancel }` shape as the others.
+ */
+export function generateKeyFactsReport(
+	request: KeyFactsBuildRequest,
+	onProgress?: (progress: ReportProgress) => void
+): GenerateKeyFactsHandle {
+	let worker: Worker;
+	try {
+		worker = new Worker(new URL('./report-worker.ts', import.meta.url), { type: 'module' });
+	} catch (err) {
+		return {
+			promise: Promise.reject(err instanceof Error ? err : new Error('Failed to start the report worker')),
+			cancel: () => {}
+		};
+	}
+
+	const id = newId('report');
+	let cancelled = false;
+	const cleanup = () => worker.terminate();
+
+	const promise = new Promise<GenerateKeyFactsResult>((resolve, reject) => {
+		worker.onmessage = (event: MessageEvent) => {
+			const msg = event.data;
+			if (!msg || msg.id !== id || cancelled) return;
+			switch (msg.type) {
+				case 'progress':
+					onProgress?.({ stage: msg.stage, processed: msg.processed, total: msg.total });
+					break;
+				case 'done':
+					cleanup();
+					resolve({
+						pdfBytes: msg.pdfBytes,
+						replacedCharacterCount: msg.replacedCharacterCount,
+						factCount: msg.factCount,
+						sha256Full: msg.sha256Full
+					});
+					break;
+				case 'error':
+					cleanup();
+					reject(new Error(msg.message ?? 'Report generation failed'));
+					break;
+			}
+		};
+		worker.onerror = (e) => {
+			if (cancelled) return;
+			cleanup();
+			reject(new Error(e.message ?? 'Report worker crashed'));
+		};
+
+		const copy = request.fileBytes.slice(0);
+		worker.postMessage({ type: 'build-key-facts', id, request: { ...request, fileBytes: copy } }, [copy]);
 	});
 
 	return {

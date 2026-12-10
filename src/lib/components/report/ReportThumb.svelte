@@ -14,6 +14,7 @@
 		| 'text-analysis'
 		| 'contract'
 		| 'playbook-search'
+		| 'key-facts'
 		| 'document-notes'
 		| 'auto-report';
 </script>
@@ -92,6 +93,14 @@
 		<circle cx="43" cy="34" r="4" fill="#16a34a" />
 		<path d="M41.2 34.1l1.4 1.4 2.5-2.7" stroke="white" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" />
 		<rect x="5" y="44" width="3" height="5" rx="1.5" fill="#dc2626" />
+	{:else if kind === 'key-facts'}
+		<!-- a page of text with a few figures picked out: a date, an amount and a percentage -->
+		<rect x="9" y="10" width="38" height="52" rx="2" stroke="currentColor" stroke-width="1.2" opacity="0.5" />
+		<path d="M14 18h28M14 24h21M14 30h28M14 48h24M14 54h17" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" opacity="0.3" />
+		<rect x="13" y="33" width="13" height="5" rx="1.5" fill="var(--accent)" opacity="0.4" />
+		<rect x="28" y="33" width="9" height="5" rx="1.5" fill="#facc15" opacity="0.75" />
+		<rect x="13" y="40.5" width="9" height="5" rx="1.5" fill="#60a5fa" opacity="0.6" />
+		<rect x="24" y="40.5" width="14" height="5" rx="1.5" fill="#34d399" opacity="0.6" />
 	{:else if kind === 'auto-report'}
 		<!-- a sheet (one column picked out) turning into a finished report page, with a tick for "ready" -->
 		<rect x="5" y="26" width="14" height="20" rx="2" stroke="currentColor" stroke-width="1.2" opacity="0.5" />

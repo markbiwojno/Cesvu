@@ -22,33 +22,9 @@ import {
 } from './playbook-phrases.js';
 import { RULES, WordMatcher, indexDocument, type DocIndex, type Rules } from './playbook-index.js';
 import { dedupeSpans, findAlternative, type Span } from './playbook-find.js';
+import { collapse, contextAround, locationOf } from './text-context.js';
 
 export * from './playbook-phrases.js';
-
-const collapse = (s: string) => s.replace(/\s+/g, ' ').trim();
-const BREAK = /[.;:!?\n]/;
-
-/** The sentence around [start, end), cut at about 140 characters either side. */
-function contextAround(text: string, start: number, end: number): string {
-	const LOOK = 140;
-	const aMin = Math.max(0, start - LOOK);
-	let a = start;
-	while (a > aMin && !BREAK.test(text[a - 1])) a--;
-	const bMax = Math.min(text.length, end + LOOK);
-	let b = end;
-	while (b < bMax && !/[.;!?\n]/.test(text[b])) b++;
-	if (b < text.length && /[.;!?]/.test(text[b])) b++;
-	const cutFront = a === aMin && a > 0 && !BREAK.test(text[a - 1]);
-	const cutBack = b === bMax && b < text.length && !/[.;!?\n]/.test(text[b - 1]);
-	return (cutFront ? '...' : '') + collapse(text.slice(a, b)) + (cutBack ? '...' : '');
-}
-
-function locationOf(page: PageInput, offset: number): string {
-	if (page.page !== null) return 'Page ' + page.page;
-	let paragraphs = 1;
-	for (let i = 0; i < offset && i < page.text.length; i++) if (page.text[i] === '\n') paragraphs++;
-	return 'Paragraph ' + paragraphs;
-}
 
 function makeHit(doc: DocIndex, span: Span, spec: PhraseSpec): Hit {
 	const first = doc.tokens[span.first];

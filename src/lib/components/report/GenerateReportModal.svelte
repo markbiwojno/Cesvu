@@ -30,6 +30,7 @@
 		generateTextAnalysisReport,
 		generateContractReport,
 		generatePlaybookReport,
+		generateKeyFactsReport,
 		generateDocumentNotesReport,
 		type GenerateReportResult,
 		type GenerateReportHandle,
@@ -49,6 +50,9 @@
 		type GenerateContractHandle,
 		type GeneratePlaybookResult,
 		type GeneratePlaybookHandle,
+		type GenerateKeyFactsResult,
+		type GenerateKeyFactsHandle,
+		type FactKind,
 		type Fuzziness,
 		type GenerateDocumentNotesResult,
 		type GenerateDocumentNotesHandle,
@@ -91,6 +95,8 @@
 		buildNoteListEntries
 	} from '$lib/report/document-notes-report.js';
 	import { computePdfPlacements } from '$lib/report/pdf-note-extract.js';
+	import { FACT_KINDS, FACT_LABELS } from '$lib/report/key-facts.js';
+	import { noTextHint } from '$lib/report/text-context.js';
 	import { parsePhraseList, DEFAULT_FUZZINESS, FUZZINESS_LEVELS, FUZZINESS_LABELS, FUZZINESS_HELP, MAX_PHRASES, type PageInput } from '$lib/report/playbook-search.js';
 	import { extractDocxImages } from '$lib/report/docx-images.js';
 
@@ -99,7 +105,7 @@
 	}
 	let { onclose }: Props = $props();
 
-	type ReportType = 'summary' | 'column-visual' | 'cell-commentary' | 'duplication' | 'outlier' | 'benford' | 'text-analysis' | 'contract' | 'playbook-search' | 'document-notes';
+	type ReportType = 'summary' | 'column-visual' | 'cell-commentary' | 'duplication' | 'outlier' | 'benford' | 'text-analysis' | 'contract' | 'playbook-search' | 'key-facts' | 'document-notes';
 	type Phase =
 		| 'type'
 		| 'auto'
@@ -112,6 +118,7 @@
 		| 'text-analysis-options'
 		| 'contract-options'
 		| 'playbook-search-options'
+		| 'key-facts-options'
 		| 'document-notes-options'
 		| 'generating'
 		| 'done'
@@ -479,6 +486,7 @@
 		| GenerateTextAnalysisHandle
 		| GenerateContractHandle
 		| GeneratePlaybookHandle
+		| GenerateKeyFactsHandle
 		| GenerateDocumentNotesHandle
 		| null = null;
 	let visualResult = $state<GenerateColumnVisualResult | null>(null);
@@ -916,9 +924,16 @@
 		return [{ page: null, text: workspace.documentText }];
 	}
 
+	/**
+	 * Set when the open file has no text to search (a scanned or image-only PDF, an empty document):
+	 * the Key Facts and Playbook Search cards are then locked and show this instead of their
+	 * description. Undefined when there is readable text on at least one page.
+	 */
+	const noTextToSearch = $derived(noTextHint(workspace.file?.type, playbookPages()));
+
 	async function generatePlaybook() {
 		const file = workspace.file;
-		if (!file || !playbookHasPhrases) return;
+		if (!file || !playbookHasPhrases || noTextToSearch) return;
 
 		phase = 'generating';
 		progressStage = 'reading';
@@ -945,6 +960,57 @@
 			);
 			activeHandle = handle;
 			playbookResult = await handle.promise;
+			activeHandle = null;
+			downloadPdf();
+			phase = 'done';
+		} catch (err) {
+			activeHandle = null;
+			if (phase === 'generating') {
+				error = err instanceof Error ? err.message : String(err);
+				phase = 'error';
+			}
+		}
+	}
+
+	// ── Key Facts Report (document lens only) ────────────────────────────
+	// Dates, money amounts, percentages and durations found by fixed patterns and shown as written.
+	let keyFactKinds = $state<Set<FactKind>>(new Set(FACT_KINDS));
+	let keyFactsResult = $state<GenerateKeyFactsResult | null>(null);
+
+	function toggleKeyFactKind(kind: FactKind) {
+		const next = new Set(keyFactKinds);
+		if (next.has(kind)) next.delete(kind);
+		else next.add(kind);
+		keyFactKinds = next;
+	}
+
+	async function generateKeyFacts() {
+		const file = workspace.file;
+		if (!file || keyFactKinds.size === 0 || noTextToSearch) return;
+
+		phase = 'generating';
+		progressStage = 'reading';
+		progressProcessed = 0;
+		progressTotal = 0;
+		try {
+			const handle = generateKeyFactsReport(
+				{
+					fileName: file.name,
+					title: `${file.name} — Key Facts Report`,
+					pages: playbookPages(),
+					kinds: FACT_KINDS.filter((k) => keyFactKinds.has(k)),
+					pageSize,
+					generatedAtDisplay: new Date().toLocaleString(),
+					fileBytes: file.rawContent
+				},
+				(progress) => {
+					progressStage = progress.stage;
+					progressProcessed = progress.processed;
+					progressTotal = progress.total;
+				}
+			);
+			activeHandle = handle;
+			keyFactsResult = await handle.promise;
 			activeHandle = null;
 			downloadPdf();
 			phase = 'done';
@@ -1092,9 +1158,11 @@
 								? 'contract-options'
 								: reportType === 'playbook-search'
 									? 'playbook-search-options'
-									: reportType === 'document-notes'
-										? 'document-notes-options'
-										: 'options';
+									: reportType === 'key-facts'
+										? 'key-facts-options'
+										: reportType === 'document-notes'
+											? 'document-notes-options'
+											: 'options';
 	}
 
 	function downloadPdf() {
@@ -1115,9 +1183,11 @@
 								? contractResult?.pdfBytes
 								: reportType === 'playbook-search'
 									? playbookResult?.pdfBytes
-									: reportType === 'document-notes'
-										? documentNotesResult?.pdfBytes
-										: result?.pdfBytes;
+									: reportType === 'key-facts'
+										? keyFactsResult?.pdfBytes
+										: reportType === 'document-notes'
+											? documentNotesResult?.pdfBytes
+											: result?.pdfBytes;
 		if (!bytes) return;
 		const suffix =
 			reportType === 'column-visual'
@@ -1136,9 +1206,11 @@
 								? 'contract-risk-report'
 								: reportType === 'playbook-search'
 									? 'playbook-search'
-									: reportType === 'document-notes'
-										? 'document-notes-report'
-										: 'summary-report';
+									: reportType === 'key-facts'
+										? 'key-facts-report'
+										: reportType === 'document-notes'
+											? 'document-notes-report'
+											: 'summary-report';
 		const blob = new Blob([bytes as BlobPart], { type: 'application/pdf' });
 		const url = URL.createObjectURL(blob);
 		const a = document.createElement('a');
@@ -1273,11 +1345,26 @@
 					kind="playbook-search"
 					title="Playbook Search"
 					description="Search the contract for your own list of phrases, with page numbers. Get alerted when an expected phrase is missing or an unwanted one appears."
+					lockedHint={noTextToSearch}
 					onselect={() => { reportType = 'playbook-search'; phase = 'playbook-search-options'; }}
+				/>
+				<ReportOption
+					kind="key-facts"
+					title="Key Facts Report"
+					description="Every date, money amount, percentage and deadline in the document, shown as written with its page and the sentence around it."
+					lockedHint={noTextToSearch}
+					onselect={() => { reportType = 'key-facts'; phase = 'key-facts-options'; }}
 				/>
 			{/if}
 
 			{#if isDocumentLens}
+				<ReportOption
+					kind="key-facts"
+					title="Key Facts Report"
+					description="Every date, money amount, percentage and deadline in the document, shown as written with its page and the sentence around it."
+					lockedHint={noTextToSearch}
+					onselect={() => { reportType = 'key-facts'; phase = 'key-facts-options'; }}
+				/>
 				{#if hasDocumentNotes}
 					<ReportOption
 						kind="document-notes"
@@ -1850,6 +1937,33 @@
 				Your lists stay in this window and are not saved or sent anywhere. An alert is a prompt for you to check the document, not a finding.
 			</p>
 		</div>
+	{:else if phase === 'key-facts-options'}
+		<div class="space-y-4">
+			<fieldset class="space-y-1.5">
+				<legend class="text-xs font-medium text-gray-700 dark:text-gray-300">What to look for</legend>
+				{#each FACT_KINDS as kind (kind)}
+					<label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+						<input type="checkbox" checked={keyFactKinds.has(kind)} onchange={() => toggleKeyFactKind(kind)} class="rounded border-gray-300 dark:border-slate-700" />
+						<span>{FACT_LABELS[kind]}</span>
+					</label>
+				{/each}
+				{#if keyFactKinds.size === 0}
+					<p class="text-xs text-amber-700 dark:text-amber-300">Choose at least one.</p>
+				{/if}
+			</fieldset>
+
+			<label class="block">
+				<span class="text-xs font-medium text-gray-700 dark:text-gray-300">Page size</span>
+				<select bind:value={pageSize} class="mt-1 w-full rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm px-2 py-1.5">
+					<option value="Letter">Letter</option>
+					<option value="A4">A4</option>
+				</select>
+			</label>
+
+			<p class="text-xs text-gray-500 dark:text-gray-400">
+				Found by pattern matching and shown exactly as written, with the page and the sentence around each one. Dates are not converted; a date written as numbers such as 03/04/2026 is marked when it could be read two ways. Check each item against the page.
+			</p>
+		</div>
 	{:else if phase === 'document-notes-options'}
 		<div class="space-y-4">
 			<fieldset class="space-y-2">
@@ -2088,9 +2202,11 @@
 										? generateContract
 										: reportType === 'playbook-search'
 											? generatePlaybook
-											: reportType === 'document-notes'
-												? generateDocumentNotes
-												: generate
+											: reportType === 'key-facts'
+												? generateKeyFacts
+												: reportType === 'document-notes'
+													? generateDocumentNotes
+													: generate
 				}
 				class="rounded-lg bg-gray-100 px-3 py-1.5 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-200 dark:bg-slate-800 dark:text-gray-200 dark:hover:bg-slate-700"
 			>
@@ -2317,6 +2433,19 @@
 				<button
 					onclick={generatePlaybook}
 					disabled={!playbookHasPhrases}
+					class="rounded-lg bg-green-600 px-4 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-green-500 disabled:opacity-50 disabled:cursor-not-allowed"
+				>
+					Generate
+				</button>
+			</div>
+		{:else if phase === 'key-facts-options'}
+			<div class="flex justify-between gap-2">
+				<button onclick={() => (phase = 'type')} class="rounded-lg px-3 py-1.5 text-xs font-medium text-gray-500 transition-colors hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200">
+					Back
+				</button>
+				<button
+					onclick={generateKeyFacts}
+					disabled={keyFactKinds.size === 0}
 					class="rounded-lg bg-green-600 px-4 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-green-500 disabled:opacity-50 disabled:cursor-not-allowed"
 				>
 					Generate
