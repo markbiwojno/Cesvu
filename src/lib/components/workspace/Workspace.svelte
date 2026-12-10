@@ -387,7 +387,7 @@
 	// ============================================================
 	const stepLabels: Record<string, string> = {
 		upload: 'Open',
-		'template-select': 'Template',
+		'template-select': 'Evaluate',
 		analyzing: 'Analyzing',
 		results: 'Results'
 	};
