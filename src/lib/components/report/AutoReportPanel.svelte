@@ -18,6 +18,7 @@
 	import { ALL_SECTIONS, SECTION_LABELS, type ReportSettings, type SectionToggles } from '$lib/report/auto/settings.js';
 	import { CURRENCIES, DEFAULT_CURRENCY, formatDate } from '$lib/report/auto/format.js';
 	import { sniffImageFormat, MAX_LOGO_BYTES } from '$lib/report/auto/image-format.js';
+	import { listTemplates, buildTemplate, TEMPLATE_MIME, type TemplateInfo } from '$lib/report/auto/templates.js';
   import type { AutoPanelState } from '$lib/report/auto/panel-state.js';
 
   interface Props {
@@ -161,6 +162,33 @@
 		logo = { name: f.name, bytes, format };
 	}
 
+	// Example workbooks, one per report. Built here from the report catalog, so they always match what detection looks for.
+	const templates: TemplateInfo[] = listTemplates();
+	let templateProblem = $state('');
+	let templateBusy = $state<string | null>(null);
+
+	async function downloadTemplate(t: TemplateInfo) {
+		templateProblem = '';
+		templateBusy = t.reportId;
+		try {
+			const XLSX = await import('xlsx');
+			const bytes = buildTemplate(XLSX, t.reportId);
+			const blob = new Blob([bytes as BlobPart], { type: TEMPLATE_MIME });
+			const url = URL.createObjectURL(blob);
+			const a = document.createElement('a');
+			a.href = url;
+			a.download = t.fileName;
+			document.body.appendChild(a);
+			a.click();
+			a.remove();
+			setTimeout(() => URL.revokeObjectURL(url), 1000);
+		} catch (err) {
+			templateProblem = 'Could not make the template: ' + (err instanceof Error ? err.message : String(err));
+		} finally {
+			templateBusy = null;
+		}
+	}
+
 	async function generate() {
 		if (!client || !selected || !selected.canGenerate) return;
 		const file = workspace.file;
@@ -248,6 +276,23 @@
 			{/if}
 		{/if}
 
+		<details open={visible.length === 0} class="rounded-xl border border-gray-200 dark:border-slate-800 px-4 py-3">
+			<summary class="cursor-pointer text-sm font-medium text-gray-900 dark:text-white">Example templates</summary>
+			<p class="mt-2 text-xs text-gray-600 dark:text-gray-400">
+				Each template is an Excel file with the exact column names a report looks for and a few made-up sample rows. Download one, replace the sample rows with your own data, keep the column names in row 1, then open it here and generate the report. A Read me sheet explains each column.
+			</p>
+			<ul class="mt-2 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+				{#each templates as t (t.reportId)}
+					<li class="flex items-center justify-between gap-2 rounded-lg bg-gray-50 dark:bg-slate-800/60 px-3 py-1.5">
+						<span class="text-xs text-gray-800 dark:text-gray-200">{t.title}</span>
+						<button type="button" onclick={() => downloadTemplate(t)} disabled={templateBusy !== null} class="text-xs rounded border border-blue-500/60 px-2 py-0.5 text-blue-700 hover:bg-blue-50 disabled:opacity-50 dark:border-blue-700/60 dark:text-blue-300 dark:hover:bg-blue-900/30" aria-label="Download the {t.title} template">
+							{templateBusy === t.reportId ? 'Preparing...' : 'Download'}
+						</button>
+					</li>
+				{/each}
+			</ul>
+			{#if templateProblem}<p class="mt-2 text-xs text-red-600 dark:text-red-300">{templateProblem}</p>{/if}
+		</details>
 		{#if selected}
 			<div class="rounded-xl border border-gray-200 dark:border-slate-800 p-4 space-y-4">
 				<div class="flex items-center justify-between gap-2">
