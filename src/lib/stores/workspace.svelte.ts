@@ -26,7 +26,7 @@ import {
 
 import { clauseStore } from '$lib/stores/clauseStore.svelte.js';
 import { notesStore } from '$lib/stores/notesStore.svelte.js';
-import { loadReportBranding, saveReportBranding } from '$lib/report/branding-pref.js';
+import { loadReportBranding, saveReportBranding, loadReportHeader, saveReportHeader } from '$lib/report/branding-pref.js';
 
 import type { SourceType, SplitMode, DocumentSplits } from '$lib/schema.js';
 export type { SplitMode };
@@ -285,6 +285,17 @@ let showNotePins = $state(true);
  * across sessions, and not reset when a document is closed (it is a preference, not document state).
  */
 let reportBranding = $state(loadReportBranding());
+/**
+ * Whether reports start with a header (logo, report name, blue rule). On by default and remembered.
+ * Independent of the footer credit above.
+ */
+let reportHeader = $state(loadReportHeader());
+/**
+ * The user's own logo for the report header (PNG or JPG, checked on upload). Session only: it is a
+ * file, so it is not stored on disk. Null = the Cesvu logo. Shared by every report, including the
+ * Automated ones, so it is added once.
+ */
+let reportLogo = $state<{ name: string; bytes: Uint8Array; format: 'png' | 'jpg' } | null>(null);
 let scrollToNoteId = $state<string | null>(null);
 let focusNoteId = $state<string | null>(null);
 
@@ -811,6 +822,17 @@ function setReportBranding(on: boolean) {
 	saveReportBranding(on);
 }
 
+/** Turn the report header on or off (the "Add a header" checkbox) and remember it. */
+function setReportHeader(on: boolean) {
+	reportHeader = on;
+	saveReportHeader(on);
+}
+
+/** Set (or clear, with null) the user's own header logo. Not stored on disk. */
+function setReportLogo(logo: { name: string; bytes: Uint8Array; format: 'png' | 'jpg' } | null) {
+	reportLogo = logo;
+}
+
 	/**
 	 * PUSH: ask the active tabular viewer (CSV or XLSX) to scroll a cell into
 	 * view and briefly highlight it. Mirrors `requestScrollToNote` for the
@@ -1120,6 +1142,8 @@ export const workspace = {
 	get notesMode() { return notesMode; },
 	get showNotePins() { return showNotePins; },
 	get reportBranding() { return reportBranding; },
+	get reportHeader() { return reportHeader; },
+	get reportLogo() { return reportLogo; },
 	get scrollToNoteId() { return scrollToNoteId; },
 	get focusNoteId() { return focusNoteId; },
 	get scrollToCell() { return scrollToCell; },
@@ -1145,6 +1169,8 @@ export const workspace = {
 	setNotesMode,
 	setShowNotePins,
 	setReportBranding,
+	setReportHeader,
+	setReportLogo,
 	requestScrollToNote,
 	clearScrollToNote,
 	requestFocusNote,

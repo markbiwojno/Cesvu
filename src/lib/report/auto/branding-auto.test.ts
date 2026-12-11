@@ -1,6 +1,6 @@
 /**
  * Automated reports: the "Generated with Cesvu" credit in the footer of every page and the Cesvu
- * logo on the cover are on by default and switch off together. A logo the user uploaded is theirs
+ * logo on the cover are on by default and switch off independently. The cover header (logo and label) has its own switch; a logo the user uploads replaces the Cesvu logo in it. The credit and the header are separate controls, and a logo the user uploaded is theirs
  * and stays. The disclaimer, hash and timestamp stay either way.
  */
 
@@ -75,21 +75,42 @@ describe('Automated report branding', () => {
 		expect(t).toContain('Automated Report');
 	});
 
-	it('removes the Cesvu logo from the cover when switched off', async () => {
-		const withLogo = await firstPageOps(await build({ branding: true }));
-		const without = await firstPageOps(await build({ branding: false }));
-		expect(without).toBeLessThan(withLogo);
+	it('removes the cover header (logo and label) only when the header is switched off', async () => {
+		const withHeader = await firstPageOps(await build({ header: true }));
+		const without = await firstPageOps(await build({ header: false }));
+		expect(without).toBeLessThan(withHeader);
+		const t = await pdfText(await build({ header: false }));
+		expect(t).not.toContain('Automated Report');
+		expect(t).toContain('Source file');
 	});
 
-	it('keeps a logo the user uploaded when branding is off, but still drops the footer credit', async () => {
+	it('keeps the cover logo when only the footer credit is switched off (they are independent)', async () => {
+		// The footer underline for the Cesvu.com link is one extra path when the credit is on; the cover logo is the same.
+		const both = await firstPageOps(await build({}));
+		const creditOff = await firstPageOps(await build({ branding: false }));
+		expect(both - creditOff).toBe(1);
+		const headerOff = await firstPageOps(await build({ branding: false, header: false }));
+		expect(creditOff).toBeGreaterThan(headerOff);
+		const t = await pdfText(await build({ branding: false }));
+		expect(t).toContain('Automated Report');
+		expect(t).not.toContain(CREDIT_TEXT);
+	});
+
+	it('keeps the footer credit when only the header is switched off', async () => {
+		const t = await pdfText(await build({ header: false }));
+		expect(t).toContain(CREDIT_TEXT);
+	});
+
+	it('shows a logo the user uploaded in the header, in place of the Cesvu logo', async () => {
 		const png = Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'));
-		const noLogo = await build({ branding: false });
-		const own = await build({ branding: false, logo: { bytes: png, format: 'png' } });
-		expect(own.length).not.toBe(noLogo.length);
-		expect(await firstPageOps(own)).toBeGreaterThan(await firstPageOps(noLogo));
-		expect(await pdfText(own)).not.toContain(CREDIT_TEXT);
+		const cesvu = await build({});
+		const own = await build({ logo: { bytes: png, format: 'png' } });
+		expect(own.length).not.toBe(cesvu.length);
+		// The image replaces the vector Cesvu logo, so the cover draws far fewer vector paths.
+		expect(await firstPageOps(own)).toBeLessThan(await firstPageOps(cesvu));
+		// ...and with the header off the upload is not drawn at all.
+		expect((await build({ header: false, logo: { bytes: png, format: 'png' } })).length).toBeLessThan(own.length);
 	});
-
 	it('links Cesvu.com to the plain address on every page, and has no link when branding is off', async () => {
 		const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
 		const linksOf = async (bytes: Uint8Array) => {

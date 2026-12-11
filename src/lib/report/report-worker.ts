@@ -20,6 +20,7 @@
 import { buildSummaryReport, type SortOption, type ReportDetail, type ColumnAggSpec, type ParsedRow } from './summary-report.js';
 import { adaptExcelCell, adaptCsvCell, columnLooksLikeDate, type Xlsxish } from './report-cells.js';
 import { reportDisclaimer } from './disclaimer.js';
+import type { ReportHeader } from './report-header.js';
 import { countSectionNotes } from './cell-commentary-report.js';
 import { buildSettingsLines, buildKpiLines, buildGroupSummarySection, buildDetailSection, type FormatTotalFn } from './report-pdf-input.js';
 import { findDuplicateGroups, buildDuplicationSection, type DuplicationDetail } from './duplication-report.js';
@@ -111,6 +112,8 @@ export interface ReportBuildRequest {
 	pageSize: 'Letter' | 'A4';
 	/** Print the small Cesvu credit in every footer (default true). */
 	branding?: boolean;
+	/** Header block at the top of page 1: the logo (the user's, else Cesvu's) and the report name. Omitted = none. */
+	header?: ReportHeader;
 	generatedAtDisplay: string;
 }
 
@@ -136,6 +139,8 @@ export interface ColumnVisualBuildRequest {
 	pageSize: 'Letter' | 'A4';
 	/** Print the small Cesvu credit in every footer (default true). */
 	branding?: boolean;
+	/** Header block at the top of page 1: the logo (the user's, else Cesvu's) and the report name. Omitted = none. */
+	header?: ReportHeader;
 	generatedAtDisplay: string;
 	/** Original, uncapped file bytes — used only for the SHA-256 footer hash. */
 	fileBytes: ArrayBuffer;
@@ -161,6 +166,8 @@ export interface CellCommentaryBuildRequest {
 	pageSize: 'Letter' | 'A4';
 	/** Print the small Cesvu credit in every footer (default true). */
 	branding?: boolean;
+	/** Header block at the top of page 1: the logo (the user's, else Cesvu's) and the report name. Omitted = none. */
+	header?: ReportHeader;
 	generatedAtDisplay: string;
 	/** Original, uncapped file bytes — used only for the SHA-256 footer hash. */
 	fileBytes: ArrayBuffer;
@@ -198,6 +205,8 @@ export interface DuplicationBuildRequest {
 	pageSize: 'Letter' | 'A4';
 	/** Print the small Cesvu credit in every footer (default true). */
 	branding?: boolean;
+	/** Header block at the top of page 1: the logo (the user's, else Cesvu's) and the report name. Omitted = none. */
+	header?: ReportHeader;
 	generatedAtDisplay: string;
 }
 
@@ -231,6 +240,8 @@ export interface OutlierBuildRequest {
 	pageSize: 'Letter' | 'A4';
 	/** Print the small Cesvu credit in every footer (default true). */
 	branding?: boolean;
+	/** Header block at the top of page 1: the logo (the user's, else Cesvu's) and the report name. Omitted = none. */
+	header?: ReportHeader;
 	generatedAtDisplay: string;
 }
 
@@ -260,6 +271,8 @@ export interface TextAnalysisBuildRequest {
 	pageSize: 'Letter' | 'A4';
 	/** Print the small Cesvu credit in every footer (default true). */
 	branding?: boolean;
+	/** Header block at the top of page 1: the logo (the user's, else Cesvu's) and the report name. Omitted = none. */
+	header?: ReportHeader;
 	generatedAtDisplay: string;
 }
 
@@ -286,6 +299,8 @@ export interface BenfordBuildRequest {
 	pageSize: 'Letter' | 'A4';
 	/** Print the small Cesvu credit in every footer (default true). */
 	branding?: boolean;
+	/** Header block at the top of page 1: the logo (the user's, else Cesvu's) and the report name. Omitted = none. */
+	header?: ReportHeader;
 	generatedAtDisplay: string;
 }
 
@@ -315,6 +330,8 @@ export interface ContractBuildRequest {
 	pageSize: 'Letter' | 'A4';
 	/** Print the small Cesvu credit in every footer (default true). */
 	branding?: boolean;
+	/** Header block at the top of page 1: the logo (the user's, else Cesvu's) and the report name. Omitted = none. */
+	header?: ReportHeader;
 	generatedAtDisplay: string;
 	/** Original file bytes — used only for the SHA-256 footer hash. */
 	fileBytes: ArrayBuffer;
@@ -346,6 +363,8 @@ export interface PlaybookBuildRequest {
 	pageSize: 'Letter' | 'A4';
 	/** Print the small Cesvu credit in every footer (default true). */
 	branding?: boolean;
+	/** Header block at the top of page 1: the logo (the user's, else Cesvu's) and the report name. Omitted = none. */
+	header?: ReportHeader;
 	generatedAtDisplay: string;
 	fileBytes: ArrayBuffer;
 }
@@ -375,6 +394,8 @@ export interface KeyFactsBuildRequest {
 	pageSize: 'Letter' | 'A4';
 	/** Print the small Cesvu credit in every footer (default true). */
 	branding?: boolean;
+	/** Header block at the top of page 1: the logo (the user's, else Cesvu's) and the report name. Omitted = none. */
+	header?: ReportHeader;
 	generatedAtDisplay: string;
 	fileBytes: ArrayBuffer;
 }
@@ -400,6 +421,8 @@ interface DocumentNotesRequestBase {
 	pageSize: 'Letter' | 'A4';
 	/** Print the small Cesvu credit in every footer (default true). */
 	branding?: boolean;
+	/** Header block at the top of page 1: the logo (the user's, else Cesvu's) and the report name. Omitted = none. */
+	header?: ReportHeader;
 	generatedAtDisplay: string;
 	/** Original, uncapped file bytes — used only for the SHA-256 footer hash. */
 	fileBytes: ArrayBuffer;
@@ -710,6 +733,7 @@ export async function buildReport(
 	const pdfInput: ReportPdfInput = {
 		title: request.title,
 		branding: request.branding,
+		header: request.header,
 		disclaimer: reportDisclaimer('general'),
 		fileName: request.fileName,
 		generatedAtDisplay: request.generatedAtDisplay,
@@ -774,6 +798,7 @@ export async function buildColumnVisualReport(
 		{
 			title: request.title,
 			branding: request.branding,
+			header: request.header,
 			fileName: request.fileName,
 			generatedAtDisplay: request.generatedAtDisplay,
 			sha256Full,
@@ -820,6 +845,7 @@ export async function buildCellCommentaryReport(
 	const pdfInput: ReportPdfInput = {
 		title: request.title,
 		branding: request.branding,
+		header: request.header,
 		fileName: request.fileName,
 		generatedAtDisplay: request.generatedAtDisplay,
 		sha256Full,
@@ -886,6 +912,7 @@ export async function buildDuplicationReport(
 	const pdfInput: ReportPdfInput = {
 		title: request.title,
 		branding: request.branding,
+		header: request.header,
 		disclaimer: reportDisclaimer('general'),
 		fileName: request.fileName,
 		generatedAtDisplay: request.generatedAtDisplay,
@@ -957,6 +984,7 @@ export async function buildOutlierReport(
 	const pdfInput: ReportPdfInput = {
 		title: request.title,
 		branding: request.branding,
+		header: request.header,
 		disclaimer: reportDisclaimer('general'),
 		fileName: request.fileName,
 		generatedAtDisplay: request.generatedAtDisplay,
@@ -1047,6 +1075,7 @@ export async function buildTextAnalysisReport(
 	const pdfInput: ReportPdfInput = {
 		title: request.title,
 		branding: request.branding,
+		header: request.header,
 		disclaimer: reportDisclaimer('text'),
 		fileName: request.fileName,
 		generatedAtDisplay: request.generatedAtDisplay,
@@ -1126,6 +1155,7 @@ export async function buildBenfordReport(
 	const pdfInput: ReportPdfInput = {
 		title: request.title,
 		branding: request.branding,
+		header: request.header,
 		disclaimer: reportDisclaimer('benford'),
 		fileName: request.fileName,
 		generatedAtDisplay: request.generatedAtDisplay,
@@ -1198,6 +1228,7 @@ export async function buildContractReport(
 	const pdfInput: ReportPdfInput = {
 		title: request.title,
 		branding: request.branding,
+		header: request.header,
 		disclaimer: reportDisclaimer('general'),
 		fileName: request.fileName,
 		generatedAtDisplay: request.generatedAtDisplay,
@@ -1258,6 +1289,7 @@ export async function buildPlaybookReport(
 	const pdfInput: ReportPdfInput = {
 		title: request.title,
 		branding: request.branding,
+		header: request.header,
 		disclaimer: reportDisclaimer('general'),
 		fileName: request.fileName,
 		generatedAtDisplay: request.generatedAtDisplay,
@@ -1320,6 +1352,7 @@ export async function buildKeyFactsReport(
 	const pdfInput: ReportPdfInput = {
 		title: request.title,
 		branding: request.branding,
+		header: request.header,
 		disclaimer: reportDisclaimer('general'),
 		fileName: request.fileName,
 		generatedAtDisplay: request.generatedAtDisplay,
@@ -1396,6 +1429,8 @@ export async function buildDocumentNotesReport(
 						'Content: Original pages with notes marked in place',
 						`SHA-256: ${sha256Full}`
 					],
+					branding: request.branding,
+					header: request.header,
 					pageSize: request.pageSize,
 					sourceBytes: request.fileBytes,
 					placements: request.placements,
@@ -1413,6 +1448,7 @@ export async function buildDocumentNotesReport(
 				{
 					title: request.title,
 					branding: request.branding,
+					header: request.header,
 					fileName: request.fileName,
 					generatedAtDisplay: request.generatedAtDisplay,
 					sha256Full,
@@ -1437,6 +1473,7 @@ export async function buildDocumentNotesReport(
 			{
 				title: request.title,
 				branding: request.branding,
+				header: request.header,
 				fileName: request.fileName,
 				generatedAtDisplay: request.generatedAtDisplay,
 				sha256Full,
@@ -1459,6 +1496,7 @@ export async function buildDocumentNotesReport(
 	const pdfInput: ReportPdfInput = {
 		title: request.title,
 		branding: request.branding,
+		header: request.header,
 		fileName: request.fileName,
 		generatedAtDisplay: request.generatedAtDisplay,
 		sha256Full,

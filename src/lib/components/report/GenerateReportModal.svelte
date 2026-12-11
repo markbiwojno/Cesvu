@@ -21,6 +21,7 @@
 	import { buildReportSource } from '$lib/report/report-source.js';
 	import { workspace } from '$lib/stores/workspace.svelte.js';
 	import BrandingCheckbox from './BrandingCheckbox.svelte';
+	import ReportHeaderOptions from './ReportHeaderOptions.svelte';
 	import {
 		generateReport,
 		generateColumnVisualReport,
@@ -492,6 +493,19 @@
 		| null = null;
 	let visualResult = $state<GenerateColumnVisualResult | null>(null);
 
+	/**
+	 * The header option every report request carries: whether to draw it, and the user's own logo
+	 * (the Cesvu logo is used when there is none). The logo bytes are copied so the worker never
+	 * takes the bytes the settings keep.
+	 */
+	function reportHeaderOption(): { show: boolean; logo?: { bytes: Uint8Array; format: 'png' | 'jpg' } } {
+		const logo = workspace.reportLogo;
+		return {
+			show: workspace.reportHeader,
+			logo: logo ? { bytes: logo.bytes.slice(), format: logo.format } : undefined
+		};
+	}
+
 	async function generate() {
 		if (!workbook || !selectedSheetName) return;
 		const file = workspace.file;
@@ -518,6 +532,7 @@
 				detail,
 				pageSize,
 				branding: workspace.reportBranding,
+				header: reportHeaderOption(),
 				generatedAtDisplay: new Date().toLocaleString()
 			};
 			const handle = generateReport(request, (progress) => {
@@ -597,6 +612,7 @@
 					title: `${file.name} — Column Visual Analysis`,
 					pageSize,
 					branding: workspace.reportBranding,
+					header: reportHeaderOption(),
 					generatedAtDisplay: new Date().toLocaleString(),
 					fileBytes: file.rawContent,
 					columns
@@ -645,6 +661,7 @@
 					title: `${file.name} — Cell Commentary Report`,
 					pageSize,
 					branding: workspace.reportBranding,
+					header: reportHeaderOption(),
 					generatedAtDisplay: new Date().toLocaleString(),
 					fileBytes: file.rawContent,
 					section
@@ -693,6 +710,7 @@
 					detail: duplicationDetail,
 					pageSize,
 					branding: workspace.reportBranding,
+					header: reportHeaderOption(),
 					generatedAtDisplay: new Date().toLocaleString()
 				},
 				(progress) => {
@@ -738,6 +756,7 @@
 					detail: outlierDetail,
 					pageSize,
 					branding: workspace.reportBranding,
+					header: reportHeaderOption(),
 					generatedAtDisplay: new Date().toLocaleString()
 				},
 				(progress) => {
@@ -801,6 +820,7 @@
 						.filter(Boolean),
 					pageSize,
 					branding: workspace.reportBranding,
+					header: reportHeaderOption(),
 					generatedAtDisplay: new Date().toLocaleString()
 				},
 				(progress) => {
@@ -845,6 +865,7 @@
 					detail: benfordDetail,
 					pageSize,
 					branding: workspace.reportBranding,
+					header: reportHeaderOption(),
 					generatedAtDisplay: new Date().toLocaleString()
 				},
 				(progress) => {
@@ -892,6 +913,7 @@
 					notes,
 					pageSize,
 					branding: workspace.reportBranding,
+					header: reportHeaderOption(),
 					generatedAtDisplay: new Date().toLocaleString(),
 					fileBytes: file.rawContent
 				},
@@ -961,6 +983,7 @@
 					charts: playbookCharts,
 					pageSize,
 					branding: workspace.reportBranding,
+					header: reportHeaderOption(),
 					generatedAtDisplay: new Date().toLocaleString(),
 					fileBytes: file.rawContent
 				},
@@ -1015,6 +1038,7 @@
 					charts: keyFactsCharts,
 					pageSize,
 					branding: workspace.reportBranding,
+					header: reportHeaderOption(),
 					generatedAtDisplay: new Date().toLocaleString(),
 					fileBytes: file.rawContent
 				},
@@ -1081,6 +1105,7 @@
 				title: `${file.name} — Document Notes Report`,
 				pageSize,
 				branding: workspace.reportBranding,
+				header: reportHeaderOption(),
 				generatedAtDisplay: new Date().toLocaleString(),
 				fileBytes: file.rawContent
 			};
@@ -1511,6 +1536,7 @@
 				</select>
 			</label>
 
+			<ReportHeaderOptions />
 			<BrandingCheckbox />
 		</div>
 	{:else if phase === 'cell-commentary-options'}
@@ -1579,6 +1605,7 @@
 				</select>
 			</label>
 
+			<ReportHeaderOptions />
 			<BrandingCheckbox />
 		</div>
 	{:else if phase === 'duplication-options'}
@@ -1653,6 +1680,7 @@
 				</select>
 			</label>
 
+			<ReportHeaderOptions />
 			<BrandingCheckbox />
 		</div>
 
@@ -1725,6 +1753,7 @@
 				</select>
 			</label>
 
+			<ReportHeaderOptions />
 			<BrandingCheckbox />
 		</div>
 
@@ -1808,6 +1837,7 @@
 				</select>
 			</label>
 
+			<ReportHeaderOptions />
 			<BrandingCheckbox />
 		</div>
 
@@ -1883,6 +1913,7 @@
 				</select>
 			</label>
 
+			<ReportHeaderOptions />
 			<BrandingCheckbox />
 		</div>
 	{:else if phase === 'contract-options'}
@@ -1908,6 +1939,7 @@
 				</select>
 			</label>
 
+			<ReportHeaderOptions />
 			<BrandingCheckbox />
 		</div>
 	{:else if phase === 'playbook-search-options'}
@@ -1971,6 +2003,7 @@
 				</select>
 			</label>
 
+			<ReportHeaderOptions />
 			<BrandingCheckbox />
 
 			<p class="text-xs text-gray-500 dark:text-gray-400">
@@ -2008,6 +2041,7 @@
 				</select>
 			</label>
 
+			<ReportHeaderOptions />
 			<BrandingCheckbox />
 
 			<p class="text-xs text-gray-500 dark:text-gray-400">
@@ -2106,6 +2140,7 @@
 				</select>
 			</label>
 
+			<ReportHeaderOptions />
 			<BrandingCheckbox />
 		</div>
 	{:else if phase === 'options'}
@@ -2200,6 +2235,7 @@
 				</label>
 		</div>
 
+		<ReportHeaderOptions />
 		<BrandingCheckbox />
 
 			</div>

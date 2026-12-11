@@ -29,7 +29,7 @@ export async function drawLedgerReport(
 	const cur = settings.currency;
 	const money = (n: number | null) => formatMoney(n, cur);
 	const Party = party === 'customer' ? 'Customer' : 'Vendor';
-	const brand: Brand = await createBrand(fonts.regular, fonts.bold, { pageSize: settings.pageSize, orientation: settings.orientation, logo: settings.logo, branding: settings.branding });
+	const brand: Brand = await createBrand(fonts.regular, fonts.bold, { pageSize: settings.pageSize, orientation: settings.orientation, logo: settings.logo, branding: settings.branding, header: settings.header });
 
 	// ---- locked: cover (with the as-of date) + headline figures ----
 	let c: Cursor = drawCover(brand, identity);

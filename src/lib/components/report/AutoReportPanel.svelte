@@ -13,12 +13,12 @@
 	import { onMount, onDestroy } from 'svelte';
 	import { workspace } from '$lib/stores/workspace.svelte.js';
 	import BrandingCheckbox from './BrandingCheckbox.svelte';
+	import ReportHeaderOptions from './ReportHeaderOptions.svelte';
 	import { createAutoClient, type AutoClient } from '$lib/report/auto/auto-client.js';
 	import type { AutoSheetInfo, UiPreview } from '$lib/report/auto/auto-service.js';
 	import type { Mapping } from '$lib/report/auto/data-quality.js';
 	import { ALL_SECTIONS, SECTION_LABELS, type ReportSettings, type SectionToggles } from '$lib/report/auto/settings.js';
 	import { CURRENCIES, DEFAULT_CURRENCY, formatDate } from '$lib/report/auto/format.js';
-	import { sniffImageFormat, MAX_LOGO_BYTES } from '$lib/report/auto/image-format.js';
 	import { listTemplates, buildTemplate, TEMPLATE_MIME, type TemplateInfo } from '$lib/report/auto/templates.js';
   import type { AutoPanelState } from '$lib/report/auto/panel-state.js';
 
@@ -51,8 +51,6 @@
 	let periodOverride = $state('');
 	let asOfText = $state('');
 	let sections = $state<SectionToggles>({ ...ALL_SECTIONS });
-	let logo = $state<{ name: string; bytes: Uint8Array; format: 'png' | 'jpg' } | null>(null);
-	let logoProblem = $state('');
 
 	const keyOf = (p: { sheetIndex: number; reportId: string }) => p.sheetIndex + ':' + p.reportId;
 	const selected = $derived(previews.find((p) => keyOf(p) === selectedKey) ?? null);
@@ -70,8 +68,9 @@
 			periodOverride: periodOverride.trim() === '' ? undefined : periodOverride.trim(),
 			sections: { ...sections },
 			asOf: asOfMs,
-			logo: logo ? { bytes: logo.bytes, format: logo.format } : undefined,
-			branding: workspace.reportBranding
+			logo: workspace.reportLogo ? { bytes: workspace.reportLogo.bytes.slice(), format: workspace.reportLogo.format } : undefined,
+			branding: workspace.reportBranding,
+			header: workspace.reportHeader
 		};
 	}
 
@@ -142,26 +141,6 @@
 		const next = { ...overrides };
 		delete next[keyOf(selected)];
 		overrides = next;
-	}
-
-	async function chooseLogo(e: Event) {
-		logoProblem = '';
-		const input = e.currentTarget as HTMLInputElement;
-		const f = input.files?.[0];
-		if (!f) return;
-		if (f.size > MAX_LOGO_BYTES) {
-			logoProblem = 'That image is larger than 2 MB.';
-			input.value = '';
-			return;
-		}
-		const bytes = new Uint8Array(await f.arrayBuffer());
-		const format = sniffImageFormat(bytes);
-		if (!format) {
-			logoProblem = 'Only PNG and JPG images can be used.';
-			input.value = '';
-			return;
-		}
-		logo = { name: f.name, bytes, format };
 	}
 
 	// Example workbooks, one per report. Built here from the report catalog, so they always match what detection looks for.
@@ -446,15 +425,7 @@
 						<p class="mt-1 text-xs text-gray-500 dark:text-gray-400">The report details, key figures and page numbers are always included.</p>
 					</div>
 
-					<div>
-						<span class="text-xs text-gray-600 dark:text-gray-400">Company logo (PNG or JPG, optional)</span>
-						<div class="mt-1 flex items-center gap-2">
-							<input type="file" accept="image/png,image/jpeg" onchange={chooseLogo} class="text-xs" />
-							{#if logo}<button onclick={() => (logo = null)} class="text-xs underline text-gray-500">Remove {logo.name}</button>{/if}
-						</div>
-						{#if logoProblem}<p class="text-xs text-red-600 dark:text-red-300">{logoProblem}</p>{/if}
-						{#if !logo}<p class="text-xs text-gray-500 dark:text-gray-400">The Cesvu logo is used when none is added, unless the Cesvu credit below is switched off.</p>{/if}
-					</div>
+					<ReportHeaderOptions />
 
 					<BrandingCheckbox />
 				</div>

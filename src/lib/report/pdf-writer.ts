@@ -24,6 +24,7 @@ import { PDFDocument, rgb, degrees, type PDFFont, type PDFPage } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import { CREDIT_TEXT } from './disclaimer.js';
 import { drawCredit, creditWidth as creditLineWidth } from './pdf-link.js';
+import { drawReportHeader, type ReportHeader } from './report-header.js';
 import { buildCoverageSet, sanitizeForFont } from './font-coverage.js';
 import { layoutWordCloud } from './word-cloud.js';
 import {
@@ -186,6 +187,8 @@ export interface ReportPdfInput {
 	warnings: string[];
 	pageSize: 'Letter' | 'A4';
 	sections: ReportTableSection[];
+	/** Header block (logo, report name, rule) at the top of page 1. Omitted = none. */
+	header?: ReportHeader;
 	/** Optional charts, drawn after the summary block and before the tables. */
 	visuals?: ReportVisuals;
 	/** Let a table section continue on the same page when it fits (default: every section starts a fresh page). */
@@ -999,7 +1002,8 @@ export async function buildReportPdf(
 
 	let cursor = newPage();
 
-	// ── Page 1: title + compact settings block + KPI header + warnings ──────
+	// ── Page 1: header + title + compact settings block + KPI header + warnings ──────
+	await drawReportHeader(doc, cursor, input.header, input.title, regular, contentWidth);
 	drawTitle(cursor, input.title, bold, contentWidth);
 	drawDisclaimerBlock(cursor, regular, contentWidth, input.disclaimer?.full);
 
@@ -1320,6 +1324,8 @@ export interface ColumnVisualPdfInput {
 	sha256Full: string;
 	pageSize: 'Letter' | 'A4';
 	columns: ColumnVisualInput[];
+	/** Header block (logo, report name, rule) at the top of page 1. Omitted = none. */
+	header?: ReportHeader;
 	disclaimer?: { full: string; short: string };
 	/** Print the small "Generated with Cesvu" credit in every footer. Omitted = on. */
 	branding?: boolean;
@@ -1363,6 +1369,7 @@ export async function buildColumnVisualPdf(
 	};
 
 	let cursor = newPage();
+	await drawReportHeader(doc, cursor, input.header, input.title, regular, contentWidth);
 	drawTitle(cursor, input.title, bold, contentWidth);
 	drawDisclaimerBlock(cursor, regular, contentWidth, input.disclaimer?.full);
 
@@ -1531,6 +1538,8 @@ export interface DocumentNotesPdfInput {
 	settingsLines: string[];
 	/** Print the small "Generated with Cesvu" credit in every footer. Omitted = on. */
 	branding?: boolean;
+	/** Header block (logo, report name, rule) at the top of page 1. Omitted = none. */
+	header?: ReportHeader;
 	pageSize: 'Letter' | 'A4';
 	segments: DocumentSegment[];
 	notes: NoteListEntry[];
@@ -1668,6 +1677,7 @@ export async function buildDocumentNotesPdf(
 	let cursor = newPage();
 
 	// ── Title + settings ───────────────────────────────────────────────
+	await drawReportHeader(doc, cursor, input.header, title, regular, contentWidth);
 	drawTitle(cursor, title, bold, contentWidth);
 	const settings = input.settingsLines.map(s);
 	if (settings.length > 0) {
@@ -1843,6 +1853,10 @@ export interface PdfNotesOverlayInput {
 	notes: NoteListEntry[];
 	/** Horizontal tag position: the exact spot (default) or the left page margin. */
 	tagPlacement?: PdfTagPlacementMode;
+	/** Print the small "Generated with Cesvu.com" credit in the footer of the inserted notes pages (never on the user's own pages). Omitted = on. */
+	branding?: boolean;
+	/** Header block on the first inserted notes page (never on the user's own pages). Omitted = none. */
+	header?: ReportHeader;
 }
 
 export interface PdfNotesOverlayResult {
@@ -2066,6 +2080,8 @@ export async function buildPdfNotesOverlay(
 	};
 	let cursor = newPage();
 
+	// The header goes on the first inserted notes page only, so the user's own pages stay untouched.
+	await drawReportHeader(doc, cursor, input.header, s(input.title), regular, contentWidth);
 	drawTitle(cursor, s(input.title), bold, contentWidth);
 	const settings = input.settingsLines.map(s);
 	if (settings.length > 0) {
@@ -2090,7 +2106,7 @@ export async function buildPdfNotesOverlay(
 		` · SHA-256 ${input.sha256Full.slice(0, 12)} · Generated ${input.generatedAtDisplay}`
 	);
 	front.forEach((p, idx) => {
-		drawFooterOnPage(p.page, footerName, footerDetail, `Notes ${idx + 1} of ${front.length}`, regular);
+		drawFooterOnPage(p.page, footerName, footerDetail, `Notes ${idx + 1} of ${front.length}`, regular, undefined, creditFor(input.branding));
 	});
 
 	const bytes = await doc.save();

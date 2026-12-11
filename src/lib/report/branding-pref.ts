@@ -35,3 +35,22 @@ export function saveReportBranding(on: boolean, storage: StorageLike | null = de
 		/* storage full or blocked: keep the in-memory choice */
 	}
 }
+export const HEADER_PREF_KEY = 'cesvu_report_header';
+
+/** The saved header choice: false only when the user switched it off. */
+export function loadReportHeader(storage: StorageLike | null = defaultStorage()): boolean {
+	try {
+		return storage?.getItem(HEADER_PREF_KEY) !== 'off';
+	} catch {
+		return true;
+	}
+}
+
+/** Remember the header choice. Never throws. */
+export function saveReportHeader(on: boolean, storage: StorageLike | null = defaultStorage()): void {
+	try {
+		storage?.setItem(HEADER_PREF_KEY, on ? 'on' : 'off');
+	} catch {
+		/* storage full or blocked: keep the in-memory choice */
+	}
+}

@@ -64,8 +64,10 @@ export interface BrandOptions {
 	pageSize: PageSize;
 	orientation: Orientation;
 	logo?: BrandLogo;
-	/** Cesvu credit in the footer and Cesvu logo on the cover (default true). */
+	/** Cesvu credit in the footer (default true). */
 	branding?: boolean;
+	/** Logo and "Automated Report" label at the top of the cover (default true). Independent of `branding`. */
+	header?: boolean;
 }
 
 export interface Brand {
@@ -80,8 +82,10 @@ export interface Brand {
 	/** Sanitise text for the font (counts replacements). */
 	s: (text: string) => string;
 	logoImage: PDFImage | null;
-	/** False when the user switched the Cesvu credit and app logo off. */
+	/** False when the user switched the Cesvu footer credit off. */
 	branding: boolean;
+	/** False when the user switched the cover header (logo and label) off. */
+	header: boolean;
 	pages: PDFPage[];
 }
 
@@ -118,7 +122,7 @@ export async function createBrand(
 		}
 	}
 	const { w, h } = pageDimensions(options.pageSize, options.orientation);
-	return { doc, regular, bold, pageWidth: w, pageHeight: h, contentWidth: w - MARGIN * 2, replaced: () => replacedCount, s, logoImage, branding: options.branding !== false, pages: [] };
+	return { doc, regular, bold, pageWidth: w, pageHeight: h, contentWidth: w - MARGIN * 2, replaced: () => replacedCount, s, logoImage, branding: options.branding !== false, header: options.header !== false, pages: [] };
 }
 
 /** Draw the logo (uploaded image or the app logo) inside a box, keeping its shape. Returns the drawn width. */
@@ -231,10 +235,11 @@ export function noteBox(brand: Brand, c: Cursor, lines: string[], tone: 'warn' |
 */
 export function drawCover(brand: Brand, id: ReportIdentity): Cursor {
 	const c = newPage(brand);
-	// With branding off the Cesvu logo goes, but a logo the user uploaded stays (it is theirs).
-	const showLogo = brand.branding || brand.logoImage !== null;
-	const logoW = showLogo ? drawLogo(brand, c.page, MARGIN, c.y, 90, 26) : 0;
-	c.page.drawText(brand.s('Automated Report'), { x: MARGIN + (showLogo ? logoW + 10 : 0), y: c.y - 16, size: SIZES.small, font: brand.regular, color: COLORS.muted });
+	// The header (logo + label) has its own switch. The logo is the user's upload, else the Cesvu logo.
+	if (brand.header) {
+		const logoW = drawLogo(brand, c.page, MARGIN, c.y, 90, 26);
+		c.page.drawText(brand.s('Automated Report'), { x: MARGIN + logoW + 10, y: c.y - 16, size: SIZES.small, font: brand.regular, color: COLORS.muted });
+	}
 	drawCoverDisclaimer(brand, c.page, c.y);
 	c.y -= 38;
 	c.page.drawRectangle({ x: MARGIN, y: c.y, width: brand.contentWidth, height: 3, color: COLORS.brand });

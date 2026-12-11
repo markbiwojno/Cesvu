@@ -252,6 +252,6 @@ describe('long filename: Document Notes reports', () => {
 		const foot = front.filter((i) => i.baseline < MARGIN + 20);
 		const label = foot.find((i) => /^Notes \d+ of \d+$/.test(i.str))!;
 		expect(label).toBeDefined();
-		for (const piece of foot.filter((i) => i !== label)) expect(piece.right).toBeLessThan(label.left);
+		for (const piece of foot.filter((i) => i !== label && Math.abs(i.baseline - label.baseline) < 2)) expect(piece.right).toBeLessThan(label.left);
 	});
 });
