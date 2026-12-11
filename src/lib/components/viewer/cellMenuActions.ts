@@ -37,6 +37,12 @@ export interface MenuTarget {
 	/** Column order — needed to serialize a row as TSV in header order. */
 	columns: string[];
 	sheet?: string;
+	/**
+	 * Text to COPY instead of the row's shown text, by column. Set only for a date cell that is
+	 * currently expanded to its full date-time, so Copy / Copy row give what is on screen. Every
+	 * other action (filter, note, context) keeps using the shown value.
+	 */
+	copyOverrides?: Record<string, string>;
 }
 
 /**
@@ -88,8 +94,8 @@ function cellToString(v: unknown): string {
 }
 
 /** Serialize a row as a tab-separated line in header (column) order. */
-function rowToTSV(row: Record<string, unknown>, columns: string[]): string {
-	return columns.map((c) => cellToString(row[c])).join('\t');
+function rowToTSV(row: Record<string, unknown>, columns: string[], overrides?: Record<string, string>): string {
+	return columns.map((c) => overrides?.[c] ?? cellToString(row[c])).join('\t');
 }
 
 // ── Group 1: Copy ───────────────────────────────────────────────────────────
@@ -97,19 +103,19 @@ function rowToTSV(row: Record<string, unknown>, columns: string[]): string {
 /** "Copy" — copies the primary text for the target (value / column / row). */
 export function copyPrimary(t: MenuTarget): void {
 	if (t.kind === 'cell') {
-		void copyText(cellToString(t.value));
+		void copyText((t.column !== undefined ? t.copyOverrides?.[t.column] : undefined) ?? cellToString(t.value));
 	} else if (t.kind === 'column') {
 		void copyText(t.column ?? '');
 	} else {
 		// row header → copy the whole row (TSV)
-		void copyText(t.rowData ? rowToTSV(t.rowData, t.columns) : '', 'Copied row');
+		void copyText(t.rowData ? rowToTSV(t.rowData, t.columns, t.copyOverrides) : '', 'Copied row');
 	}
 }
 
 /** "Copy row" — always the tab-separated row. Disabled for column headers. */
 export function copyRow(t: MenuTarget): void {
 	if (!t.rowData) return;
-	void copyText(rowToTSV(t.rowData, t.columns), 'Copied row');
+	void copyText(rowToTSV(t.rowData, t.columns, t.copyOverrides), 'Copied row');
 }
 
 // ── Group 2: Act ──────────────────────────────────────────────────────────────

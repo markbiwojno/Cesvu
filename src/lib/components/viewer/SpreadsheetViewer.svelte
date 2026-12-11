@@ -1,4 +1,4 @@
-<script lang="ts">
+﻿<script lang="ts">
 	/**
 	 * SpreadsheetViewer.svelte — viewer for the NON-streaming workbook path
 	 * (parseCsv / parseExcel → workspace.setWorkbook).
@@ -32,6 +32,15 @@ import { tick } from 'svelte';
 	import type { ColumnProfile } from '$lib/types.js';
 import { evaluate as evalFilterTree, describeFilter } from '$lib/pipeline/filter.js';
 	import { matchesValue } from '$lib/pipeline/valueMatch.js';
+	import {
+		type ExpandedCell,
+		fullValueFor,
+		isExpanded,
+		cellText,
+		toggleExpanded,
+		copyOverridesFor,
+		afterClick
+	} from './date-expand.js';
 	import {
 		ROW_HEIGHT,
 		keyScrollTarget,
@@ -84,6 +93,17 @@ import { evaluate as evalFilterTree, describeFilter } from '$lib/pipeline/filter
 	}
 	function selectRow(rowIndex: number, rowData: Record<string, unknown>) {
 		workspace.setSelection({ type: 'row', label: `Row ${rowIndex + 1}`, data: { rowIndex, rowData, sheet: sheet?.name } });
+	}
+	// Double-click a date cell whose format hides the time to show its full MM/DD/YYYY HH:MM:SS value
+	// (Sheet.fullValues). Tracked by the row's stable original index (__rowIdx__) + column, so it stays
+	// on the right cell through sort and filter. Cleared by another click, Escape, a sort/filter change
+	// or a sheet switch.
+	let expandedCell = $state<ExpandedCell | null>(null);
+	function onCellDblClick(e: MouseEvent, rowOrigIdx: number, col: string) {
+		e.stopPropagation();
+		const next = toggleExpanded(expandedCell, rowOrigIdx, col, fullValueFor(sheet?.fullValues, rowOrigIdx, col));
+		if (next !== expandedCell) window.getSelection()?.removeAllRanges(); // drop the word the double-click selected
+		expandedCell = next;
 	}
 	function selectCell(col: string, rowIndex: number, value: unknown) {
 		workspace.setSelection({ type: 'cell', label: `${labelize(col)} · Row ${rowIndex + 1}`, data: { column: col, rowIndex, value, sheet: sheet?.name } });
@@ -391,6 +411,7 @@ import { evaluate as evalFilterTree, describeFilter } from '$lib/pipeline/filter
 	 * so stepping from a derived "current row" shifted the view by half a page.
 	 */
 	function handleWindowKeydown(e: KeyboardEvent) {
+		if (e.key === 'Escape' && expandedCell) expandedCell = null;
 		if (!scrollEl || totalBuffered === 0 || e.defaultPrevented) return;
 		if (e.ctrlKey || e.metaKey || e.altKey) return;
 		// Only act while THIS table is on screen and the user isn't typing in a
@@ -496,6 +517,7 @@ import { evaluate as evalFilterTree, describeFilter } from '$lib/pipeline/filter
 	$effect(() => {
 		if (sheet && sheet.name !== lastSheet) {
 			lastSheet = sheet.name;
+			expandedCell = null;
 			windowStart = 0;
 			workspace.clearActiveSort();
 			workspace.clearActiveFilter();
@@ -521,6 +543,7 @@ import { evaluate as evalFilterTree, describeFilter } from '$lib/pipeline/filter
 	$effect(() => {
 		void workspace.activeFilter;
 		void workspace.activeSort;
+		expandedCell = null;
 		windowStart = 0;
 		if (scrollEl) scrollEl.scrollTop = 0;
 	});
@@ -992,19 +1015,23 @@ import { evaluate as evalFilterTree, describeFilter } from '$lib/pipeline/filter
 							>
 								<td
 									class="px-2 py-1.5 text-center text-gray-400 dark:text-gray-700 border-r border-gray-100 dark:border-slate-900 select-none group-hover:text-gray-500 tabular-nums"
-									oncontextmenu={(e) => openMenu(e, { kind: 'row', rowIndex: absIdx, rowData: row as Record<string, unknown>, columns, sheet: sheet?.name })}
+									oncontextmenu={(e) => openMenu(e, { kind: 'row', rowIndex: absIdx, rowData: row as Record<string, unknown>, columns, sheet: sheet?.name, copyOverrides: copyOverridesFor(expandedCell, sheet?.fullValues, rowOrigIdx) })}
 								>
 									{absIdx + 1}
 								</td>
 								{#each columns as col}
 									{@const cellNotes = cellNoteCounts.get(`${col}\0${rowOrigIdx}`) ?? 0}
 									{@const isHighlightedCell = highlightKey === `${col}\0${absIdx}`}
+									{@const cellFull = fullValueFor(sheet?.fullValues, rowOrigIdx, col)}
+									{@const cellExpanded = isExpanded(expandedCell, rowOrigIdx, col)}
 									<td
 										class="px-3 py-1.5 text-gray-700 dark:text-gray-300 whitespace-nowrap {selectedColumn === col ? 'bg-blue-50 dark:bg-blue-950/20' : ''} {isHighlightedCell ? 'cell-highlight' : ''} relative"
-										onclick={(e) => { e.stopPropagation(); selectCell(col, absIdx, (row as Record<string, unknown>)[col]); }}
-										oncontextmenu={(e) => openMenu(e, { kind: 'cell', column: col, value: (row as Record<string, unknown>)[col], rowIndex: absIdx, rowData: row as Record<string, unknown>, columns, sheet: sheet?.name })}
+										onclick={(e) => { e.stopPropagation(); expandedCell = afterClick(expandedCell, rowOrigIdx, col); selectCell(col, absIdx, (row as Record<string, unknown>)[col]); }}
+										ondblclick={(e) => onCellDblClick(e, rowOrigIdx, col)}
+										title={cellFull ? (cellExpanded ? 'Double-click to show the date only' : 'Double-click to show the full date and time') : undefined}
+										oncontextmenu={(e) => openMenu(e, { kind: 'cell', column: col, value: (row as Record<string, unknown>)[col], rowIndex: absIdx, rowData: row as Record<string, unknown>, columns, sheet: sheet?.name, copyOverrides: copyOverridesFor(expandedCell, sheet?.fullValues, rowOrigIdx) })}
 									>
-										{(row as Record<string, unknown>)[col] ?? ''}
+										{cellText((row as Record<string, unknown>)[col], cellFull, cellExpanded)}
 										{#if showCellPins && cellNotes > 0}
 											{@const cellFirstId = cellNoteFirstId.get(`${col}\0${rowOrigIdx}`)}
 											{@const cellPaneNum = cellNotePaneNumber.get(`${col}\0${rowOrigIdx}`)}

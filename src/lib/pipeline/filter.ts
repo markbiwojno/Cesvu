@@ -167,6 +167,16 @@ function toDate(v: string): Date | null {
 
 
 function matchLeaf(leaf: FilterLeaf, row: Record<string, unknown>, matchFn?: LeafMatchFn): boolean {
+	// '_any_' is the "All columns" sentinel. Test the leaf against every column of the row:
+	// a positive op matches if ANY column matches; 'neq' means "no column equals it", so it
+	// needs EVERY column to differ (negated conditions from the UI arrive as { not: leaf },
+	// which inverts the any-column result). A row that really has a column named '_any_' is
+	// left alone.
+	if (leaf.column === '_any_' && !('_any_' in row)) {
+		const per = (k: string) => matchLeaf({ ...leaf, column: k }, row, matchFn);
+		const keys = Object.keys(row);
+		return leaf.op === 'neq' ? keys.every(per) : keys.some(per);
+	}
 
 	// Fuzzy column resolution: if the exact column name isn't in the row,
 	// try normalized matching (strip spaces/underscores/hyphens).
@@ -233,8 +243,12 @@ function matchLeaf(leaf: FilterLeaf, row: Record<string, unknown>, matchFn?: Lea
 			const cd = toDate(cell);
 			const td = toDate(String(leaf.value ?? ''));
 			if (cd && td) {
-				const a = cd.getTime();
-				const b = td.getTime();
+				// A value with no time of day (what the date picker sends) means a whole calendar day, so a
+				// cell holding a date-time is compared by its day: "on or before 03/19/2028" includes
+				// 03/19/2028 20:08:02, and "after 03/19/2028" does not.
+				const dayOnly = !/\d{1,2}:\d{2}/.test(String(leaf.value ?? ''));
+				const a = dayOnly ? new Date(cd.getFullYear(), cd.getMonth(), cd.getDate()).getTime() : cd.getTime();
+				const b = dayOnly ? new Date(td.getFullYear(), td.getMonth(), td.getDate()).getTime() : td.getTime();
 				if (leaf.op === 'gt')  return a > b;
 				if (leaf.op === 'gte') return a >= b;
 				if (leaf.op === 'lt')  return a < b;

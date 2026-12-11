@@ -24,6 +24,7 @@
 import type * as XLSX from 'xlsx';
 import type { Workbook, Sheet } from '../data/workbook.js';
 import { profileColumns } from '../pipeline/pipeline.js';
+import { formatDateCells, buildFullValues, type HiddenTime } from './excel-dates.js';
 import { MAX_DISPLAY_ROWS } from '../config.js';
 
 
@@ -84,7 +85,7 @@ async function parse(
 ): Promise<void> {
 	const XLSX = await import('xlsx');
 	const data = new Uint8Array(buffer);
-	const wb = XLSX.read(data, { type: 'array', cellFormula: true });
+	const wb = XLSX.read(data, { type: 'array', cellFormula: true, cellNF: true });
 
 	const sheets: Sheet[] = [];
 
@@ -98,6 +99,9 @@ async function parse(
 		});
 
 		const ws = wb.Sheets[sheetName];
+		// Show date cells as the workbook formats them, not as raw serial numbers.
+		const hiddenTimes: HiddenTime[] = [];
+		formatDateCells(XLSX, ws, hiddenTimes);
 		const matrix = XLSX.utils.sheet_to_json<unknown[]>(ws, {
 			header: 1,
 			defval: '',
@@ -149,6 +153,10 @@ async function parse(
 		// true count; isSampled flags the cap; fullProfile preserves full stats.
 		const isSampled = rows.length > MAX_DISPLAY_ROWS;
 		const displayRows = isSampled ? rows.slice(0, MAX_DISPLAY_ROWS) : rows;
+		// Full date-time text for cells whose shown text hides the time (double-click in the viewer).
+		const fullValues = buildFullValues(XLSX, ws, hiddenTimes, headers, rows.length);
+		const displayFullValues =
+			fullValues && isSampled ? fullValues.slice(0, MAX_DISPLAY_ROWS) : fullValues;
 		const displayFormulas =
 			formulas && isSampled ? formulas.slice(0, MAX_DISPLAY_ROWS) : formulas;
 
@@ -161,6 +169,7 @@ async function parse(
 		};
 		if (isSampled) sheet.isSampled = true;
 		if (displayFormulas) sheet.formulas = displayFormulas;
+		if (displayFullValues) sheet.fullValues = displayFullValues;
 		sheets.push(sheet);
 
 	}

@@ -56,6 +56,13 @@ export interface Sheet {
 	 * source format preserves formulas (e.g. .xlsx). CSV sheets never have this.
 	 */
 	formulas?: Record<string, string>[];
+	/**
+	 * Optional per-row map (keyed by header name) of the FULL date-time text for date cells whose
+	 * shown text hides the time of day (e.g. a cell formatted m/d/yy that holds 04:00:00). Sparse:
+	 * rows without such a cell are holes. The viewer shows the value when the cell is double-clicked;
+	 * filters, search and reports keep using the shown text in `rows`.
+	 */
+	fullValues?: Record<string, string>[];
 
 }
 
