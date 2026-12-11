@@ -199,7 +199,7 @@
 	{#if phase === 'options'}
 		<div class="space-y-4">
 			<p class="text-sm text-gray-700 dark:text-gray-300">
-				Choose what to include in the file.
+				Your notes and the document text are always included, so the recipient can pick up where you left off.
 			</p>
 
 			<!-- Every source-bearing type (PDF / DOCX / CSV / XLSX) INCLUDES the
@@ -221,11 +221,11 @@
 					</span>
 					<span class="block text-xs text-gray-500 dark:text-gray-400">
 						{#if includeSource}
-							The recipient can download the original {typeLabel} file.
+							The recipient also gets the original {typeLabel} file, so they have the full document alongside your notes.
 							{#if isTabular}They can also reopen it as an interactive table.{/if}
 						{:else}
-							The recipient gets the extracted text and analysis, but cannot download the
-							original {typeLabel} file{#if isTabular} or reopen the interactive table{/if}.
+							The recipient gets your notes and the extracted text only, not the original
+							{typeLabel} file{#if isTabular}, and cannot reopen the interactive table{/if}.
 						{/if}
 					</span>
 				</span>
