@@ -911,6 +911,7 @@
 	let playbookNotPresent = $state('');
 	let playbookPresent = $state('');
 	let playbookFuzziness = $state<Fuzziness>(DEFAULT_FUZZINESS);
+	let playbookCharts = $state(true);
 	let playbookResult = $state<GeneratePlaybookResult | null>(null);
 	const playbookNotPresentCount = $derived(parsePhraseList(playbookNotPresent).length);
 	const playbookPresentCount = $derived(parsePhraseList(playbookPresent).length);
@@ -948,6 +949,7 @@
 					notPresentText: playbookNotPresent,
 					presentText: playbookPresent,
 					fuzziness: playbookFuzziness,
+					charts: playbookCharts,
 					pageSize,
 					generatedAtDisplay: new Date().toLocaleString(),
 					fileBytes: file.rawContent
@@ -975,6 +977,7 @@
 	// ── Key Facts Report (document lens only) ────────────────────────────
 	// Dates, money amounts, percentages and durations found by fixed patterns and shown as written.
 	let keyFactKinds = $state<Set<FactKind>>(new Set(FACT_KINDS));
+	let keyFactsCharts = $state(true);
 	let keyFactsResult = $state<GenerateKeyFactsResult | null>(null);
 
 	function toggleKeyFactKind(kind: FactKind) {
@@ -999,6 +1002,7 @@
 					title: `${file.name} — Key Facts Report`,
 					pages: playbookPages(),
 					kinds: FACT_KINDS.filter((k) => keyFactKinds.has(k)),
+					charts: keyFactsCharts,
 					pageSize,
 					generatedAtDisplay: new Date().toLocaleString(),
 					fileBytes: file.rawContent
@@ -1925,6 +1929,14 @@
 				{/each}
 			</fieldset>
 
+			<label class="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-300">
+				<input type="checkbox" bind:checked={playbookCharts} class="mt-1 rounded border-gray-300 dark:border-slate-700" />
+				<span>
+					<span class="font-medium">Include charts</span>
+					<span class="block text-xs text-gray-500 dark:text-gray-400">The results at a glance, and the pages with the most flagged hits.</span>
+				</span>
+			</label>
+
 			<label class="block">
 				<span class="text-xs font-medium text-gray-700 dark:text-gray-300">Page size</span>
 				<select bind:value={pageSize} class="mt-1 w-full rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm px-2 py-1.5">
@@ -1951,6 +1963,14 @@
 					<p class="text-xs text-amber-700 dark:text-amber-300">Choose at least one.</p>
 				{/if}
 			</fieldset>
+
+			<label class="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-300">
+				<input type="checkbox" bind:checked={keyFactsCharts} class="mt-1 rounded border-gray-300 dark:border-slate-700" />
+				<span>
+					<span class="font-medium">Include charts</span>
+					<span class="block text-xs text-gray-500 dark:text-gray-400">Facts by kind, and the pages with the most facts.</span>
+				</span>
+			</label>
 
 			<label class="block">
 				<span class="text-xs font-medium text-gray-700 dark:text-gray-300">Page size</span>

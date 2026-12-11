@@ -151,11 +151,26 @@ export interface WordCloudSpec {
 	subtitle: string;
 	words: { text: string; weight: number; color: string }[];
 }
+/** A horizontal bar chart: one labelled bar per row, with the value written at the end of the bar. */
+export interface BarChartSpec {
+	title: string;
+	subtitle: string;
+	/**
+	 * One bar per row. A row with `segments` is a stacked bar: the segments are drawn left to right,
+	 * each as wide as its share of the row's value (zero-sized ones are skipped), and `value` is the
+	 * total written at the end. Without segments the bar is one block in `color`.
+	 */
+	rows: { label: string; value: number; /** Hex colour of the bar. */ color: string; segments?: { value: number; color: string }[] }[];
+	/** Colour key drawn under the subtitle, for stacked bars. */
+	legend?: { label: string; color: string }[];
+}
+
 /** Vector charts drawn between the summary block and the tables (no images, no canvas). */
 export interface ReportVisuals {
 	gauge?: GaugeSpec;
 	charts?: DigitChartSpec[];
 	clouds?: WordCloudSpec[];
+	bars?: BarChartSpec[];
 }
 
 export interface ReportPdfInput {
@@ -265,6 +280,13 @@ function sanitizeVisuals(v: ReportVisuals, s: (text: string) => string): ReportV
 				subtitle: s(c.subtitle),
 				words: c.words.map((w) => ({ ...w, text: s(w.text) }))
 			})),
+		bars: v.bars?.map((b) => ({
+			...b,
+			title: s(b.title),
+			subtitle: s(b.subtitle),
+			rows: b.rows.map((r) => ({ ...r, label: s(r.label) })),
+			legend: b.legend?.map((l) => ({ ...l, label: s(l.label) }))
+		})),
 		charts: v.charts?.map((c) => ({
 			...c,
 			title: s(c.title),
@@ -341,6 +363,98 @@ function drawWordCloud(
 	}
 	cursor.y -= 14;
 }
+const BAR_ROW_HEIGHT = 16;
+const BAR_VALUE_WIDTH = 46;
+
+const LEGEND_LINE_HEIGHT = 13;
+const LEGEND_SWATCH = 7;
+const LEGEND_GAP = 14;
+
+/** Where each legend item goes: items run left to right and wrap to a new line before overflowing. */
+function legendLayout(legend: BarChartSpec['legend'], regular: PDFFont, contentWidth: number) {
+	const items: { label: string; color: string; x: number; line: number }[] = [];
+	let x = 0;
+	let line = 0;
+	for (const l of legend ?? []) {
+		const w = LEGEND_SWATCH + 4 + regular.widthOfTextAtSize(l.label, FOOTER_SIZE + 1);
+		if (x > 0 && x + w > contentWidth) {
+			x = 0;
+			line++;
+		}
+		items.push({ ...l, x, line });
+		x += w + LEGEND_GAP;
+	}
+	return { items, lines: items.length === 0 ? 0 : line + 1 };
+}
+
+/** Height a bar chart needs, so the caller can start a fresh page when it won't fit. */
+function barChartHeight(b: BarChartSpec, regular: PDFFont, contentWidth: number): number {
+	return SECTION_SIZE + 18 + legendLayout(b.legend, regular, contentWidth).lines * LEGEND_LINE_HEIGHT + b.rows.length * BAR_ROW_HEIGHT + 10;
+}
+
+/**
+ * Horizontal bar chart, drawn from vector shapes: the label at the left (cut to fit, never
+ * overflowing), a bar whose length is the row's share of the largest value, and the value written
+ * just past the bar. A zero is shown as "0" with no bar; a positive value always gets a visible bar.
+ */
+function drawBarChart(cursor: PageCursor, b: BarChartSpec, regular: PDFFont, bold: PDFFont, contentWidth: number, scaleMax?: number): void {
+	const page = cursor.page;
+	drawTextLine(page, truncateToWidth(b.title, bold, SECTION_SIZE, contentWidth), cursor.left, cursor.y - SECTION_SIZE, SECTION_SIZE, bold);
+	drawTextLine(
+		page,
+		truncateToWidth(b.subtitle, regular, FOOTER_SIZE + 1, contentWidth),
+		cursor.left,
+		cursor.y - SECTION_SIZE - 10,
+		FOOTER_SIZE + 1,
+		regular,
+		rgb(0.35, 0.35, 0.35)
+	);
+	cursor.y -= SECTION_SIZE + 18;
+
+	const key = legendLayout(b.legend, regular, contentWidth);
+	for (const item of key.items) {
+		const base = cursor.y - item.line * LEGEND_LINE_HEIGHT - LEGEND_SWATCH - 1;
+		page.drawRectangle({ x: cursor.left + item.x, y: base, width: LEGEND_SWATCH, height: LEGEND_SWATCH, color: parseHexColor(item.color) ?? rgb(0.76, 0.25, 0.05) });
+		drawTextLine(page, item.label, cursor.left + item.x + LEGEND_SWATCH + 4, base, FOOTER_SIZE + 1, regular, rgb(0.25, 0.25, 0.25));
+	}
+	cursor.y -= key.lines * LEGEND_LINE_HEIGHT;
+
+	const labelW = Math.min(170, Math.round(contentWidth * 0.34));
+	const plotX = cursor.left + labelW + 6;
+	const plotW = Math.max(40, contentWidth - labelW - 6 - BAR_VALUE_WIDTH);
+	// A chart drawn in parts passes the largest value of the whole chart, so a bar is the same length on every page.
+	const max = Math.max(1, scaleMax ?? 0, ...b.rows.map((r) => r.value));
+	const barH = BAR_ROW_HEIGHT - 5;
+
+	page.drawLine({
+		start: { x: plotX, y: cursor.y },
+		end: { x: plotX, y: cursor.y - b.rows.length * BAR_ROW_HEIGHT },
+		thickness: 0.8,
+		color: rgb(0.8, 0.8, 0.8)
+	});
+	b.rows.forEach((row, i) => {
+		const top = cursor.y - i * BAR_ROW_HEIGHT;
+		const base = top - BAR_ROW_HEIGHT + 3;
+		drawTextLine(page, truncateToWidth(row.label, regular, BODY_SIZE, labelW), cursor.left, base + 1, BODY_SIZE, regular, rgb(0.2, 0.2, 0.2));
+		const w = row.value > 0 ? Math.max(2, (row.value / max) * plotW) : 0;
+		const segs = row.segments?.filter((sg) => sg.value > 0);
+		if (w > 0 && segs && segs.length > 0) {
+			const sum = segs.reduce((t, sg) => t + sg.value, 0);
+			let x = plotX;
+			for (const sg of segs) {
+				const sw = (sg.value / sum) * w;
+				// A thin white edge keeps neighbouring colours apart, even in a greyscale print.
+				page.drawRectangle({ x, y: base - 1, width: sw, height: barH, color: parseHexColor(sg.color) ?? rgb(0.76, 0.25, 0.05), borderColor: rgb(1, 1, 1), borderWidth: 0.4 });
+				x += sw;
+			}
+		} else if (w > 0) {
+			page.drawRectangle({ x: plotX, y: base - 1, width: w, height: barH, color: parseHexColor(row.color) ?? rgb(0.76, 0.25, 0.05) });
+		}
+		drawTextLine(page, row.value.toLocaleString(), plotX + w + 4, base + 1, BODY_SIZE, bold, rgb(0.25, 0.25, 0.25));
+	});
+	cursor.y -= b.rows.length * BAR_ROW_HEIGHT + 10;
+}
+
 const GAUGE_ROW_HEIGHT = 20;
 const GAUGE_LABEL_WIDTH = 150;
 const GAUGE_RESULT_WIDTH = 96;
@@ -927,6 +1041,24 @@ export async function buildReportPdf(
 		if (!cursor.hasRoom(WORD_CLOUD_BLOCK)) cursor = newPage();
 		drawWordCloud(cursor, cloud, bold, regular, contentWidth);
 		cursor.y -= 6;
+		visualsDrawn = true;
+	}
+	for (const bars of input.visuals?.bars ?? []) {
+		// A chart that fits goes on this page, else a fresh one. One taller than a whole page is
+		// drawn in parts, each on its own page and repeating the title, so no row is ever lost.
+		let rest = bars.rows;
+		let part = 0;
+		const scaleMax = Math.max(1, ...bars.rows.map((r) => r.value));
+		while (rest.length > 0) {
+			const header = barChartHeight({ ...bars, rows: [] }, regular, contentWidth);
+			if (!cursor.hasRoom(header + BAR_ROW_HEIGHT * Math.min(rest.length, 3))) cursor = newPage();
+			const fit = Math.max(1, Math.min(rest.length, Math.floor((cursor.y - cursor.bottom - header) / BAR_ROW_HEIGHT)));
+			const title = part === 0 ? bars.title : `${bars.title} (continued)`;
+			drawBarChart(cursor, { ...bars, title, rows: rest.slice(0, fit) }, regular, bold, contentWidth, scaleMax);
+			rest = rest.slice(fit);
+			part++;
+			if (rest.length > 0) cursor = newPage();
+		}
 		visualsDrawn = true;
 	}
 	// ── One or more table sections (e.g. "Group summary" then "Detail") ────

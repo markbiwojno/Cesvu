@@ -77,6 +77,8 @@ import {
 	buildPlaybookSections
 } from './playbook-search-report.js';
 import { extractKeyFacts, type FactKind } from './key-facts.js';
+import { buildKeyFactsVisuals } from './key-facts-visuals.js';
+import { buildPlaybookVisuals } from './playbook-search-visuals.js';
 import {
 	buildKeyFactsSettingsLines,
 	buildKeyFactsKpiLines,
@@ -323,6 +325,8 @@ export interface PlaybookBuildRequest {
 	/** "Alert if Present" box, one phrase per line. */
 	presentText: string;
 	fuzziness: Fuzziness;
+	/** Draw the charts (default true). */
+	charts?: boolean;
 	pageSize: 'Letter' | 'A4';
 	generatedAtDisplay: string;
 	fileBytes: ArrayBuffer;
@@ -348,6 +352,8 @@ export interface KeyFactsBuildRequest {
 	pages: PageInput[];
 	/** Which kinds of fact to look for. */
 	kinds: FactKind[];
+	/** Draw the charts (default true). */
+	charts?: boolean;
 	pageSize: 'Letter' | 'A4';
 	generatedAtDisplay: string;
 	fileBytes: ArrayBuffer;
@@ -1237,6 +1243,7 @@ export async function buildPlaybookReport(
 		kpiLines: buildPlaybookKpiLines(result),
 		warnings: buildPlaybookWarnings(result),
 		pageSize: request.pageSize,
+		visuals: request.charts === false ? undefined : buildPlaybookVisuals(result),
 		sections,
 		flowSections: true
 	};
@@ -1295,6 +1302,7 @@ export async function buildKeyFactsReport(
 		kpiLines: buildKeyFactsKpiLines(result),
 		warnings: buildKeyFactsWarnings(result),
 		pageSize: request.pageSize,
+		visuals: request.charts === false ? undefined : buildKeyFactsVisuals(result),
 		sections: buildKeyFactsSections(result.kinds),
 		flowSections: true
 	};

@@ -42,6 +42,8 @@ export interface KeyFactsResult {
 	kinds: KindResult[];
 	pageCount: number;
 	pagesWithText: number;
+	/** Facts per page across the chosen kinds, counted before the listing cap. Pages with none are left out; empty for a document without pages. */
+	pageCounts: Array<{ page: number; count: number; /** The same count split by kind (only kinds with at least one fact). */ byKind: Partial<Record<FactKind, number>> }>;
 }
 
 const trimEnd = (s: string) => s.replace(/[\s.,;:]+$/, '');
@@ -74,13 +76,23 @@ function scanPage(kind: FactKind, page: PageInput): Fact[] {
 /** Find the chosen kinds of fact in every page. Kinds come back in the fixed order of FACT_KINDS. */
 export function extractKeyFacts(pages: PageInput[], kinds: FactKind[] = FACT_KINDS): KeyFactsResult {
 	const wanted = FACT_KINDS.filter((k) => kinds.includes(k));
+	const perPage = new Map<number, Partial<Record<FactKind, number>>>();
 	const results: KindResult[] = wanted.map((kind) => {
 		const all = pages.flatMap((p) => scanPage(kind, p));
+		for (const f of all) {
+			if (f.page === null) continue;
+			const split = perPage.get(f.page) ?? {};
+			split[kind] = (split[kind] ?? 0) + 1;
+			perPage.set(f.page, split);
+		}
 		return { kind, facts: all.slice(0, MAX_FACTS_PER_KIND), total: all.length };
 	});
 	return {
 		kinds: results,
 		pageCount: pages.length,
-		pagesWithText: pages.filter((p) => p.text.trim().length >= MIN_READABLE_CHARS).length
+		pagesWithText: pages.filter((p) => p.text.trim().length >= MIN_READABLE_CHARS).length,
+		pageCounts: [...perPage.entries()]
+			.sort((a, b) => a[0] - b[0])
+			.map(([page, byKind]) => ({ page, count: Object.values(byKind).reduce((s, n) => s + (n ?? 0), 0), byKind }))
 	};
 }

@@ -65,6 +65,8 @@ export interface PhraseResult {
 	hits: Hit[];
 	/** How many hits there were before the cap. */
 	totalHits: number;
+	/** The page of every hit before the cap (none for a document without pages), for the by-page chart. */
+	hitPages: number[];
 }
 
 export interface PlaybookSearchResult {

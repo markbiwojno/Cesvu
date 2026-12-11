@@ -52,7 +52,8 @@ function runPhrase(doc: DocIndex, spec: PhraseSpec, rules: Rules, strict: boolea
 		label: spec.label,
 		status: strong.length > 0 ? 'present' : spans.length > 0 ? 'possible' : 'absent',
 		hits: shown.slice(0, MAX_HITS_PER_PHRASE).map((s) => makeHit(doc, s, spec)),
-		totalHits: shown.length
+		totalHits: shown.length,
+		hitPages: shown.map((s) => doc.pages[doc.tokens[s.first].page].page).filter((p): p is number => p !== null)
 	};
 }
 
