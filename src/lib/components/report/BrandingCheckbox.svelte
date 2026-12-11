@@ -16,6 +16,6 @@
 	/>
 	<span>
 		<span class="font-medium">Add Cesvu credit to report footer</span>
-		<span class="block text-xs text-gray-500 dark:text-gray-400">A small "Generated with Cesvu.com" line with a link to cesvu.com. Separate from the header above. Applies to all reports and is remembered.</span>
+		<span class="block text-xs text-gray-500 dark:text-gray-400">Adds a 'Generated with Cesvu.com' line to each page footer, next to the file hash and time, so readers can tell where the report came from.</span>
 	</span>
 </label>
