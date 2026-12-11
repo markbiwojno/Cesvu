@@ -14,7 +14,8 @@ import { PDFDocument, rgb, type PDFFont, type PDFImage, type PDFPage } from 'pdf
 import fontkit from '@pdf-lib/fontkit';
 import { buildCoverageSet, sanitizeForFont } from '../font-coverage.js';
 import { wrapText, wrapTitle, truncateToWidth } from '../pdf-layout.js';
-import { reportDisclaimer, CREDIT_TEXT } from '../disclaimer.js';
+import { reportDisclaimer } from '../disclaimer.js';
+import { drawCredit, creditWidth as creditLineWidth } from '../pdf-link.js';
 import { LOGO_PATHS, LOGO_VIEWBOX } from './logo-paths.js';
 import type { BrandLogo, Orientation, PageSize } from './settings.js';
 export { sniffImageFormat } from './image-format.js';
@@ -301,10 +302,9 @@ export function drawFooters(brand: Brand, id: ReportIdentity): void {
 		page.drawText(truncateToWidth(leftText, brand.regular, SIZES.tiny, brand.contentWidth - rightW - 12), { x: MARGIN, y, size: SIZES.tiny, font: brand.regular, color: COLORS.muted });
 		page.drawText(right, { x: MARGIN + brand.contentWidth - rightW, y, size: SIZES.tiny, font: brand.regular, color: COLORS.muted });
 		// The credit sits right-aligned on the disclaimer line; the disclaimer is cut short to leave room for it.
-		const credit = brand.branding ? brand.s(CREDIT_TEXT) : '';
-		const creditW = credit ? brand.regular.widthOfTextAtSize(credit, SIZES.tiny) : 0;
-		const noteRoom = credit ? brand.contentWidth - creditW - 12 : brand.contentWidth;
+		const creditW = brand.branding ? creditLineWidth(brand.regular, SIZES.tiny) : 0;
+		const noteRoom = brand.branding ? brand.contentWidth - creditW - 12 : brand.contentWidth;
 		page.drawText(truncateToWidth(brand.s(reportDisclaimer('general').short), brand.regular, SIZES.tiny, Math.max(noteRoom, 0)), { x: MARGIN, y: y - 9, size: SIZES.tiny, font: brand.regular, color: COLORS.muted });
-		if (credit) page.drawText(credit, { x: MARGIN + brand.contentWidth - creditW, y: y - 9, size: SIZES.tiny, font: brand.regular, color: COLORS.muted });
+		if (brand.branding) drawCredit(page, brand.regular, SIZES.tiny, MARGIN + brand.contentWidth, y - 9, COLORS.muted);
 	});
 }

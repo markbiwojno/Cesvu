@@ -23,6 +23,7 @@
 import { PDFDocument, rgb, degrees, type PDFFont, type PDFPage } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import { CREDIT_TEXT } from './disclaimer.js';
+import { drawCredit, creditWidth as creditLineWidth } from './pdf-link.js';
 import { buildCoverageSet, sanitizeForFont } from './font-coverage.js';
 import { layoutWordCloud } from './word-cloud.js';
 import {
@@ -795,13 +796,13 @@ function drawFooterOnPage(
 	drawTextLine(page, left, MARGIN, footerY + 12, FOOTER_SIZE, font, gray);
 	drawTextLine(page, label, page.getWidth() - MARGIN - labelWidth, footerY + 12, FOOTER_SIZE, font, gray);
 	const lineWidth = page.getWidth() - MARGIN * 2;
-	const creditWidth = credit ? font.widthOfTextAtSize(credit, FOOTER_SIZE) : 0;
+	const creditW = credit ? creditLineWidth(font, FOOTER_SIZE) : 0;
 	if (note) {
-		const room = credit ? lineWidth - creditWidth - 12 : lineWidth;
+		const room = credit ? lineWidth - creditW - 12 : lineWidth;
 		drawTextLine(page, truncateToWidth(note, font, FOOTER_SIZE, Math.max(room, 0)), MARGIN, footerY + 3, FOOTER_SIZE, font, rgb(0.5, 0.5, 0.5));
 	}
 	if (credit) {
-		drawTextLine(page, credit, page.getWidth() - MARGIN - creditWidth, footerY + 3, FOOTER_SIZE, font, rgb(0.5, 0.5, 0.5));
+		drawCredit(page, font, FOOTER_SIZE, page.getWidth() - MARGIN, footerY + 3, rgb(0.5, 0.5, 0.5));
 	}
 }
 

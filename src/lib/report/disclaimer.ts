@@ -38,4 +38,10 @@ export function reportDisclaimer(kind: DisclaimerKind = 'general'): Disclaimer {
  * The small credit printed in the footer of every report (and, on the Automated reports, the Cesvu logo on the cover).
  * The user can switch it off; the disclaimer, hash and timestamp are never affected. Keep it ASCII.
  */
-export const CREDIT_TEXT = 'Generated with Cesvu';
+export const CREDIT_TEXT = 'Generated with Cesvu.com';
+
+/** The clickable (underlined) part of the credit; it must be the end of CREDIT_TEXT. */
+export const CREDIT_LINK_TEXT = 'Cesvu.com';
+
+/** Where the link goes. A plain address, no tracking. */
+export const CREDIT_URL = 'https://cesvu.com';

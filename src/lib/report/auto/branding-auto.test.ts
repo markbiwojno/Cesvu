@@ -90,6 +90,20 @@ describe('Automated report branding', () => {
 		expect(await pdfText(own)).not.toContain(CREDIT_TEXT);
 	});
 
+	it('links Cesvu.com to the plain address on every page, and has no link when branding is off', async () => {
+		const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+		const linksOf = async (bytes: Uint8Array) => {
+			const doc = await pdfjs.getDocument({ data: bytes.slice() }).promise;
+			const out: string[] = [];
+			for (let p = 1; p <= doc.numPages; p++) for (const a of await (await doc.getPage(p)).getAnnotations()) if (a.subtype === 'Link') out.push(a.url);
+			return { out, pages: doc.numPages };
+		};
+		const on = await linksOf(await build({}));
+		expect(on.out).toHaveLength(on.pages);
+		for (const u of on.out) expect(u).toBe('https://cesvu.com/');
+		expect((await linksOf(await build({ branding: false }))).out).toHaveLength(0);
+	});
+
 	it('puts the title text where it always was when the logo is gone (no gap or overlap)', async () => {
 		const t = await pdfText(await build({ branding: false }));
 		expect(t).toContain('Automated Report');
