@@ -22,6 +22,7 @@
 
 import { PDFDocument, rgb, degrees, type PDFFont, type PDFPage } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
+import { CREDIT_TEXT } from './disclaimer.js';
 import { buildCoverageSet, sanitizeForFont } from './font-coverage.js';
 import { layoutWordCloud } from './word-cloud.js';
 import {
@@ -190,6 +191,8 @@ export interface ReportPdfInput {
 	flowSections?: boolean;
 	/** Disclaimer: full text under the title on page 1, short text in every footer. Omitted = none. */
 	disclaimer?: { full: string; short: string };
+	/** Print the small "Generated with Cesvu" credit in every footer. Omitted = on. */
+	branding?: boolean;
 }
 
 export interface ReportPdfResult {
@@ -777,7 +780,9 @@ function drawFooterOnPage(
 	label: string,
 	font: PDFFont,
 	/** Optional second footer line (the short disclaimer), drawn under the file details. */
-	note?: string
+	note?: string,
+	/** Optional credit, right-aligned on the second line. The note is cut short to leave room for it. */
+	credit?: string
 ): void {
 	const footerY = MARGIN;
 	const labelWidth = font.widthOfTextAtSize(label, FOOTER_SIZE);
@@ -789,9 +794,20 @@ function drawFooterOnPage(
 	const gray = rgb(0.4, 0.4, 0.4);
 	drawTextLine(page, left, MARGIN, footerY + 12, FOOTER_SIZE, font, gray);
 	drawTextLine(page, label, page.getWidth() - MARGIN - labelWidth, footerY + 12, FOOTER_SIZE, font, gray);
+	const lineWidth = page.getWidth() - MARGIN * 2;
+	const creditWidth = credit ? font.widthOfTextAtSize(credit, FOOTER_SIZE) : 0;
 	if (note) {
-		drawTextLine(page, truncateToWidth(note, font, FOOTER_SIZE, page.getWidth() - MARGIN * 2), MARGIN, footerY + 3, FOOTER_SIZE, font, rgb(0.5, 0.5, 0.5));
+		const room = credit ? lineWidth - creditWidth - 12 : lineWidth;
+		drawTextLine(page, truncateToWidth(note, font, FOOTER_SIZE, Math.max(room, 0)), MARGIN, footerY + 3, FOOTER_SIZE, font, rgb(0.5, 0.5, 0.5));
 	}
+	if (credit) {
+		drawTextLine(page, credit, page.getWidth() - MARGIN - creditWidth, footerY + 3, FOOTER_SIZE, font, rgb(0.5, 0.5, 0.5));
+	}
+}
+
+/** The credit for a footer: the text when branding is on (or not specified), nothing when it is off. */
+function creditFor(branding: boolean | undefined): string | undefined {
+	return branding === false ? undefined : CREDIT_TEXT;
 }
 
 /** The full disclaimer under the title on page 1, small and grey; moves the cursor below it. */
@@ -1271,7 +1287,8 @@ export async function buildReportPdf(
 			` · SHA-256 ${shortHash} · Generated ${input.generatedAtDisplay}`,
 			`Page ${idx + 1} of ${total}`,
 			regular,
-			input.disclaimer?.short
+			input.disclaimer?.short,
+			creditFor(input.branding)
 		);
 	});
 
@@ -1303,6 +1320,8 @@ export interface ColumnVisualPdfInput {
 	pageSize: 'Letter' | 'A4';
 	columns: ColumnVisualInput[];
 	disclaimer?: { full: string; short: string };
+	/** Print the small "Generated with Cesvu" credit in every footer. Omitted = on. */
+	branding?: boolean;
 }
 
 /** Charts packed per page — "most compact design possible" per requirement. */
@@ -1413,7 +1432,8 @@ export async function buildColumnVisualPdf(
 			` · SHA-256 ${shortHash} · Generated ${input.generatedAtDisplay}`,
 			`Page ${idx + 1} of ${total}`,
 			regular,
-			input.disclaimer?.short
+			input.disclaimer?.short,
+			creditFor(input.branding)
 		);
 	});
 
@@ -1508,6 +1528,8 @@ export interface DocumentNotesPdfInput {
 	generatedAtDisplay: string;
 	sha256Full: string;
 	settingsLines: string[];
+	/** Print the small "Generated with Cesvu" credit in every footer. Omitted = on. */
+	branding?: boolean;
 	pageSize: 'Letter' | 'A4';
 	segments: DocumentSegment[];
 	notes: NoteListEntry[];
@@ -1590,10 +1612,11 @@ function drawDocumentFooters(
 	pages: PageCursor[],
 	fileName: string,
 	detail: string,
-	regular: PDFFont
+	regular: PDFFont,
+	branding?: boolean
 ): void {
 	pages.forEach((p, idx) => {
-		drawFooterOnPage(p.page, fileName, detail, `Page ${idx + 1} of ${pages.length}`, regular);
+		drawFooterOnPage(p.page, fileName, detail, `Page ${idx + 1} of ${pages.length}`, regular, undefined, creditFor(branding));
 	});
 }
 
@@ -1791,7 +1814,8 @@ export async function buildDocumentNotesPdf(
 		pages,
 		s(input.fileName),
 		s(` · SHA-256 ${input.sha256Full.slice(0, 12)} · Generated ${input.generatedAtDisplay}`),
-		regular
+		regular,
+		input.branding
 	);
 
 	const bytes = await doc.save();

@@ -26,6 +26,7 @@ import {
 
 import { clauseStore } from '$lib/stores/clauseStore.svelte.js';
 import { notesStore } from '$lib/stores/notesStore.svelte.js';
+import { loadReportBranding, saveReportBranding } from '$lib/report/branding-pref.js';
 
 import type { SourceType, SplitMode, DocumentSplits } from '$lib/schema.js';
 export type { SplitMode };
@@ -279,6 +280,11 @@ let notesMode = $state(false);
 * turns it back on. Spreadsheet cell pins are not affected. Session only.
 */
 let showNotePins = $state(true);
+/**
+ * Whether reports carry the small "Generated with Cesvu" footer credit. On by default, remembered
+ * across sessions, and not reset when a document is closed (it is a preference, not document state).
+ */
+let reportBranding = $state(loadReportBranding());
 let scrollToNoteId = $state<string | null>(null);
 let focusNoteId = $state<string | null>(null);
 
@@ -799,6 +805,12 @@ function setShowNotePins(on: boolean) {
 	showNotePins = on;
 }
 
+/** Turn the report footer credit on or off (the "Add Cesvu credit" checkbox) and remember it. */
+function setReportBranding(on: boolean) {
+	reportBranding = on;
+	saveReportBranding(on);
+}
+
 	/**
 	 * PUSH: ask the active tabular viewer (CSV or XLSX) to scroll a cell into
 	 * view and briefly highlight it. Mirrors `requestScrollToNote` for the
@@ -1107,6 +1119,7 @@ export const workspace = {
 	get scrollToClauseId() { return scrollToClauseId; },
 	get notesMode() { return notesMode; },
 	get showNotePins() { return showNotePins; },
+	get reportBranding() { return reportBranding; },
 	get scrollToNoteId() { return scrollToNoteId; },
 	get focusNoteId() { return focusNoteId; },
 	get scrollToCell() { return scrollToCell; },
@@ -1131,6 +1144,7 @@ export const workspace = {
 	clearScrollToClause,
 	setNotesMode,
 	setShowNotePins,
+	setReportBranding,
 	requestScrollToNote,
 	clearScrollToNote,
 	requestFocusNote,

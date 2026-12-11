@@ -47,6 +47,8 @@ export interface ReportSettings {
 	pageSize: PageSize;
 	orientation: Orientation;
 	logo?: BrandLogo;
+	/** Print the small Cesvu credit in every footer, and the Cesvu logo on the cover when no logo is uploaded (default true). */
+	branding?: boolean;
 	/** Replaces the reporting period taken from the data (free text, e.g. "Q4 2026"). */
 	periodOverride?: string;
 	sections: SectionToggles;

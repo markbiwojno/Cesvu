@@ -23,7 +23,7 @@ export interface Opened {
 /** Cover (locked) and the Key figures block (locked). */
 export async function openReport(fonts: Fonts, input: LayoutInput, figs: KeyFigure[], basis: string, notes: string[] = [], perRow = 4): Promise<Opened> {
 	const { identity, settings, quality } = input;
-	const brand = await createBrand(fonts.regular, fonts.bold, { pageSize: settings.pageSize, orientation: settings.orientation, logo: settings.logo });
+	const brand = await createBrand(fonts.regular, fonts.bold, { pageSize: settings.pageSize, orientation: settings.orientation, logo: settings.logo, branding: settings.branding });
 	let c = drawCover(brand, identity);
 	c = heading(brand, c, 'Key figures');
 	c = keyFigures(brand, c, figs, perRow);

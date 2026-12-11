@@ -20,6 +20,7 @@
   import { IDLE_PANEL_STATE, type AutoPanelState } from '$lib/report/auto/panel-state.js';
 	import { buildReportSource } from '$lib/report/report-source.js';
 	import { workspace } from '$lib/stores/workspace.svelte.js';
+	import BrandingCheckbox from './BrandingCheckbox.svelte';
 	import {
 		generateReport,
 		generateColumnVisualReport,
@@ -516,6 +517,7 @@
 				sortDescription: sortDescription(),
 				detail,
 				pageSize,
+				branding: workspace.reportBranding,
 				generatedAtDisplay: new Date().toLocaleString()
 			};
 			const handle = generateReport(request, (progress) => {
@@ -594,6 +596,7 @@
 					fileName: file.name,
 					title: `${file.name} — Column Visual Analysis`,
 					pageSize,
+					branding: workspace.reportBranding,
 					generatedAtDisplay: new Date().toLocaleString(),
 					fileBytes: file.rawContent,
 					columns
@@ -641,6 +644,7 @@
 					fileName: file.name,
 					title: `${file.name} — Cell Commentary Report`,
 					pageSize,
+					branding: workspace.reportBranding,
 					generatedAtDisplay: new Date().toLocaleString(),
 					fileBytes: file.rawContent,
 					section
@@ -688,6 +692,7 @@
 					trimWhitespace: duplicationTrimWhitespace,
 					detail: duplicationDetail,
 					pageSize,
+					branding: workspace.reportBranding,
 					generatedAtDisplay: new Date().toLocaleString()
 				},
 				(progress) => {
@@ -732,6 +737,7 @@
 					sensitivity: outlierSensitivity,
 					detail: outlierDetail,
 					pageSize,
+					branding: workspace.reportBranding,
 					generatedAtDisplay: new Date().toLocaleString()
 				},
 				(progress) => {
@@ -794,6 +800,7 @@
 						.map((w) => w.trim())
 						.filter(Boolean),
 					pageSize,
+					branding: workspace.reportBranding,
 					generatedAtDisplay: new Date().toLocaleString()
 				},
 				(progress) => {
@@ -837,6 +844,7 @@
 					textColumns: [...benfordTextColumns],
 					detail: benfordDetail,
 					pageSize,
+					branding: workspace.reportBranding,
 					generatedAtDisplay: new Date().toLocaleString()
 				},
 				(progress) => {
@@ -883,6 +891,7 @@
 					profile: contractProfile,
 					notes,
 					pageSize,
+					branding: workspace.reportBranding,
 					generatedAtDisplay: new Date().toLocaleString(),
 					fileBytes: file.rawContent
 				},
@@ -951,6 +960,7 @@
 					fuzziness: playbookFuzziness,
 					charts: playbookCharts,
 					pageSize,
+					branding: workspace.reportBranding,
 					generatedAtDisplay: new Date().toLocaleString(),
 					fileBytes: file.rawContent
 				},
@@ -1004,6 +1014,7 @@
 					kinds: FACT_KINDS.filter((k) => keyFactKinds.has(k)),
 					charts: keyFactsCharts,
 					pageSize,
+					branding: workspace.reportBranding,
 					generatedAtDisplay: new Date().toLocaleString(),
 					fileBytes: file.rawContent
 				},
@@ -1069,6 +1080,7 @@
 				fileName: file.name,
 				title: `${file.name} — Document Notes Report`,
 				pageSize,
+				branding: workspace.reportBranding,
 				generatedAtDisplay: new Date().toLocaleString(),
 				fileBytes: file.rawContent
 			};
@@ -1498,6 +1510,8 @@
 					<option value="A4">A4</option>
 				</select>
 			</label>
+
+			<BrandingCheckbox />
 		</div>
 	{:else if phase === 'cell-commentary-options'}
 		<div class="space-y-4">
@@ -1564,6 +1578,8 @@
 					<option value="A4">A4</option>
 				</select>
 			</label>
+
+			<BrandingCheckbox />
 		</div>
 	{:else if phase === 'duplication-options'}
 		<div class="space-y-4">
@@ -1636,6 +1652,8 @@
 					<option value="A4">A4</option>
 				</select>
 			</label>
+
+			<BrandingCheckbox />
 		</div>
 
 	{:else if phase === 'outlier-options'}
@@ -1706,6 +1724,8 @@
 					<option value="A4">A4</option>
 				</select>
 			</label>
+
+			<BrandingCheckbox />
 		</div>
 
 	{:else if phase === 'benford-options'}
@@ -1787,6 +1807,8 @@
 					<option value="A4">A4</option>
 				</select>
 			</label>
+
+			<BrandingCheckbox />
 		</div>
 
 	{:else if phase === 'text-analysis-options'}
@@ -1860,6 +1882,8 @@
 					<option value="A4">A4</option>
 				</select>
 			</label>
+
+			<BrandingCheckbox />
 		</div>
 	{:else if phase === 'contract-options'}
 		<div class="space-y-4">
@@ -1883,6 +1907,8 @@
 					<option value="A4">A4</option>
 				</select>
 			</label>
+
+			<BrandingCheckbox />
 		</div>
 	{:else if phase === 'playbook-search-options'}
 		<div class="space-y-4">
@@ -1945,6 +1971,8 @@
 				</select>
 			</label>
 
+			<BrandingCheckbox />
+
 			<p class="text-xs text-gray-500 dark:text-gray-400">
 				Your lists stay in this window and are not saved or sent anywhere. An alert is a prompt for you to check the document, not a finding.
 			</p>
@@ -1979,6 +2007,8 @@
 					<option value="A4">A4</option>
 				</select>
 			</label>
+
+			<BrandingCheckbox />
 
 			<p class="text-xs text-gray-500 dark:text-gray-400">
 				Found by pattern matching and shown exactly as written, with the page and the sentence around each one. Dates are not converted; a date written as numbers such as 03/04/2026 is marked when it could be read two ways. Check each item against the page.
@@ -2075,6 +2105,8 @@
 					<option value="A4">A4</option>
 				</select>
 			</label>
+
+			<BrandingCheckbox />
 		</div>
 	{:else if phase === 'options'}
 		<div class="space-y-4">
@@ -2167,6 +2199,8 @@
 					</select>
 				</label>
 		</div>
+
+		<BrandingCheckbox />
 
 			</div>
 	{:else if phase === 'generating'}

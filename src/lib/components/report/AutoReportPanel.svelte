@@ -12,6 +12,7 @@
 		*/
 	import { onMount, onDestroy } from 'svelte';
 	import { workspace } from '$lib/stores/workspace.svelte.js';
+	import BrandingCheckbox from './BrandingCheckbox.svelte';
 	import { createAutoClient, type AutoClient } from '$lib/report/auto/auto-client.js';
 	import type { AutoSheetInfo, UiPreview } from '$lib/report/auto/auto-service.js';
 	import type { Mapping } from '$lib/report/auto/data-quality.js';
@@ -69,7 +70,8 @@
 			periodOverride: periodOverride.trim() === '' ? undefined : periodOverride.trim(),
 			sections: { ...sections },
 			asOf: asOfMs,
-			logo: logo ? { bytes: logo.bytes, format: logo.format } : undefined
+			logo: logo ? { bytes: logo.bytes, format: logo.format } : undefined,
+			branding: workspace.reportBranding
 		};
 	}
 
@@ -451,8 +453,10 @@
 							{#if logo}<button onclick={() => (logo = null)} class="text-xs underline text-gray-500">Remove {logo.name}</button>{/if}
 						</div>
 						{#if logoProblem}<p class="text-xs text-red-600 dark:text-red-300">{logoProblem}</p>{/if}
-						{#if !logo}<p class="text-xs text-gray-500 dark:text-gray-400">The Cesvu logo is used when none is added.</p>{/if}
+						{#if !logo}<p class="text-xs text-gray-500 dark:text-gray-400">The Cesvu logo is used when none is added, unless the Cesvu credit below is switched off.</p>{/if}
 					</div>
+
+					<BrandingCheckbox />
 				</div>
 
 				{#if problem}<p class="text-xs text-red-600 dark:text-red-300">{problem}</p>{/if}

@@ -146,7 +146,18 @@ describe('long filename: footer never collides with the page label', () => {
 		const items = (await drawnItems(bytes)).filter((i) => i.page === 1 && i.baseline < MARGIN + 20);
 		const label = items.find((i) => /^Page \d+ of \d+$/.test(i.str))!;
 		expect(label).toBeDefined();
-		for (const piece of items.filter((i) => i !== label)) expect(piece.right).toBeLessThan(label.left);
+		// Only the label's own line matters: the credit and disclaimer sit on the line below it.
+		for (const piece of items.filter((i) => i !== label && Math.abs(i.baseline - label.baseline) < 2)) expect(piece.right).toBeLessThan(label.left);
+	});
+
+	it('keeps the credit on its own line, below the label and inside the margin', async () => {
+		const { bytes } = await buildReportPdf(tableInput(VERY_LONG_NAME), fonts);
+		const items = (await drawnItems(bytes)).filter((i) => i.page === 1 && i.baseline < MARGIN + 20);
+		const label = items.find((i) => /^Page \d+ of \d+$/.test(i.str))!;
+		const credit = items.find((i) => i.str.includes('Generated with Cesvu'))!;
+		expect(credit).toBeDefined();
+		expect(credit.baseline).toBeLessThan(label.baseline - 5);
+		expect(credit.right).toBeLessThanOrEqual(label.right + 0.5);
 	});
 
 	it('still shows the hash and timestamp in full when the filename is shortened', async () => {

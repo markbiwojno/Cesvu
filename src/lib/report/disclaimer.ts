@@ -33,3 +33,9 @@ export function reportDisclaimer(kind: DisclaimerKind = 'general'): Disclaimer {
 	const parts = [DISCLAIMER_BASE, AS_PROVIDED, EXTRA[kind]].filter((p) => p !== '');
 	return { full: parts.join(' '), short: DISCLAIMER_SHORT };
 }
+
+/**
+ * The small credit printed in the footer of every report (and, on the Automated reports, the Cesvu logo on the cover).
+ * The user can switch it off; the disclaimer, hash and timestamp are never affected. Keep it ASCII.
+ */
+export const CREDIT_TEXT = 'Generated with Cesvu';
