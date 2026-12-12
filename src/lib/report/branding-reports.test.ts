@@ -43,7 +43,7 @@ describe('credit through each report', () => {
 		expect(await pdfText((await buildDocumentNotesPdf(input(), fonts())).bytes)).toContain(CREDIT_TEXT);
 		const off = await pdfText((await buildDocumentNotesPdf(input(false), fonts())).bytes);
 		expect(off).not.toContain(CREDIT_TEXT);
-		expect(off).toContain('SHA-256 bbbbbbbbbbbb');
+		expect(off).toContain('SHA-256 ' + 'b'.repeat(64));
 	});
 
 	it('Column Visual layout: on by default, off when asked, disclaimer kept', async () => {

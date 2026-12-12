@@ -143,7 +143,7 @@ describe('long filename: table reports', () => {
 describe('long filename: footer never collides with the page label', () => {
 	it('shortens the filename so it ends before "Page 1 of 1"', async () => {
 		const { bytes } = await buildReportPdf(tableInput(VERY_LONG_NAME), fonts);
-		const items = (await drawnItems(bytes)).filter((i) => i.page === 1 && i.baseline < MARGIN + 20);
+		const items = (await drawnItems(bytes)).filter((i) => i.page === 1 && i.baseline < MARGIN + 30);
 		const label = items.find((i) => /^Page \d+ of \d+$/.test(i.str))!;
 		expect(label).toBeDefined();
 		// Only the label's own line matters: the credit and disclaimer sit on the line below it.
@@ -152,7 +152,7 @@ describe('long filename: footer never collides with the page label', () => {
 
 	it('keeps the credit on its own line, below the label and inside the margin', async () => {
 		const { bytes } = await buildReportPdf(tableInput(VERY_LONG_NAME), fonts);
-		const items = (await drawnItems(bytes)).filter((i) => i.page === 1 && i.baseline < MARGIN + 20);
+		const items = (await drawnItems(bytes)).filter((i) => i.page === 1 && i.baseline < MARGIN + 30);
 		const label = items.find((i) => /^Page \d+ of \d+$/.test(i.str))!;
 		const credit = items.find((i) => i.str.includes('Generated with Cesvu'))!;
 		expect(credit).toBeDefined();
@@ -163,10 +163,10 @@ describe('long filename: footer never collides with the page label', () => {
 	it('still shows the hash and timestamp in full when the filename is shortened', async () => {
 		const { bytes } = await buildReportPdf(tableInput(VERY_LONG_NAME), fonts);
 		const footer = (await drawnItems(bytes))
-			.filter((i) => i.page === 1 && i.baseline < MARGIN + 20)
+			.filter((i) => i.page === 1 && i.baseline < MARGIN + 30)
 			.map((i) => i.str)
 			.join('');
-		expect(footer).toContain('SHA-256 aaaaaaaaaaaa');
+		expect(footer).toContain('SHA-256 ' + 'a'.repeat(64));
 		expect(footer).toContain('Generated 2024-01-01 12:00 UTC');
 		expect(footer).toContain('\u2026');
 	});
@@ -249,7 +249,7 @@ describe('long filename: Document Notes reports', () => {
 		const front = (await drawnItems(bytes)).filter((i) => i.page <= frontPageCount);
 		expectInsideMargins(front);
 		// Footer label is the "Notes i of N" one, and the filename ends before it.
-		const foot = front.filter((i) => i.baseline < MARGIN + 20);
+		const foot = front.filter((i) => i.baseline < MARGIN + 30);
 		const label = foot.find((i) => /^Notes \d+ of \d+$/.test(i.str))!;
 		expect(label).toBeDefined();
 		for (const piece of foot.filter((i) => i !== label && Math.abs(i.baseline - label.baseline) < 2)) expect(piece.right).toBeLessThan(label.left);

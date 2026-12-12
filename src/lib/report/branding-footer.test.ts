@@ -48,7 +48,7 @@ describe('credit in the table reports', () => {
 		for (const branding of [true, false]) {
 			const t = await pdfText((await buildReportPdf(base({ branding, disclaimer: { full: 'Full text.', short: DISCLAIMER_SHORT } }), fonts())).bytes);
 			expect(t).toContain(DISCLAIMER_SHORT);
-			expect(t).toContain('SHA-256 aaaaaaaaaaaa');
+			expect(t).toContain('SHA-256 ' + 'a'.repeat(64));
 			expect(t).toContain('Generated 2026-12-31 09:00');
 			expect(t).toContain('Page 1 of');
 		}
@@ -71,6 +71,6 @@ describe('credit in the table reports', () => {
 		const input = base({ pageSize: 'A4', fileName: 'a-very-long-file-name-'.repeat(8) + '.pdf', disclaimer: { full: 'x', short: DISCLAIMER_SHORT } });
 		const t = await pdfText((await buildReportPdf(input, fonts())).bytes);
 		expect(t).toContain(CREDIT_TEXT);
-		expect(t).toContain('SHA-256 aaaaaaaaaaaa');
+		expect(t).toContain('SHA-256 ' + 'a'.repeat(64));
 	});
 });

@@ -53,6 +53,16 @@ async function build(settings: object) {
 	return r.pdfBytes;
 }
 
+describe('Automated report footer hash', () => {
+	it('prints the full 64-character hash on every page, with the page number, timestamp and disclaimer intact', async () => {
+		const t = await pdfText(await build({}));
+		const pages = Number(/Page 1 of (\d+)/.exec(t)![1]);
+		expect(t.split('SHA-256 ' + 'a'.repeat(64)).length - 1).toBeGreaterThanOrEqual(pages);
+		expect(t).toContain('Generated 2026-12-31 09:00');
+		expect(t).toContain(DISCLAIMER_SHORT);
+	});
+});
+
 describe('Automated report branding', () => {
 	it('resolves to "not specified", which means on', () => {
 		expect(resolveSettings(undefined).branding).toBeUndefined();
@@ -69,7 +79,7 @@ describe('Automated report branding', () => {
 		const t = await pdfText(await build({ branding: false }));
 		expect(t).not.toContain(CREDIT_TEXT);
 		expect(t).toContain(DISCLAIMER_SHORT);
-		expect(t).toContain('SHA-256 aaaaaaaaaaaa');
+		expect(t).toContain('SHA-256 ' + 'a'.repeat(64));
 		expect(t).toContain('Generated 2026-12-31 09:00');
 		expect(t).toContain('Page 1 of');
 		expect(t).toContain('Automated Report');

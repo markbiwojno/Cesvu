@@ -118,11 +118,11 @@ describe('buildReportPdf — basic structure', () => {
 		}
 	});
 
-	it('shows the first 12 hex chars of the hash in the footer, full hash available separately', async () => {
+	it('shows the full 64-character hash in the footer, on its own line', async () => {
 		const sha256Full = 'abcdef0123456789'.repeat(4);
 		const { bytes } = await buildReportPdf(baseInput({ sha256Full }), fontBytes);
 		const pages = await extractPageTexts(bytes);
-		expect(pages[0]).toContain(sha256Full.slice(0, 12));
+		expect(pages[0]).toContain('SHA-256 ' + sha256Full);
 	});
 });
 

@@ -199,12 +199,12 @@ describe('buildReport — end to end (Excel source)', () => {
 		expect(text).not.toMatch(/Grand total Date/);
 	});
 
-	it('includes the full SHA-256 of the ORIGINAL bytes in settings and its first 12 chars in the footer', async () => {
+	it('includes the full SHA-256 of the ORIGINAL bytes in settings and in the footer', async () => {
 		const result = await buildReport(baseRequest(), fontBytesOverride);
 		expect(result.sha256Full).toHaveLength(64);
 		const text = await extractAllText(result.pdfBytes);
 		expect(text).toContain(result.sha256Full);
-		expect(text).toContain(result.sha256Full.slice(0, 12));
+		expect(text).toContain('SHA-256 ' + result.sha256Full);
 	});
 
 	it('produces a group-summary table before the detail rows, and a "summary only" mode without detail', async () => {

@@ -152,7 +152,8 @@ export interface Cursor {
 	y: number;
 }
 
-const FOOTER_HEIGHT = 34;
+// Room kept free above the margin for the footer: rule, file line, full SHA-256 line, disclaimer line.
+const FOOTER_HEIGHT = 43;
 
 export function newPage(brand: Brand): Cursor {
 	const page = brand.doc.addPage([brand.pageWidth, brand.pageHeight]);
@@ -295,21 +296,27 @@ export function drawCoverDisclaimer(brand: Brand, page: PDFPage, yTop: number): 
 	});
 }
 
-/** Footer on every page: file name, short hash, generated time, page x of y. Locked content. */
+/** Footer on every page: file name, generated time, page x of y, then the full SHA-256 on its own line. Locked content. */
 export function drawFooters(brand: Brand, id: ReportIdentity): void {
 	const total = brand.pages.length;
 	brand.pages.forEach((page, i) => {
-		const y = MARGIN - 4;
+		const y = MARGIN + 5; // file line; the hash line sits 9 below it and the disclaimer line 18 below it
 		page.drawLine({ start: { x: MARGIN, y: y + 14 }, end: { x: MARGIN + brand.contentWidth, y: y + 14 }, thickness: 0.4, color: COLORS.faint });
 		const right = brand.s('Page ' + (i + 1) + ' of ' + total);
 		const rightW = brand.regular.widthOfTextAtSize(right, SIZES.tiny);
-		const leftText = brand.s(id.fileName + ' \u00B7 ' + id.title + ' \u00B7 SHA-256 ' + id.sha256Full.slice(0, 12) + ' \u00B7 Generated ' + id.generatedAtDisplay);
+		const leftText = brand.s(id.fileName + ' \u00B7 ' + id.title + ' \u00B7 Generated ' + id.generatedAtDisplay);
 		page.drawText(truncateToWidth(leftText, brand.regular, SIZES.tiny, brand.contentWidth - rightW - 12), { x: MARGIN, y, size: SIZES.tiny, font: brand.regular, color: COLORS.muted });
 		page.drawText(right, { x: MARGIN + brand.contentWidth - rightW, y, size: SIZES.tiny, font: brand.regular, color: COLORS.muted });
+		// The full SHA-256 of the file, on its own line so it is never cut: if it would not fit the
+		// line, the type is made smaller instead.
+		const hashText = brand.s('SHA-256 ' + id.sha256Full);
+		const hashNatural = brand.regular.widthOfTextAtSize(hashText, SIZES.tiny);
+		const hashSize = hashNatural > brand.contentWidth ? (SIZES.tiny * brand.contentWidth) / hashNatural : SIZES.tiny;
+		page.drawText(hashText, { x: MARGIN, y: y - 9, size: hashSize, font: brand.regular, color: COLORS.muted });
 		// The credit sits right-aligned on the disclaimer line; the disclaimer is cut short to leave room for it.
 		const creditW = brand.branding ? creditLineWidth(brand.regular, SIZES.tiny) : 0;
 		const noteRoom = brand.branding ? brand.contentWidth - creditW - 12 : brand.contentWidth;
-		page.drawText(truncateToWidth(brand.s(reportDisclaimer('general').short), brand.regular, SIZES.tiny, Math.max(noteRoom, 0)), { x: MARGIN, y: y - 9, size: SIZES.tiny, font: brand.regular, color: COLORS.muted });
-		if (brand.branding) drawCredit(page, brand.regular, SIZES.tiny, MARGIN + brand.contentWidth, y - 9, COLORS.muted);
+		page.drawText(truncateToWidth(brand.s(reportDisclaimer('general').short), brand.regular, SIZES.tiny, Math.max(noteRoom, 0)), { x: MARGIN, y: y - 18, size: SIZES.tiny, font: brand.regular, color: COLORS.muted });
+		if (brand.branding) drawCredit(page, brand.regular, SIZES.tiny, MARGIN + brand.contentWidth, y - 18, COLORS.muted);
 	});
 }

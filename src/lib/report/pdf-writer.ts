@@ -786,7 +786,9 @@ function drawFooterOnPage(
 	/** Optional second footer line (the short disclaimer), drawn under the file details. */
 	note?: string,
 	/** Optional credit, right-aligned on the second line. The note is cut short to leave room for it. */
-	credit?: string
+	credit?: string,
+	/** Full SHA-256 of the original file, drawn on its own footer line. Never shortened. */
+	hash?: string
 ): void {
 	const footerY = MARGIN;
 	const labelWidth = font.widthOfTextAtSize(label, FOOTER_SIZE);
@@ -796,9 +798,19 @@ function drawFooterOnPage(
 	const room = maxLeft - font.widthOfTextAtSize(detail, FOOTER_SIZE);
 	const left = `${truncateToWidth(fileName, font, FOOTER_SIZE, Math.max(room, 0))}${detail}`;
 	const gray = rgb(0.4, 0.4, 0.4);
-	drawTextLine(page, left, MARGIN, footerY + 12, FOOTER_SIZE, font, gray);
-	drawTextLine(page, label, page.getWidth() - MARGIN - labelWidth, footerY + 12, FOOTER_SIZE, font, gray);
+	// With a hash the footer has three lines: file details and page label on top, the full SHA-256
+	// under them, then the disclaimer and credit.
+	const topY = hash ? footerY + 21 : footerY + 12;
+	drawTextLine(page, left, MARGIN, topY, FOOTER_SIZE, font, gray);
+	drawTextLine(page, label, page.getWidth() - MARGIN - labelWidth, topY, FOOTER_SIZE, font, gray);
 	const lineWidth = page.getWidth() - MARGIN * 2;
+	if (hash) {
+		// Never cut: if the full hash would not fit the line, the type is made smaller instead.
+		const hashText = `SHA-256 ${hash}`;
+		const natural = font.widthOfTextAtSize(hashText, FOOTER_SIZE);
+		const size = natural > lineWidth ? (FOOTER_SIZE * lineWidth) / natural : FOOTER_SIZE;
+		drawTextLine(page, hashText, MARGIN, footerY + 12, size, font, gray);
+	}
 	const creditW = credit ? creditLineWidth(font, FOOTER_SIZE) : 0;
 	if (note) {
 		const room = credit ? lineWidth - creditW - 12 : lineWidth;
@@ -1283,17 +1295,17 @@ export async function buildReportPdf(
 	onProgress?.(linesDrawn, totalLines);
 
 	// ── Footer + "Page X of Y" on every page ─────────────────────────────
-	const shortHash = input.sha256Full.slice(0, 12);
 	const total = pages.length;
 	pages.forEach((p, idx) => {
 		drawFooterOnPage(
 			p.page,
 			input.fileName,
-			` · SHA-256 ${shortHash} · Generated ${input.generatedAtDisplay}`,
+			` · Generated ${input.generatedAtDisplay}`,
 			`Page ${idx + 1} of ${total}`,
 			regular,
 			input.disclaimer?.short,
-			creditFor(input.branding)
+			creditFor(input.branding),
+			input.sha256Full
 		);
 	});
 
@@ -1431,17 +1443,17 @@ export async function buildColumnVisualPdf(
 		onProgress?.(i + 1, input.columns.length);
 	}
 
-	const shortHash = input.sha256Full.slice(0, 12);
 	const total = pages.length;
 	pages.forEach((p, idx) => {
 		drawFooterOnPage(
 			p.page,
 			input.fileName,
-			` · SHA-256 ${shortHash} · Generated ${input.generatedAtDisplay}`,
+			` · Generated ${input.generatedAtDisplay}`,
 			`Page ${idx + 1} of ${total}`,
 			regular,
 			input.disclaimer?.short,
-			creditFor(input.branding)
+			creditFor(input.branding),
+			input.sha256Full
 		);
 	});
 
@@ -1623,10 +1635,11 @@ function drawDocumentFooters(
 	fileName: string,
 	detail: string,
 	regular: PDFFont,
-	branding?: boolean
+	branding?: boolean,
+	hash?: string
 ): void {
 	pages.forEach((p, idx) => {
-		drawFooterOnPage(p.page, fileName, detail, `Page ${idx + 1} of ${pages.length}`, regular, undefined, creditFor(branding));
+		drawFooterOnPage(p.page, fileName, detail, `Page ${idx + 1} of ${pages.length}`, regular, undefined, creditFor(branding), hash);
 	});
 }
 
@@ -1824,9 +1837,10 @@ export async function buildDocumentNotesPdf(
 	drawDocumentFooters(
 		pages,
 		s(input.fileName),
-		s(` · SHA-256 ${input.sha256Full.slice(0, 12)} · Generated ${input.generatedAtDisplay}`),
+		s(` · Generated ${input.generatedAtDisplay}`),
 		regular,
-		input.branding
+		input.branding,
+		input.sha256Full
 	);
 
 	const bytes = await doc.save();
@@ -2102,11 +2116,9 @@ export async function buildPdfNotesOverlay(
 	// than "Page X of Y" so the original pages keep the numbers the reader
 	// counts them by (original page 1 is still page 1).
 	const footerName = s(input.fileName);
-	const footerDetail = s(
-		` · SHA-256 ${input.sha256Full.slice(0, 12)} · Generated ${input.generatedAtDisplay}`
-	);
+	const footerDetail = s(` · Generated ${input.generatedAtDisplay}`);
 	front.forEach((p, idx) => {
-		drawFooterOnPage(p.page, footerName, footerDetail, `Notes ${idx + 1} of ${front.length}`, regular, undefined, creditFor(input.branding));
+		drawFooterOnPage(p.page, footerName, footerDetail, `Notes ${idx + 1} of ${front.length}`, regular, undefined, creditFor(input.branding), input.sha256Full);
 	});
 
 	const bytes = await doc.save();
