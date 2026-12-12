@@ -36,6 +36,7 @@
 
 	import GlossaryTooltip from './GlossaryTooltip.svelte';
 	import RedFlagBadge from './RedFlagBadge.svelte';
+	import { LEGAL_COUNSEL_HEADING, LEGAL_COUNSEL_BODY } from '$lib/legal.js';
 
 
 	interface Props {
@@ -1096,6 +1097,11 @@
 				</div>
 			</div>
 		{/if}
+	</div>
+
+	<!-- Legal notice: pinned under the reading surface so it stays in view while reading. -->
+	<div class="flex-shrink-0 border-t border-gray-200 px-4 py-1.5 text-center text-[11px] leading-snug text-gray-500 dark:border-slate-800 dark:text-gray-400">
+		<span class="font-medium">{LEGAL_COUNSEL_HEADING}</span> {LEGAL_COUNSEL_BODY}
 	</div>
 </div>
 

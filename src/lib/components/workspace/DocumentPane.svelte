@@ -3,6 +3,7 @@
 	import { workspace } from '$lib/stores/workspace.svelte.js';
 
 	import FileDropzone from '$lib/components/ui/FileDropzone.svelte';
+	import LegalNotice from '$lib/components/ui/LegalNotice.svelte';
 	import ImportModal from '$lib/components/ImportModal.svelte';
 
 	import LoadingSpinner from '$lib/components/ui/LoadingSpinner.svelte';
@@ -2392,8 +2393,8 @@
 			     on mobile) keeps the WHOLE card (dropzone + divider + import
 			     button) fitting on one screen without needing that scroll in the
 			     common case. -->
-			<div class="h-full flex items-start justify-center overflow-y-auto p-4 sm:p-6">
-				<div class="w-full max-w-md space-y-3 sm:space-y-4 py-4">
+			<div class="h-full flex flex-col overflow-y-auto p-4 sm:p-6">
+				<div class="mx-auto w-full max-w-md space-y-3 sm:space-y-4 py-4">
 					{#if workspace.error}
 						<ErrorBanner message={workspace.error} />
 					{/if}
@@ -2430,6 +2431,12 @@
 						aria-hidden="true"
 						tabindex="-1"
 					/>
+				</div>
+
+				<!-- Copyright + disclaimer of warranties: outside the card, pinned toward the bottom of the page.
+				     Only exists in this no-file branch, so it disappears once a file is loaded. -->
+				<div class="mt-auto pt-6">
+					<LegalNotice />
 				</div>
 			</div>
 
