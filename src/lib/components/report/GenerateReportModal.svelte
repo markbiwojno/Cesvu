@@ -1977,7 +1977,7 @@
 					bind:value={playbookPresent}
 					rows="6"
 					spellcheck="false"
-					placeholder={'Unlimited liability\nSole discretion\nAutomatically renews'}
+					placeholder={'Unlimited liability\nSummary judgment\nAutomatically renews'}
 					class="mt-1 w-full rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm px-2 py-1.5 font-mono"
 				></textarea>
 				<span class="block text-xs text-gray-400 dark:text-gray-500">{playbookPresentCount.toLocaleString()} phrase{playbookPresentCount === 1 ? '' : 's'} (up to {MAX_PHRASES.toLocaleString()})</span>
