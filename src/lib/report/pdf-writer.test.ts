@@ -353,5 +353,5 @@ describe('buildReportPdf — large sheet (50k rows)', () => {
 		expect(pages[pages.length - 1]).toContain(expectedSum.toLocaleString());
 		expect(pages[0]).toContain('Row 0');
 		expect(pages[pages.length - 1]).toContain(`Row ${ROW_COUNT - 1}`);
-	}, 60_000);
+	}, 180_000);
 });

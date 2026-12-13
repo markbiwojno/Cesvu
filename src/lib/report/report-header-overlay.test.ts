@@ -69,7 +69,10 @@ describe('overlay report header and credit', () => {
 		const { bytes } = await overlay({ header: { show: false }, branding: false });
 		expect(await pdfText(bytes)).not.toContain('Cesvu');
 		const plain = await overlay({ header: undefined, branding: false });
-		expect(plain.bytes.length).toBe(bytes.length);
+		// Not compared by byte length: the PDF carries a creation time, so two builds can differ by a byte.
+		expect(plain.frontPageCount).toBe((await overlay({ header: { show: false }, branding: false })).frontPageCount);
+		expect(await pdfText(plain.bytes)).toBe(await pdfText(bytes));
+		expect(await ops(plain.bytes, 1)).toEqual(await ops(bytes, 1));
 	});
 
 	it('the two switches are independent', async () => {

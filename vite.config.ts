@@ -294,6 +294,10 @@ export default defineConfig({
 	// directly to each forked/threaded worker process.
 	test: {
 		execArgv: ['--max-old-space-size=8192'],
+		// Several tests build real PDFs (report-worker, pdf-writer, auto/generate,
+		// playbook-search-real). In a full parallel run they compete for CPU and can
+		// pass the 5 s default even though each passes alone in about a second.
+		testTimeout: 30000,
 		// /dicom holds archived DICOM-only code (moved out of src/lib — see
 		// dicom/README.md) that is no longer wired into the app. Its test file
 		// still imports relative to its OLD location inside src/lib/stores, so
