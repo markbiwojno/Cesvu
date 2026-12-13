@@ -44,7 +44,7 @@
 	/**
 	 * Document lens = a plain txt/md/docx/non-contract PDF, i.e. whatever's
 	 * open when neither the contract lens nor the tabular workbench is
-	 * active. Drives the Generate Report button's visibility for the new
+	 * active. Drives the Generate button's visibility for the new
 	 * "Document Notes Report" — the modal itself gates the actual card
 	 * behind `hasDocumentNotes` (see GenerateReportModal.svelte).
 	 */
@@ -460,7 +460,7 @@
 	let preparingExport = $state(false);
 
 	// ============================================================
-	// Generate Report (Excel/CSV, contract lens, or document lens — see
+	// Generate (Excel/CSV, contract lens, or document lens — see
 	// isTabularFile / isContract / isDocumentLens above)
 	// ============================================================
 	let showGenerateReport = $state(false);
@@ -623,7 +623,7 @@
 		<!-- Light/dark mode toggle. Persists to localStorage via mode-watcher. -->
 		<ThemeToggle />
 
-		<!-- Generate Report (Excel/CSV, the contract lens, and the plain
+		<!-- Generate (Excel/CSV, the contract lens, and the plain
 		     document lens). Opens a popup to build a downloadable PDF —
 		     grouped summary tables for spreadsheets, a Contract Risk Report
 		     (clauses, risk levels, parties, dates) for contracts, or a
@@ -635,7 +635,7 @@
 				onclick={() => (showGenerateReport = true)}
 				class="px-3 py-1.5 rounded-lg bg-green-600 hover:bg-green-500 text-xs font-semibold text-white transition-colors"
 			>
-				Generate Report
+				Generate
 			</button>
 		{/if}
 
@@ -885,7 +885,7 @@
 	/>
 {/if}
 
-<!-- Generate Report modal -->
+<!-- Generate modal -->
 {#if showGenerateReport}
 	<GenerateReportModal onclose={() => (showGenerateReport = false)} />
 {/if}

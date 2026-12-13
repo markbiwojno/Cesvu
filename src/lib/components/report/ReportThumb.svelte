@@ -1,4 +1,4 @@
-<script lang="ts" module>
+﻿<script lang="ts" module>
 	/**
 	 * A tiny drawn preview of what each report produces, so people can choose
 	 * by output instead of by reading. Purely decorative (aria-hidden); the
@@ -16,7 +16,8 @@
 		| 'playbook-search'
 		| 'key-facts'
 		| 'document-notes'
-		| 'auto-report';
+		| 'auto-report'
+		| 'key-dates';
 </script>
 
 <script lang="ts">
@@ -24,6 +25,9 @@
 		kind: ThumbKind;
 	}
 	let { kind }: Props = $props();
+
+	/** Every report is a PDF, except the calendar export, which is an .ics file. */
+	const badge = $derived(kind === 'key-dates' ? { label: 'ICS', fill: '#2563eb' } : { label: 'PDF', fill: '#dc2626' });
 </script>
 
 <!-- 56x72 "sheet". Ink strokes use currentColor; the accent is the one warm colour. -->
@@ -116,6 +120,14 @@
 		<path d="M30 44.5h17.5M30 48h12" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" opacity="0.3" />
 		<circle cx="46.5" cy="23.8" r="3.3" fill="var(--accent)" />
 		<path d="M44.9 23.9l1.2 1.2 2.2-2.4" stroke="white" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" />
+	{:else if kind === 'key-dates'}
+		<!-- a calendar page with a few days marked, two of them picked out -->
+		<rect x="9" y="12" width="38" height="44" rx="3" stroke="currentColor" stroke-width="1.2" opacity="0.5" />
+		<path d="M9 22h38" stroke="currentColor" stroke-width="1.2" opacity="0.5" />
+		<path d="M17 9v6M39 9v6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" opacity="0.6" />
+		<path d="M14 29h4M22 29h4M30 29h4M38 29h4M14 36h4M22 36h4M38 36h4M14 43h4M30 43h4M38 43h4" stroke="currentColor" stroke-width="2" stroke-linecap="round" opacity="0.3" />
+		<rect x="28" y="33.5" width="8" height="5.5" rx="1.5" fill="var(--accent)" />
+		<rect x="20" y="40.5" width="8" height="5.5" rx="1.5" fill="var(--accent)" opacity="0.4" />
 	{:else}
 		<path d="M10 16h36M10 22h36M10 28h24M10 38h36M10 44h30M10 50h36" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" opacity="0.3" />
 		<rect x="35" y="12" width="11" height="9" rx="2" fill="#facc15" />
@@ -123,4 +135,10 @@
 		<rect x="29" y="34" width="11" height="9" rx="2" fill="#facc15" />
 		<text x="34.5" y="41.2" text-anchor="middle" font-size="6.5" font-weight="700" fill="#713f12">2</text>
 	{/if}
+
+	<!-- File-type badge: shows what the option produces. -->
+	<g data-testid="file-badge">
+		<rect x="32" y="61" width="22" height="10" rx="2.2" fill={badge.fill} />
+		<text x="43" y="68.4" text-anchor="middle" font-size="6.6" font-weight="800" fill="white" font-family="Arial, Helvetica, sans-serif" letter-spacing="0.3">{badge.label}</text>
+	</g>
 </svg>

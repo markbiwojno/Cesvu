@@ -1,6 +1,6 @@
-/**
+﻿/**
  * src/lib/report/outlier-report.ts — pure numeric-outlier detection math for
- * the "Data Outlier Analysis" Generate Report option.
+ * the "Data Outlier Analysis" Generate option.
  *
  * Deliberately format/source-agnostic, same pattern as duplication-report.ts:
  * operates on the neutral {@link ParsedRow} shape (built by report-cells.ts's

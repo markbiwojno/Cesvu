@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Key Facts and Playbook Search lock when the open file has no text to search. The picker is a
  * Svelte component without a test harness, so the wiring is checked from the source text, like
  * the other gating tests.
@@ -37,10 +37,10 @@ describe('the no-text lock', () => {
 		for (const c of cards) expect(c).toContain('lockedHint={noTextToSearch}');
 	});
 
-	it('does not lock any other report with it', () => {
+	it('locks the Key Dates Calendar card too, and no other report', () => {
 		const locked = optionsWith('lockedHint={noTextToSearch}');
-		expect(locked).toHaveLength(3);
-		for (const c of locked) expect(c).toMatch(/kind="(key-facts|playbook-search)"/);
+		expect(locked).toHaveLength(4);
+		for (const c of locked) expect(c).toMatch(/kind="(key-facts|key-dates|playbook-search)"/);
 	});
 
 	it('also refuses to generate when there is no text, in case the card is reached some other way', () => {

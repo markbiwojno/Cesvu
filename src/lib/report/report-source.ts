@@ -1,6 +1,6 @@
-/**
+﻿/**
  * src/lib/report/report-source.ts — one place that answers "what are this
- * file's columns, rows and profiles?" for the Generate Report modal.
+ * file's columns, rows and profiles?" for the Generate modal.
  *
  * WHY THIS EXISTS: an Excel file is opened as a materialized {@link Workbook},
  * but a CSV is opened by the STREAMING parser, which leaves `workspace.workbook`

@@ -1,10 +1,10 @@
-/**
+﻿/**
  * src/lib/report/contract-report.ts — pure data prep for the "Contract Risk
  * Report" PDF, built from an already-computed {@link ContractProfile} (the
  * same structured output ContractSidebar.svelte renders live).
  *
  * No DOM, no model calls, no file re-parsing — a ContractProfile is already
- * plain, synchronous data by the time the user clicks "Generate Report", so
+ * plain, synchronous data by the time the user clicks "Generate", so
  * this (unlike the Duplication/Outlier reports) never needs to re-parse the
  * original file. report-worker.ts's job for this report type is therefore
  * just "lay out and draw what's already here", same division of labor as

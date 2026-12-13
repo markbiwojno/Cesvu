@@ -1,6 +1,6 @@
-<script lang="ts">
+﻿<script lang="ts">
 	/**
-	 * GenerateReportModal.svelte — "Generate Report" popup.
+	 * GenerateReportModal.svelte — "Generate" popup.
 	 *
 	 * Step flow:
 	 *   'type'    — pick a report type: Summary Report, Column Visual
@@ -22,6 +22,7 @@
 	import { workspace } from '$lib/stores/workspace.svelte.js';
 	import BrandingCheckbox from './BrandingCheckbox.svelte';
 	import ReportHeaderOptions from './ReportHeaderOptions.svelte';
+	import KeyDatesPanel from './KeyDatesPanel.svelte';
 	import {
 		generateReport,
 		generateColumnVisualReport,
@@ -107,7 +108,7 @@
 	}
 	let { onclose }: Props = $props();
 
-	type ReportType = 'summary' | 'column-visual' | 'cell-commentary' | 'duplication' | 'outlier' | 'benford' | 'text-analysis' | 'contract' | 'playbook-search' | 'key-facts' | 'document-notes';
+	type ReportType = 'summary' | 'column-visual' | 'cell-commentary' | 'duplication' | 'outlier' | 'benford' | 'text-analysis' | 'contract' | 'playbook-search' | 'key-facts' | 'key-dates' | 'document-notes';
 	type Phase =
 		| 'type'
 		| 'auto'
@@ -121,6 +122,7 @@
 		| 'contract-options'
 		| 'playbook-search-options'
 		| 'key-facts-options'
+		| 'key-dates-options'
 		| 'document-notes-options'
 		| 'generating'
 		| 'done'
@@ -1268,7 +1270,7 @@
 	}
 </script>
 
-<Modal open={true} title={phase === 'auto' ? 'Automated Report Generator' : 'Generate Report'} onclose={isDismissiblePhase(phase) ? onclose : undefined} dismissible={isDismissiblePhase(phase)}>
+<Modal open={true} title={phase === 'auto' ? 'Automated Report Generator' : 'Generate'} onclose={isDismissiblePhase(phase) ? onclose : undefined} dismissible={isDismissiblePhase(phase)}>
 	{#if phase === 'auto'}
 		<AutoReportPanel bind:state={autoState} />
 	{:else if phase === 'type'}
@@ -1395,6 +1397,13 @@
 					description="Every date, money amount, percentage and deadline in the document, shown as written with its page and the sentence around it."
 					lockedHint={noTextToSearch}
 					onselect={() => { reportType = 'key-facts'; phase = 'key-facts-options'; }}
+				/>
+				<ReportOption
+					kind="key-dates"
+					title="Key Dates Calendar"
+					description="Pick the dates that matter in this contract, such as renewal and notice deadlines, and save them as a calendar file (.ics) you can open in your own calendar. You review every date first."
+					lockedHint={noTextToSearch}
+					onselect={() => { reportType = 'key-dates'; phase = 'key-dates-options'; }}
 				/>
 			{/if}
 
@@ -2048,6 +2057,8 @@
 				Found by pattern matching and shown exactly as written, with the page and the sentence around each one. Dates are not converted; a date written as numbers such as 03/04/2026 is marked when it could be read two ways. Check each item against the page.
 			</p>
 		</div>
+	{:else if phase === 'key-dates-options'}
+		<KeyDatesPanel pages={playbookPages()} lensDates={contractProfile?.dates ?? []} documentName={workspace.file?.name ?? 'contract'} />
 	{:else if phase === 'document-notes-options'}
 		<div class="space-y-4">
 			<fieldset class="space-y-2">
@@ -2539,6 +2550,12 @@
 					class="rounded-lg bg-green-600 px-4 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-green-500 disabled:opacity-50 disabled:cursor-not-allowed"
 				>
 					Generate
+				</button>
+			</div>
+		{:else if phase === 'key-dates-options'}
+			<div class="flex justify-start gap-2">
+				<button onclick={() => (phase = 'type')} class="rounded-lg px-3 py-1.5 text-xs font-medium text-gray-500 transition-colors hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200">
+					Back
 				</button>
 			</div>
 		{:else if phase === 'document-notes-options'}

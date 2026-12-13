@@ -1,6 +1,6 @@
-/**
+﻿/**
  * src/lib/report/duplication-report.ts — pure duplicate-row detection math
- * for the "Data Duplication Report" Generate Report option.
+ * for the "Data Duplication Report" Generate option.
  *
  * Deliberately format/source-agnostic, same pattern as summary-report.ts:
  * operates on the neutral {@link ParsedRow} shape (built by report-cells.ts's

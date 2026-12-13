@@ -1,6 +1,6 @@
-/**
+﻿/**
  * src/lib/report/benford-report.ts — pure first-digit (Benford) analysis for
- * the "Benford's Law Analysis" Generate Report option.
+ * the "Benford's Law Analysis" Generate option.
  *
  * Same shape as outlier-report.ts: operates on the neutral {@link ParsedRow}
  * rows report-worker.ts already builds, so it is unit-testable without

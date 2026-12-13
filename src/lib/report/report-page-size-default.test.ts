@@ -1,11 +1,11 @@
-import { describe, it, expect } from 'vitest';
+﻿import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
-describe('Generate Report modal page-size default', () => {
+describe('Generate modal page-size default', () => {
 	// The modal is a Svelte component with no test harness, so this checks the
 	// source: A4 is the default for every report type, with no locale switch.
 	const source = readFileSync(
@@ -31,7 +31,7 @@ describe('Generate Report modal page-size default', () => {
 	});
 });
 
-describe('Generate Report modal PDF tag-position default', () => {
+describe('Generate modal PDF tag-position default', () => {
 	const source = readFileSync(
 		join(here, '../components/report/GenerateReportModal.svelte'),
 		'utf8'

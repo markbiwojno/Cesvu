@@ -1,4 +1,4 @@
-/**
+﻿/**
  * src/lib/report/auto/templates.ts - build the downloadable example workbook for each automated report.
  *
  * A template is made FROM the catalog, never typed by hand, so its column names cannot drift from
@@ -139,7 +139,7 @@ function readMeSheet(XLSX: XlsxModule, reportId: ReportId): WorkSheet {
 		['2. Keep the column names in row 1 as they are, with the header row at the top and nothing above it. You may add your own extra columns to the right.'],
 		['3. A column marked Required must be filled on every row. A row with a blank or unusable required value is left out of the report, and the report says which rows and why.'],
 		['4. A row that says Total in its first cell is used to cross-check the figures, not counted as data.'],
-		['5. Save the file, open it in Cesvu and choose Generate Report. The currency and as-of date are chosen there.'],
+		['5. Save the file, open it in Cesvu and choose Generate. The currency and as-of date are chosen there.'],
 		[],
 		['Column', 'Required', 'Type', 'Notes']
 	];
