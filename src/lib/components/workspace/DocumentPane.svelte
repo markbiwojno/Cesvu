@@ -2355,8 +2355,9 @@
 			</span>
 			<button
 				onclick={() => workspace.reset()}
-				class="sticky right-0 text-xs text-gray-500 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white transition-colors flex-shrink-0 bg-surface dark:bg-slate-900 pl-2 pr-1 py-1 rounded"
+				class="sticky right-0 flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-sm border border-gray-300 bg-surface text-xs leading-none text-gray-500 transition-colors hover:border-gray-500 hover:bg-gray-100 hover:text-gray-900 active:bg-gray-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-500 dark:border-slate-600 dark:bg-slate-900 dark:text-gray-300 dark:hover:border-slate-400 dark:hover:bg-slate-800 dark:hover:text-white dark:active:bg-slate-700"
 				aria-label="Remove file"
+				title="Close file"
 			>✕</button>
 		</div>
 	{/if}
