@@ -268,7 +268,7 @@
 	</div>
 
 	<!-- PARAGRAPHS + DIVIDERS -->
-	<div class="flex-1 overflow-auto p-6">
+	<div class="flex-1 overflow-auto doc-scroll p-6">
 		<div class="mx-auto max-w-3xl">
 			{#each paragraphs as para, i (para.offset)}
 				{#if i > 0}

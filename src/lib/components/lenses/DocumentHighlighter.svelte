@@ -316,7 +316,7 @@
 	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 	<div
 		bind:this={containerEl}
-		class="relative flex-1 overflow-auto p-6"
+		class="relative flex-1 overflow-auto doc-scroll p-6"
 		class:notes-cursor={notesMode}
 		role="region"
 		aria-label="Document text — turn on Notes to pin a note"

@@ -476,7 +476,7 @@
 	<!-- svelte-ignore a11y_no_static_element_interactions -->
 	<div
 		bind:this={scrollEl}
-		class="relative h-full overflow-auto bg-surface p-4 dark:bg-slate-900"
+		class="relative h-full overflow-auto doc-scroll bg-surface p-4 dark:bg-slate-900"
 		class:notes-cursor={notesMode}
 		onscroll={handleScroll}
 		onmouseup={handleMouseUp}
