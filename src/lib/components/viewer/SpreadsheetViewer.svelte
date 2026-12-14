@@ -915,7 +915,7 @@ import { evaluate as evalFilterTree, describeFilter } from '$lib/pipeline/filter
 		     the CSV path. Edits publish back to workspace.activeFilter.
 		     The FilterBar is internally AND-only and supports the
 		     'outside' op natively (renders as "↔ outside [lo, hi]"). -->
-		<FilterBar bind:this={filterBarRef} columns={columns} rows={rows} matchCount={filteredRows.length} />
+		<FilterBar bind:this={filterBarRef} columns={columns} rows={rows} matchCount={filteredRows.length} displayRows={sortedRows as Record<string, unknown>[]} fullValues={sheet?.fullValues} />
 
 		<!-- Table -->
 

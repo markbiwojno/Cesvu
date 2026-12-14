@@ -40,6 +40,7 @@
 		type FilterOp
 	} from '$lib/pipeline/filter.js';
 	import { matchesValue } from '$lib/pipeline/valueMatch.js';
+	import CopyRowsButton from '$lib/components/viewer/CopyRowsButton.svelte';
 
 	// ── Props ──────────────────────────────────────────────────────────────
 
@@ -51,9 +52,13 @@
 		/** Optional: the live filtered row count. If not provided, we
 		 *  recompute on the fly via countMatches(). */
 		matchCount?: number;
+		/** The rows as displayed (filtered and sorted), for the Copy matching rows button. */
+		displayRows?: Record<string, unknown>[];
+		/** Excel only: full date-time text per original row, so Copy gives the full date. */
+		fullValues?: Record<string, string>[];
 	}
 
-	let { columns, rows, matchCount: matchCountProp }: Props = $props();
+	let { columns, rows, matchCount: matchCountProp, displayRows, fullValues }: Props = $props();
 
 	// ── Instance API ─────────────────────────────────────────────────────
 	// Exposed so a parent (e.g. SpreadsheetViewer's toolbar "Filter" button)
@@ -401,10 +406,15 @@
 			<span class="text-xs text-amber-700 dark:text-amber-300">
 				Showing <strong class="text-amber-800 dark:text-amber-200 tabular-nums">{liveMatchCount.toLocaleString()}</strong> rows
 			</span>
-			<button
-				onclick={() => { conditions = []; workspace.clearActiveFilter(); }}
-				class="ml-auto text-xs text-amber-700 hover:text-amber-900 dark:text-amber-500 dark:hover:text-amber-300 transition-colors px-2 py-0.5 rounded border border-amber-400 dark:border-amber-800 hover:border-amber-600"
-			>Clear filter</button>
+			<div class="ml-auto flex flex-col items-end gap-1">
+				<button
+					onclick={() => { conditions = []; workspace.clearActiveFilter(); }}
+					class="text-xs text-amber-700 hover:text-amber-900 dark:text-amber-500 dark:hover:text-amber-300 transition-colors px-2 py-0.5 rounded border border-amber-400 dark:border-amber-800 hover:border-amber-600"
+				>Clear filter</button>
+				{#if displayRows}
+					<CopyRowsButton rows={displayRows} {columns} {fullValues} />
+				{/if}
+			</div>
 		</div>
 
 		{#if isReadOnlyFilter}

@@ -14,6 +14,7 @@
 
 	import CellContextMenu from '$lib/components/viewer/CellContextMenu.svelte';
 	import type { MenuTarget } from '$lib/components/viewer/cellMenuActions.js';
+	import CopyRowsButton from '$lib/components/viewer/CopyRowsButton.svelte';
 	import ClauseSplitter from '$lib/components/lenses/ClauseSplitter.svelte';
 	import ClauseHighlighter from '$lib/components/lenses/ClauseHighlighter.svelte';
 	import DocumentHighlighter from '$lib/components/lenses/DocumentHighlighter.svelte';
@@ -2586,10 +2587,13 @@
 								Showing <strong class="text-amber-800 dark:text-amber-200 tabular-nums">{liveRows.length.toLocaleString()}</strong> rows
 							</span>
 						{/if}
-						<button
-							onclick={() => { conditions = []; workspace.clearActiveFilter(); }}
-							class="ml-auto text-xs text-amber-700 hover:text-amber-900 dark:text-amber-500 dark:hover:text-amber-300 transition-colors px-2 py-0.5 rounded border border-amber-400 dark:border-amber-800 hover:border-amber-600"
-						>Clear filter</button>
+						<div class="ml-auto flex flex-col items-end gap-1">
+							<button
+								onclick={() => { conditions = []; workspace.clearActiveFilter(); }}
+								class="text-xs text-amber-700 hover:text-amber-900 dark:text-amber-500 dark:hover:text-amber-300 transition-colors px-2 py-0.5 rounded border border-amber-400 dark:border-amber-800 hover:border-amber-600"
+							>Clear filter</button>
+							<CopyRowsButton rows={sortedRows} columns={csvData?.columns ?? []} />
+						</div>
 					</div>
 
 					{#if workspace.activeFilter?.duplicatesOf}
