@@ -168,12 +168,36 @@ export interface BarChartSpec {
 	legend?: { label: string; color: string }[];
 }
 
+/**
+ * A scatter plot with a fitted line and two fence lines (linked-column outliers). Coordinates are
+ * in plot space: already log10-ed when the axes are logarithmic, with `xTicks`/`yTicks` carrying
+ * the labels to print. Points flagged as unusual are drawn larger, in `flaggedColor`.
+ */
+export interface ScatterChartSpec {
+	title: string;
+	subtitle: string;
+	xLabel: string;
+	yLabel: string;
+	xRange: [number, number];
+	yRange: [number, number];
+	xTicks: { pos: number; label: string }[];
+	yTicks: { pos: number; label: string }[];
+	points: { x: number; y: number; flagged: boolean }[];
+	/** The typical relationship y = intercept + slope·x, and the fence offsets either side of it. */
+	intercept: number;
+	slope: number;
+	fenceLo: number;
+	fenceHi: number;
+	flaggedColor: string;
+}
+
 /** Vector charts drawn between the summary block and the tables (no images, no canvas). */
 export interface ReportVisuals {
 	gauge?: GaugeSpec;
 	charts?: DigitChartSpec[];
 	clouds?: WordCloudSpec[];
 	bars?: BarChartSpec[];
+	scatters?: ScatterChartSpec[];
 }
 
 export interface ReportPdfInput {
@@ -293,6 +317,15 @@ function sanitizeVisuals(v: ReportVisuals, s: (text: string) => string): ReportV
 			subtitle: s(b.subtitle),
 			rows: b.rows.map((r) => ({ ...r, label: s(r.label) })),
 			legend: b.legend?.map((l) => ({ ...l, label: s(l.label) }))
+		})),
+		scatters: v.scatters?.map((c) => ({
+			...c,
+			title: s(c.title),
+			subtitle: s(c.subtitle),
+			xLabel: s(c.xLabel),
+			yLabel: s(c.yLabel),
+			xTicks: c.xTicks.map((k) => ({ ...k, label: s(k.label) })),
+			yTicks: c.yTicks.map((k) => ({ ...k, label: s(k.label) }))
 		})),
 		charts: v.charts?.map((c) => ({
 			...c,
@@ -460,6 +493,120 @@ function drawBarChart(cursor: PageCursor, b: BarChartSpec, regular: PDFFont, bol
 		drawTextLine(page, row.value.toLocaleString(), plotX + w + 4, base + 1, BODY_SIZE, bold, rgb(0.25, 0.25, 0.25));
 	});
 	cursor.y -= b.rows.length * BAR_ROW_HEIGHT + 10;
+}
+
+const SCATTER_PLOT_HEIGHT = 190;
+const SCATTER_LEFT = 50;
+const SCATTER_BOTTOM = 30;
+
+/** Part of the line y = a + b·x inside [x0, x1] whose y stays within [y0, y1], or null if none. */
+function clipLine(a: number, b: number, x0: number, x1: number, y0: number, y1: number): [number, number] | null {
+	let lo = x0;
+	let hi = x1;
+	if (b === 0) return a >= y0 && a <= y1 ? [lo, hi] : null;
+	const xa = (y0 - a) / b;
+	const xb = (y1 - a) / b;
+	lo = Math.max(lo, Math.min(xa, xb));
+	hi = Math.min(hi, Math.max(xa, xb));
+	return lo < hi ? [lo, hi] : null;
+}
+
+function scatterSubtitleLines(c: ScatterChartSpec, regular: PDFFont, contentWidth: number): string[] {
+	return wrapTitle(c.subtitle, regular, FOOTER_SIZE + 1, contentWidth, 3);
+}
+
+/** Height a scatter chart needs, so the caller can start a fresh page when it won't fit. */
+function scatterChartHeight(c: ScatterChartSpec, regular: PDFFont, contentWidth: number): number {
+	return SECTION_SIZE + 8 + scatterSubtitleLines(c, regular, contentWidth).length * 10 + 4 + SCATTER_PLOT_HEIGHT + SCATTER_BOTTOM + 14;
+}
+
+/**
+ * Scatter plot drawn from vector shapes: light axes and ticks, grey dots for ordinary rows, larger
+ * coloured dots for the unusual ones, a solid line for the typical relationship and dashed lines at
+ * the fences. Lines are clipped to the plot box so nothing spills over the labels.
+ */
+function drawScatterChart(cursor: PageCursor, c: ScatterChartSpec, regular: PDFFont, bold: PDFFont, contentWidth: number): void {
+	const page = cursor.page;
+	const dark = rgb(0.2, 0.2, 0.2);
+	const grey = rgb(0.35, 0.35, 0.35);
+	drawTextLine(page, truncateToWidth(c.title, bold, SECTION_SIZE, contentWidth), cursor.left, cursor.y - SECTION_SIZE, SECTION_SIZE, bold);
+	cursor.y -= SECTION_SIZE + 8;
+	for (const line of scatterSubtitleLines(c, regular, contentWidth)) {
+		drawTextLine(page, line, cursor.left, cursor.y - 8, FOOTER_SIZE + 1, regular, grey);
+		cursor.y -= 10;
+	}
+	cursor.y -= 4;
+
+	const plotX = cursor.left + SCATTER_LEFT;
+	const plotW = Math.max(60, contentWidth - SCATTER_LEFT - 8);
+	const plotTop = cursor.y;
+	const plotBottom = plotTop - SCATTER_PLOT_HEIGHT;
+	const [x0, x1] = c.xRange;
+	const [y0, y1] = c.yRange;
+	const sx = (v: number) => plotX + ((v - x0) / (x1 - x0 || 1)) * plotW;
+	const sy = (v: number) => plotBottom + ((v - y0) / (y1 - y0 || 1)) * SCATTER_PLOT_HEIGHT;
+	const inside = (x: number, y: number) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
+
+	// Light gridlines and tick labels.
+	for (const k of c.yTicks) {
+		if (k.pos < y0 || k.pos > y1) continue;
+		page.drawLine({ start: { x: plotX, y: sy(k.pos) }, end: { x: plotX + plotW, y: sy(k.pos) }, thickness: 0.3, color: rgb(0.9, 0.9, 0.9) });
+		const w = regular.widthOfTextAtSize(k.label, FOOTER_SIZE);
+		drawTextLine(page, k.label, plotX - 4 - w, sy(k.pos) - 2.5, FOOTER_SIZE, regular, grey);
+	}
+	for (const k of c.xTicks) {
+		if (k.pos < x0 || k.pos > x1) continue;
+		page.drawLine({ start: { x: sx(k.pos), y: plotBottom }, end: { x: sx(k.pos), y: plotTop }, thickness: 0.3, color: rgb(0.9, 0.9, 0.9) });
+		const w = regular.widthOfTextAtSize(k.label, FOOTER_SIZE);
+		drawTextLine(page, k.label, sx(k.pos) - w / 2, plotBottom - 11, FOOTER_SIZE, regular, grey);
+	}
+	page.drawLine({ start: { x: plotX, y: plotBottom }, end: { x: plotX + plotW, y: plotBottom }, thickness: 0.8, color: rgb(0.6, 0.6, 0.6) });
+	page.drawLine({ start: { x: plotX, y: plotBottom }, end: { x: plotX, y: plotTop }, thickness: 0.8, color: rgb(0.6, 0.6, 0.6) });
+
+	// Ordinary rows first so the unusual ones sit on top.
+	const flaggedColor = parseHexColor(c.flaggedColor) ?? rgb(0.76, 0.25, 0.05);
+	for (const pt of c.points) {
+		if (!pt.flagged && inside(pt.x, pt.y)) page.drawCircle({ x: sx(pt.x), y: sy(pt.y), size: 1.3, color: rgb(0.62, 0.64, 0.68), opacity: 0.75 });
+	}
+
+	const drawLineAt = (offset: number, dashed: boolean, color: ReturnType<typeof rgb>, thickness: number) => {
+		const seg = clipLine(c.intercept + offset, c.slope, x0, x1, y0, y1);
+		if (!seg) return;
+		page.drawLine({
+			start: { x: sx(seg[0]), y: sy(c.intercept + offset + c.slope * seg[0]) },
+			end: { x: sx(seg[1]), y: sy(c.intercept + offset + c.slope * seg[1]) },
+			thickness,
+			color,
+			dashArray: dashed ? [4, 3] : undefined
+		});
+	};
+	drawLineAt(c.fenceLo, true, flaggedColor, 0.8);
+	drawLineAt(c.fenceHi, true, flaggedColor, 0.8);
+	drawLineAt(0, false, rgb(0.1, 0.1, 0.1), 1.1);
+
+	for (const pt of c.points) {
+		if (pt.flagged && inside(pt.x, pt.y)) page.drawCircle({ x: sx(pt.x), y: sy(pt.y), size: 2.6, color: flaggedColor, borderColor: rgb(1, 1, 1), borderWidth: 0.4 });
+	}
+
+	// Axis titles: X centred under the ticks, Y turned to read upward at the left edge.
+	const xl = truncateToWidth(c.xLabel, regular, BODY_SIZE, plotW);
+	drawTextLine(page, xl, plotX + (plotW - regular.widthOfTextAtSize(xl, BODY_SIZE)) / 2, plotBottom - 24, BODY_SIZE, regular, dark);
+	const yl = truncateToWidth(c.yLabel, regular, BODY_SIZE, SCATTER_PLOT_HEIGHT);
+	const ylW = regular.widthOfTextAtSize(yl, BODY_SIZE);
+	page.drawText(yl, { x: cursor.left + 8, y: plotBottom + (SCATTER_PLOT_HEIGHT - ylW) / 2, size: BODY_SIZE, font: regular, color: dark, rotate: degrees(90) });
+
+	// Key: what the line, the dashes and the large dots mean.
+	const keyY = plotBottom - SCATTER_BOTTOM - 4;
+	const keySize = FOOTER_SIZE + 1;
+	page.drawLine({ start: { x: plotX, y: keyY + 3 }, end: { x: plotX + 16, y: keyY + 3 }, thickness: 1.1, color: rgb(0.1, 0.1, 0.1) });
+	drawTextLine(page, 'Typical relationship', plotX + 20, keyY, keySize, regular, grey);
+	const k2 = plotX + 20 + regular.widthOfTextAtSize('Typical relationship', keySize) + 14;
+	page.drawLine({ start: { x: k2, y: keyY + 3 }, end: { x: k2 + 16, y: keyY + 3 }, thickness: 0.8, color: flaggedColor, dashArray: [4, 3] });
+	drawTextLine(page, 'Outlier fence', k2 + 20, keyY, keySize, regular, grey);
+	const k3 = k2 + 20 + regular.widthOfTextAtSize('Outlier fence', keySize) + 14;
+	page.drawCircle({ x: k3 + 3, y: keyY + 3, size: 2.6, color: flaggedColor });
+	drawTextLine(page, 'Unusual row', k3 + 10, keyY, keySize, regular, grey);
+	cursor.y = keyY - 10;
 }
 
 const GAUGE_ROW_HEIGHT = 20;
@@ -1092,6 +1239,12 @@ export async function buildReportPdf(
 			part++;
 			if (rest.length > 0) cursor = newPage();
 		}
+		visualsDrawn = true;
+	}
+	for (const sc of input.visuals?.scatters ?? []) {
+		// One chart per block: it goes on this page when it fits, else on a fresh one.
+		if (!cursor.hasRoom(scatterChartHeight(sc, regular, contentWidth))) cursor = newPage();
+		drawScatterChart(cursor, sc, regular, bold, contentWidth);
 		visualsDrawn = true;
 	}
 	// ── One or more table sections (e.g. "Group summary" then "Detail") ────

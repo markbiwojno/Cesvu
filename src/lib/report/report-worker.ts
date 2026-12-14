@@ -19,6 +19,7 @@
 
 import { buildSummaryReport, type SortOption, type ReportDetail, type ColumnAggSpec, type ParsedRow } from './summary-report.js';
 import { adaptExcelCell, adaptCsvCell, columnLooksLikeDate, type Xlsxish } from './report-cells.js';
+import { readCsvRows, CSV_DETAIL_ROW_LIMIT } from './csv-stream.js';
 import { reportDisclaimer } from './disclaimer.js';
 import type { ReportHeader } from './report-header.js';
 import { countSectionNotes } from './cell-commentary-report.js';
@@ -30,6 +31,10 @@ import {
 	type OutlierSensitivity,
 	type OutlierReportDetail
 } from './outlier-report.js';
+import { findPairOutliers, type ColumnPair } from './pair-outliers.js';
+import { buildPairSections } from './pair-sections.js';
+import { findGroupOutliers, MIN_GROUP_ROWS, type GroupSpec } from './group-outliers.js';
+import { buildGroupSections, describeGroup } from './group-sections.js';
 import {
 	analyzeBenford,
 	buildBenfordSections,
@@ -237,6 +242,15 @@ export interface OutlierBuildRequest {
 	columns: string[];
 	sensitivity: OutlierSensitivity;
 	detail: OutlierReportDetail;
+	/** Linked-column pairs to test together (Y against X); at most MAX_OUTLIER_PAIRS. Omitted = none. */
+	pairs?: ColumnPair[];
+	/** Fit pairs on log10 values (default true) — right for skewed money columns. */
+	pairsLog?: boolean;
+	/** Judge each selected column only against rows with the same label in this column (a code or
+	 *  category, never an amount) instead of against the whole file. Omitted = whole file. */
+	groupBy?: GroupSpec;
+	/** Compare categories on log10 values (default true) — right for skewed amounts. */
+	groupLog?: boolean;
 	pageSize: 'Letter' | 'A4';
 	/** Print the small Cesvu credit in every footer (default true). */
 	branding?: boolean;
@@ -516,6 +530,27 @@ interface ParsedSheet {
 	xlsxCells?: Record<string, Xlsxish>[];
 	/** CSV only: plain string cells per header. */
 	csvCells?: Record<string, string>[];
+	/** CSV only: rows already adapted by the streaming reader (preferred over csvCells). */
+	csvRows?: ParsedRow[];
+}
+
+/** What a CSV report actually reads, so the streaming reader can skip the rest. */
+interface CsvNeeds {
+	columns?: string[];
+	allColumnsRowLimit?: number;
+	displayColumns?: string[];
+}
+
+/** Turn low-level failures (out of memory, string too long) into advice a person can act on. */
+export function describeBuildError(err: unknown): string {
+	const message = err instanceof Error ? err.message : String(err);
+	if (
+		err instanceof RangeError ||
+		/allocation failed|out of memory|invalid (string|array) length|Array buffer/i.test(message)
+	) {
+		return 'This file is too large to build this report in the browser. Try "Summary only" detail, fewer columns, or a smaller file.';
+	}
+	return message;
 }
 
 /** The slice of a build request reparseSource() actually needs — shared
@@ -528,13 +563,20 @@ interface ReparseSourceRequest {
 }
 
 /** Re-parse the ORIGINAL file bytes (never the app's capped display buffer). */
-async function reparseSource(request: ReparseSourceRequest): Promise<ParsedSheet> {
+async function reparseSource(
+	request: ReparseSourceRequest,
+	needs: CsvNeeds = {},
+	onReadProgress?: (processedMb: number, totalMb: number) => void
+): Promise<ParsedSheet> {
 	if (request.sourceType === 'csv') {
-		const Papa = (await import('papaparse')).default;
-		const text = new TextDecoder('utf-8').decode(request.fileBytes);
-		const result = Papa.parse<Record<string, string>>(text, { header: true, skipEmptyLines: true });
-		const headers = result.meta.fields ?? [];
-		return { headers, csvCells: result.data };
+		// Streamed in chunks and built straight into typed rows: the whole file is
+		// never one string and there is no second per-row copy (RESULT_CODE_HUNG on ~1M rows).
+		const { headers, rows } = await readCsvRows(request.fileBytes, {
+			...needs,
+			onProgress: (bytes, total) =>
+				onReadProgress?.(Math.ceil(bytes / 1048576), Math.ceil(total / 1048576))
+		});
+		return { headers, csvRows: rows };
 	}
 
 	const XLSX = await import('xlsx');
@@ -585,6 +627,10 @@ async function buildRows(
 	sheet: ParsedSheet,
 	onProgress?: (processed: number, total: number) => void
 ): Promise<ParsedRow[]> {
+	if (sheet.csvRows) {
+		onProgress?.(sheet.csvRows.length, sheet.csvRows.length);
+		return sheet.csvRows;
+	}
 	const isCsv = Boolean(sheet.csvCells);
 	const cells = (sheet.csvCells ?? sheet.xlsxCells ?? []) as (Record<string, Xlsxish | string>)[];
 	const total = cells.length;
@@ -659,7 +705,14 @@ export async function buildReport(
 ): Promise<ReportBuildResult> {
 	onProgress?.({ stage: 'reading', processed: 0, total: 0 });
 	const [sheet, sha256Full] = await Promise.all([
-		reparseSource(request),
+		reparseSource(request, {
+			columns: [
+				...(request.groupByColumn ? [request.groupByColumn] : []),
+				...request.columnAggregations.filter((s) => s.aggregation !== 'none').map((s) => s.column)
+			],
+			allColumnsRowLimit: request.detail === 'summary-and-detail' ? CSV_DETAIL_ROW_LIMIT : 0,
+			displayColumns: request.groupByColumn ? [request.groupByColumn] : []
+		}, (mb, total) => onProgress?.({ stage: 'reading', processed: mb, total })),
 		sha256Hex(request.fileBytes)
 	]);
 	onProgress?.({ stage: 'reading', processed: 1, total: 1 });
@@ -685,6 +738,12 @@ export async function buildReport(
 		detail: request.detail
 	});
 
+	const detailCapped = Boolean(sheet.csvRows) && request.detail === 'summary-and-detail' && rows.length > CSV_DETAIL_ROW_LIMIT;
+	if (detailCapped) {
+		report.warnings.push(
+			`Detail pages show the first ${CSV_DETAIL_ROW_LIMIT.toLocaleString()} of ${rows.length.toLocaleString()} rows; the summary and totals cover every row.`
+		);
+	}
 	const XLSX = sheet.xlsxCells ? await import('xlsx') : null;
 	const formatTotal = makeFormatTotal(sheet, XLSX);
 	const aggregatedColumns = columnAggregations
@@ -708,9 +767,13 @@ export async function buildReport(
 	];
 	if (request.detail === 'summary-and-detail') {
 		const cellsForRow = (row: ParsedRow) => sheet.headers.map((h) => row[h]?.display ?? '');
+		const detailRowSet = detailCapped ? new Set(rows.slice(0, CSV_DETAIL_ROW_LIMIT)) : null;
+		const detailReport = detailRowSet
+			? { ...report, groups: report.groups.map((g) => ({ ...g, rows: g.rows.filter((r) => detailRowSet.has(r)) })) }
+			: report;
 		sections.push(
 			buildDetailSection(
-				report,
+				detailReport,
 				sheet.headers,
 				aggregatedColumns,
 				formatTotal,
@@ -882,7 +945,10 @@ export async function buildDuplicationReport(
 ): Promise<DuplicationBuildResult> {
 	onProgress?.({ stage: 'reading', processed: 0, total: 0 });
 	const [sheet, sha256Full] = await Promise.all([
-		reparseSource(request),
+		reparseSource(request, {
+			columns: request.keyColumns,
+			allColumnsRowLimit: request.detail === 'full' ? CSV_DETAIL_ROW_LIMIT + 1 : 0
+		}, (mb, total) => onProgress?.({ stage: 'reading', processed: mb, total })),
 		sha256Hex(request.fileBytes)
 	]);
 	onProgress?.({ stage: 'reading', processed: 1, total: 1 });
@@ -891,13 +957,15 @@ export async function buildDuplicationReport(
 		onProgress?.({ stage: 'preparing', processed, total })
 	);
 
+	const detailDowngraded = request.detail === 'full' && Boolean(sheet.csvRows) && rows.length > CSV_DETAIL_ROW_LIMIT;
+	const effectiveDetail: DuplicationDetail = detailDowngraded ? 'compact' : request.detail;
 	onProgress?.({ stage: 'grouping', processed: 0, total: 0 });
 	const groups = findDuplicateGroups(rows, request.keyColumns, {
 		caseInsensitive: request.caseInsensitive,
 		trimWhitespace: request.trimWhitespace
 	});
 	const duplicateRowCount = groups.reduce((sum, g) => sum + g.rowCount, 0);
-	const section = buildDuplicationSection(groups, request.keyColumns, sheet.headers, request.detail);
+	const section = buildDuplicationSection(groups, request.keyColumns, sheet.headers, effectiveDetail);
 
 	const { regular: regularBytes, bold: boldBytes } =
 		fontBytesOverride ??
@@ -920,14 +988,19 @@ export async function buildDuplicationReport(
 		settingsLines: [
 			`Key columns: ${request.keyColumns.join(', ')}`,
 			`Match: ${request.caseInsensitive ? 'case-insensitive' : 'case-sensitive'}, ${request.trimWhitespace ? 'whitespace-normalized' : 'exact whitespace'}`,
-			`Detail: ${request.detail === 'full' ? 'Full row detail' : 'Compact'}`,
+			`Detail: ${effectiveDetail === 'full' ? 'Full row detail' : 'Compact'}`,
 			`SHA-256: ${sha256Full}`
 		],
 		kpiLines: [
 			`Duplicate groups: ${groups.length.toLocaleString()}`,
 			`Duplicate rows: ${duplicateRowCount.toLocaleString()}`
 		],
-		warnings: groups.length === 0 ? ['No duplicate groups were found for the selected key column(s).'] : [],
+		warnings: [
+			...(groups.length === 0 ? ['No duplicate groups were found for the selected key column(s).'] : []),
+			...(detailDowngraded
+				? [`Full row detail is limited to files of ${CSV_DETAIL_ROW_LIMIT.toLocaleString()} rows or fewer; this report uses the compact layout.`]
+				: [])
+		],
 		pageSize: request.pageSize,
 		sections: [section]
 	};
@@ -958,7 +1031,7 @@ export async function buildOutlierReport(
 ): Promise<OutlierBuildResult> {
 	onProgress?.({ stage: 'reading', processed: 0, total: 0 });
 	const [sheet, sha256Full] = await Promise.all([
-		reparseSource(request),
+		reparseSource(request, { columns: [...new Set([...request.columns, ...(request.groupBy ? [request.groupBy.column] : []), ...(request.pairs ?? []).flatMap((p) => [p.x, p.y])])] }, (mb, total) => onProgress?.({ stage: 'reading', processed: mb, total })),
 		sha256Hex(request.fileBytes)
 	]);
 	onProgress?.({ stage: 'reading', processed: 1, total: 1 });
@@ -968,8 +1041,15 @@ export async function buildOutlierReport(
 	);
 
 	onProgress?.({ stage: 'grouping', processed: 0, total: 0 });
-	const analysis = findOutliers(rows, request.columns, request.sensitivity);
-	const sections = buildOutlierSections(analysis, request.detail);
+	const grouped = request.groupBy && request.columns.length > 0
+		? findGroupOutliers(rows, request.columns, request.groupBy, request.sensitivity, request.groupLog !== false)
+		: null;
+	const analysis = findOutliers(rows, grouped ? [] : request.columns, request.sensitivity);
+	const pairAnalysis = findPairOutliers(rows, request.pairs ?? [], request.sensitivity, request.pairsLog !== false);
+	const hasColumns = request.columns.length > 0 && !grouped;
+	const columnsMode = hasColumns || (!grouped && (request.pairs ?? []).length === 0);
+	const sections = [...(columnsMode ? buildOutlierSections(analysis, request.detail) : []), ...(grouped ? buildGroupSections(grouped, request.detail) : []), ...buildPairSections(pairAnalysis, request.detail)];
+	const skippedPairs = pairAnalysis.pairs.filter((p) => p.skippedReason);
 
 	const { regular: regularBytes, bold: boldBytes } =
 		fontBytesOverride ??
@@ -990,18 +1070,42 @@ export async function buildOutlierReport(
 		generatedAtDisplay: request.generatedAtDisplay,
 		sha256Full,
 		settingsLines: [
-			`Columns analyzed: ${request.columns.join(', ')}`,
+			...(hasColumns ? [`Columns analyzed: ${request.columns.join(', ')}`] : []),
+			...(grouped ? [`Compared within categories of: ${describeGroup(grouped)}`, `Columns analyzed: ${request.columns.join(', ')}${request.groupLog !== false ? ' (log scale)' : ''}`] : []),
+			...(pairAnalysis.pairs.length > 0
+				? [`Linked columns: ${pairAnalysis.pairs.map((p) => `${p.y} vs ${p.x}`).join('; ')}${request.pairsLog !== false ? ' (log scale)' : ''}`]
+				: []),
 			`Sensitivity: ${request.sensitivity === 'extreme' ? 'Extreme (3x IQR)' : 'Standard (1.5x IQR)'}`,
 			`Detail: ${request.detail === 'summary-and-detail' ? 'Summary + detail rows' : 'Summary only'}`,
 			`SHA-256: ${sha256Full}`
 		],
 		kpiLines: [
-			`Columns with outliers: ${analysis.columnSummaries.filter((s) => s.outlierCount > 0).length.toLocaleString()}`,
-			`Total outliers: ${analysis.totalOutlierCount.toLocaleString()}`
+			...(hasColumns
+				? [
+						`Columns with outliers: ${analysis.columnSummaries.filter((s) => s.outlierCount > 0).length.toLocaleString()}`,
+						`Total outliers: ${analysis.totalOutlierCount.toLocaleString()}`
+					]
+				: []),
+			...(grouped ? [`Unusual rows within their category: ${grouped.totalFlagged.toLocaleString()}`] : []),
+			...(pairAnalysis.pairs.length > 0
+				? [`Unusual rows in linked columns: ${pairAnalysis.totalFlagged.toLocaleString()}`]
+				: [])
 		],
+		visuals: (() => {
+			const scatters = pairAnalysis.pairs.flatMap((p) => (p.scatter ? [p.scatter] : []));
+			return scatters.length > 0 ? { scatters } : undefined;
+		})(),
 		warnings: [
-			...(analysis.totalOutlierCount === 0
+			...(columnsMode && analysis.totalOutlierCount === 0
 				? ['No outliers were found for the selected column(s).']
+				: []),
+			...(grouped && grouped.totalFlagged === 0 ? ['No rows were unusual compared with their own category.'] : []),
+			...(grouped && grouped.columns.some((c) => c.unjudged > 0)
+				? [`Some rows sit in a category with fewer than ${MIN_GROUP_ROWS} rows. They are counted but not judged.`]
+				: []),
+			...skippedPairs.map((p) => `Linked columns ${p.y} vs ${p.x} were not analysed: ${p.skippedReason}`),
+			...(pairAnalysis.pairs.length > skippedPairs.length && pairAnalysis.totalFlagged === 0
+				? ['No unusual rows were found in the linked columns.']
 				: []),
 			...(analysis.details.length < analysis.totalOutlierCount
 				? [
@@ -1042,7 +1146,7 @@ export async function buildTextAnalysisReport(
 	onProgress?: (progress: ReportProgress) => void
 ): Promise<TextAnalysisBuildResult> {
 	onProgress?.({ stage: 'reading', processed: 0, total: 0 });
-	const [sheet, sha256Full] = await Promise.all([reparseSource(request), sha256Hex(request.fileBytes)]);
+	const [sheet, sha256Full] = await Promise.all([reparseSource(request, { columns: request.columns }, (mb, total) => onProgress?.({ stage: 'reading', processed: mb, total })), sha256Hex(request.fileBytes)]);
 	onProgress?.({ stage: 'reading', processed: 1, total: 1 });
 
 	const rows = await buildRows(sheet, (processed, total) =>
@@ -1127,7 +1231,7 @@ export async function buildBenfordReport(
 ): Promise<BenfordBuildResult> {
 	onProgress?.({ stage: 'reading', processed: 0, total: 0 });
 	const [sheet, sha256Full] = await Promise.all([
-		reparseSource(request),
+		reparseSource(request, { columns: [...request.columns, ...(request.textColumns ?? [])] }, (mb, total) => onProgress?.({ stage: 'reading', processed: mb, total })),
 		sha256Hex(request.fileBytes)
 	]);
 	onProgress?.({ stage: 'reading', processed: 1, total: 1 });
@@ -1549,7 +1653,7 @@ if (typeof self !== 'undefined' && typeof (self as unknown as { postMessage?: un
 					(self as unknown as Worker).postMessage({
 						type: 'error',
 						id: msg.id,
-						message: err instanceof Error ? err.message : String(err)
+						message: describeBuildError(err)
 					});
 				});
 			return;
@@ -1565,7 +1669,7 @@ if (typeof self !== 'undefined' && typeof (self as unknown as { postMessage?: un
 					(self as unknown as Worker).postMessage({
 						type: 'error',
 						id: msg.id,
-						message: err instanceof Error ? err.message : String(err)
+						message: describeBuildError(err)
 					});
 				});
 			return;
@@ -1584,7 +1688,7 @@ if (typeof self !== 'undefined' && typeof (self as unknown as { postMessage?: un
 					(self as unknown as Worker).postMessage({
 						type: 'error',
 						id: msg.id,
-						message: err instanceof Error ? err.message : String(err)
+						message: describeBuildError(err)
 					});
 				});
 			return;
@@ -1603,7 +1707,7 @@ if (typeof self !== 'undefined' && typeof (self as unknown as { postMessage?: un
 					(self as unknown as Worker).postMessage({
 						type: 'error',
 						id: msg.id,
-						message: err instanceof Error ? err.message : String(err)
+						message: describeBuildError(err)
 					});
 				});
 			return;
@@ -1622,7 +1726,7 @@ if (typeof self !== 'undefined' && typeof (self as unknown as { postMessage?: un
 					(self as unknown as Worker).postMessage({
 						type: 'error',
 						id: msg.id,
-						message: err instanceof Error ? err.message : String(err)
+						message: describeBuildError(err)
 					});
 				});
 			return;
@@ -1641,7 +1745,7 @@ if (typeof self !== 'undefined' && typeof (self as unknown as { postMessage?: un
 					(self as unknown as Worker).postMessage({
 						type: 'error',
 						id: msg.id,
-						message: err instanceof Error ? err.message : String(err)
+						message: describeBuildError(err)
 					});
 				});
 			return;
@@ -1660,7 +1764,7 @@ if (typeof self !== 'undefined' && typeof (self as unknown as { postMessage?: un
 					(self as unknown as Worker).postMessage({
 						type: 'error',
 						id: msg.id,
-						message: err instanceof Error ? err.message : String(err)
+						message: describeBuildError(err)
 					});
 				});
 			return;
@@ -1679,7 +1783,7 @@ if (typeof self !== 'undefined' && typeof (self as unknown as { postMessage?: un
 					(self as unknown as Worker).postMessage({
 						type: 'error',
 						id: msg.id,
-						message: err instanceof Error ? err.message : String(err)
+						message: describeBuildError(err)
 					});
 				});
 			return;
@@ -1698,7 +1802,7 @@ if (typeof self !== 'undefined' && typeof (self as unknown as { postMessage?: un
 					(self as unknown as Worker).postMessage({
 						type: 'error',
 						id: msg.id,
-						message: err instanceof Error ? err.message : String(err)
+						message: describeBuildError(err)
 					});
 				});
 			return;
@@ -1717,7 +1821,7 @@ if (typeof self !== 'undefined' && typeof (self as unknown as { postMessage?: un
 					(self as unknown as Worker).postMessage({
 						type: 'error',
 						id: msg.id,
-						message: err instanceof Error ? err.message : String(err)
+						message: describeBuildError(err)
 					});
 				});
 			return;
@@ -1736,7 +1840,7 @@ if (typeof self !== 'undefined' && typeof (self as unknown as { postMessage?: un
 				(self as unknown as Worker).postMessage({
 					type: 'error',
 					id: msg.id,
-					message: err instanceof Error ? err.message : String(err)
+					message: describeBuildError(err)
 				});
 			});
 	};

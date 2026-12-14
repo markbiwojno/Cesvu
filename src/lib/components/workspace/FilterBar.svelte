@@ -37,7 +37,8 @@
 		countMatches,
 		type Filter,
 		type FilterLeaf,
-		type FilterOp
+		type FilterOp,
+		FILTER_DEBOUNCE_MS
 	} from '$lib/pipeline/filter.js';
 	import { matchesValue } from '$lib/pipeline/valueMatch.js';
 	import CopyRowsButton from '$lib/components/viewer/CopyRowsButton.svelte';
@@ -277,6 +278,7 @@
 	};
 
 	function publishConditions() {
+		if (valueDebounce) { clearTimeout(valueDebounce); valueDebounce = null; }
 		const leaves: Filter[] = [];
 		for (const c of conditions) {
 			const node = conditionToLeaf(c);
@@ -334,13 +336,17 @@
 		publishConditions();
 	}
 	let valueDebounce: ReturnType<typeof setTimeout> | null = null;
+	/** Apply a pending typed value now (Enter / leaving the box). */
+	function flushConditionValue() {
+		if (valueDebounce) publishConditions();
+	}
 	function setConditionValue(id: number, value: string, debounce: boolean) {
 		const c = conditions.find((x) => x.id === id);
 		if (!c) return;
 		c.value = value;
 		if (debounce) {
 			if (valueDebounce) clearTimeout(valueDebounce);
-			valueDebounce = setTimeout(publishConditions, 200);
+			valueDebounce = setTimeout(publishConditions, FILTER_DEBOUNCE_MS);
 		} else {
 			publishConditions();
 		}
@@ -474,6 +480,8 @@
 							class="bg-white border border-amber-400 text-amber-900 placeholder-amber-400 dark:bg-amber-900/40 dark:border-amber-700/60 dark:text-amber-100 dark:placeholder-amber-500/60 rounded px-2 py-0.5 text-xs focus:outline-none focus:border-amber-500 w-28 dark:[color-scheme:dark]"
 							value={cond.value}
 							oninput={(e) => setConditionValue(cond.id, (e.currentTarget as HTMLInputElement).value, true)}
+							onkeydown={(e) => { if (e.key === 'Enter') flushConditionValue(); }}
+							onblur={flushConditionValue}
 							placeholder={cond.op === 'outside' ? 'lo,hi' : 'number…'}
 							aria-label="Filter number value"
 						/>
@@ -483,6 +491,8 @@
 							class="bg-white border border-amber-400 text-amber-900 placeholder-amber-400 dark:bg-amber-900/40 dark:border-amber-700/60 dark:text-amber-100 dark:placeholder-amber-500/60 rounded px-2 py-0.5 text-xs focus:outline-none focus:border-amber-500 w-40"
 							value={cond.value}
 							oninput={(e) => setConditionValue(cond.id, (e.currentTarget as HTMLInputElement).value, true)}
+							onkeydown={(e) => { if (e.key === 'Enter') flushConditionValue(); }}
+							onblur={flushConditionValue}
 							placeholder="value…"
 							aria-label="Filter value"
 						/>

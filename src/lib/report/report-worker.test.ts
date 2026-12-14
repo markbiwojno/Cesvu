@@ -280,6 +280,73 @@ describe('buildDuplicationReport — end to end (Excel source)', () => {
 	});
 });
 
+async function pairFixture(rows: [number | string, number | string][]): Promise<ArrayBuffer> {
+	const XLSX = (await import('xlsx')).default;
+	const ws: Record<string, unknown> = { '!ref': `A1:B${rows.length + 1}`, A1: { t: 's', v: 'Amount' }, B1: { t: 's', v: 'Undisbursed' } };
+	rows.forEach(([x, y], i) => {
+		ws[`A${i + 2}`] = { t: 'n', v: x };
+		ws[`B${i + 2}`] = { t: 'n', v: y };
+	});
+	const buf: Buffer = XLSX.write({ SheetNames: ['Sheet1'], Sheets: { Sheet1: ws } }, { type: 'buffer', bookType: 'xlsx' });
+	return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer;
+}
+
+describe('buildOutlierReport — compare within a category', () => {
+	it('judges jobs against the same industry code, not against the whole file', async () => {
+		const XLSX = (await import('xlsx')).default;
+		const farms = Array.from({ length: 60 }, (_, i) => ['111110', 200 + i * 3]);
+		const cafes = Array.from({ length: 200 }, (_, i) => ['722511', 5 + (i % 20)]);
+		const rows = [...farms, ['111110', 9000], ...cafes];
+		const ws: Record<string, unknown> = { '!ref': `A1:B${rows.length + 1}`, A1: { t: 's', v: 'NAICSCode' }, B1: { t: 's', v: 'JobsReported' } };
+		rows.forEach(([c, j], i) => {
+			ws[`A${i + 2}`] = { t: 's', v: c };
+			ws[`B${i + 2}`] = { t: 'n', v: j };
+		});
+		const buf: Buffer = XLSX.write({ SheetNames: ['Sheet1'], Sheets: { Sheet1: ws } }, { type: 'buffer', bookType: 'xlsx' });
+		const bytes = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer;
+		const result = await buildOutlierReport(
+			baseOutlierRequest({ columns: ['JobsReported'], fileBytes: bytes, groupBy: { column: 'NAICSCode' } }),
+			fontBytesOverride
+		);
+		const text = await extractAllText(result.pdfBytes);
+		expect(text).toContain('Category comparison summary');
+		expect(text).toContain('Compared within categories of');
+		expect(text).toContain('used as a label');
+		expect(text).not.toContain('Column outlier summary');
+		expect(text).not.toContain('Typical relationship');
+	});
+});
+
+describe('buildOutlierReport — linked columns only (no single column)', () => {
+	it('builds a chart and tables from a pair alone, without column lines or warnings', async () => {
+		const rows: [number, number][] = Array.from({ length: 200 }, (_, i) => {
+			const x = 1000 + i * 40;
+			return [x, i === 20 ? 400 : Math.round(x * 0.6 + ((i * 13) % 17))];
+		});
+		const result = await buildOutlierReport(
+			baseOutlierRequest({ columns: [], fileBytes: await pairFixture(rows), pairs: [{ x: 'Amount', y: 'Undisbursed' }] }),
+			fontBytesOverride
+		);
+		const text = await extractAllText(result.pdfBytes);
+		expect(text).toContain('Typical relationship');
+		expect(text).toContain('Linked columns summary');
+		expect(text).not.toContain('Columns analyzed');
+		expect(text).not.toContain('Column outlier summary');
+		expect(text).not.toContain('No outliers were found');
+	});
+
+	it('explains why a pair could not be analysed', async () => {
+		const rows: [number, number][] = [[1, 5], [1, 6], [1, 7], [1, 8]];
+		const result = await buildOutlierReport(
+			baseOutlierRequest({ columns: [], fileBytes: await pairFixture(rows), pairs: [{ x: 'Amount', y: 'Undisbursed' }] }),
+			fontBytesOverride
+		);
+		const text = await extractAllText(result.pdfBytes);
+		expect(text).toContain('were not analysed');
+		expect(text).toContain('same value in every tested row');
+	});
+});
+
 describe('buildOutlierReport — end to end (Excel source)', () => {
 	it('flags the clear high outlier (value 500, row 10) and reports its deviation', async () => {
 		const result = await buildOutlierReport(baseOutlierRequest(), fontBytesOverride);

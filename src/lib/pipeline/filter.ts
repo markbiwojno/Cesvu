@@ -933,3 +933,7 @@ export function describeFilter(filter: Filter): string {
 		default:           return `${col} ${leaf.op} ${leaf.value}`;
 	}
 }
+
+/** Quiet period (ms) after the last keystroke in a filter value box before the
+ *  filter runs, so a word is searched once rather than once per letter. */
+export const FILTER_DEBOUNCE_MS = 500;

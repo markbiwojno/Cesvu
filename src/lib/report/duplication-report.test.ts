@@ -154,3 +154,33 @@ describe('buildDuplicationSection', () => {
 		});
 	});
 });
+
+describe('findDuplicateGroups — many unique keys', () => {
+	it('returns the same groups, row numbers and tie order as a full bucket scan', () => {
+		const rows: ParsedRow[] = [];
+		for (let i = 0; i < 5000; i++) rows.push(row({ Id: 'u' + i }));
+		// Two pairs (tie) and one triple, interleaved among unique rows.
+		rows[10] = row({ Id: 'b' });
+		rows[20] = row({ Id: 'a' });
+		rows[30] = row({ Id: 'B' });
+		rows[40] = row({ Id: 'A' });
+		rows[50] = row({ Id: 'c' });
+		rows[60] = row({ Id: 'C' });
+		rows[70] = row({ Id: 'c' });
+		const groups = findDuplicateGroups(rows, ['Id'], DEFAULT_OPTS);
+		expect(groups.map((g) => g.rowNumbers)).toEqual([
+			[51, 61, 71],
+			[11, 31],
+			[21, 41]
+		]);
+		expect(groups.map((g) => g.rowCount)).toEqual([3, 2, 2]);
+		expect(groups[0].rows).toHaveLength(3);
+		expect(groups[1].keyValues).toEqual({ Id: 'b' });
+	});
+
+	it('finds nothing when every key is unique', () => {
+		const rows: ParsedRow[] = [];
+		for (let i = 0; i < 2000; i++) rows.push(row({ Id: 'u' + i }));
+		expect(findDuplicateGroups(rows, ['Id'], DEFAULT_OPTS)).toEqual([]);
+	});
+});

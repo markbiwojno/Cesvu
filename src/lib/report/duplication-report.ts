@@ -57,8 +57,13 @@ export function findDuplicateGroups(
 ): DuplicateGroup[] {
 	if (keyColumns.length === 0) return [];
 
+	// Keys seen once cost only a string and a number (`firstSeen`). A bucket with
+	// arrays and row references is created only when a key repeats, so memory
+	// scales with the duplicated rows rather than with every row in the file.
+	const firstSeen = new Map<string, number>();
 	const byKey = new Map<string, { rows: ParsedRow[]; rowNumbers: number[] }>();
-	rows.forEach((row, i) => {
+	for (let i = 0; i < rows.length; i++) {
+		const row = rows[i];
 		const key = keyColumns
 			.map((col) => normalize(row[col]?.display ?? '', options))
 			.join('\u0001'); // unit-separator-ish join, unlikely to collide with real data
@@ -66,20 +71,28 @@ export function findDuplicateGroups(
 		if (bucket) {
 			bucket.rows.push(row);
 			bucket.rowNumbers.push(i + 1);
-		} else {
-			byKey.set(key, { rows: [row], rowNumbers: [i + 1] });
+			continue;
 		}
-	});
+		const first = firstSeen.get(key);
+		if (first === undefined) {
+			firstSeen.set(key, i);
+		} else {
+			firstSeen.delete(key);
+			byKey.set(key, { rows: [rows[first], row], rowNumbers: [first + 1, i + 1] });
+		}
+	}
+	firstSeen.clear();
 
 	const groups: DuplicateGroup[] = [];
 	for (const [key, { rows: groupRows, rowNumbers }] of byKey) {
-		if (groupRows.length < 2) continue;
 		const keyValues: Record<string, string> = {};
 		for (const col of keyColumns) keyValues[col] = groupRows[0][col]?.display ?? '';
 		groups.push({ key, keyValues, rowCount: groupRows.length, rowNumbers, rows: groupRows });
 	}
 
-	groups.sort((a, b) => b.rowCount - a.rowCount);
+	// Biggest clusters first; ties keep first-appearance order (buckets are now
+	// created at their second row, so the tie-break is explicit).
+	groups.sort((a, b) => b.rowCount - a.rowCount || a.rowNumbers[0] - b.rowNumbers[0]);
 	return groups;
 }
 

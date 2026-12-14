@@ -68,6 +68,7 @@
 	} from '$lib/report/generate-report.js';
 	import { defaultColumnAggregations, type AggregationChoice, type SortOption } from '$lib/report/summary-report.js';
 	import type { ReportBuildRequest } from '$lib/report/report-worker.js';
+	import { CSV_DETAIL_ROW_LIMIT } from '$lib/report/csv-stream.js';
 	import {
 		defaultChartType,
 		availableChartTypes,
@@ -91,6 +92,9 @@
 	} from '$lib/report/cell-commentary-report.js';
 	import type { DuplicationDetail } from '$lib/report/duplication-report.js';
 	import type { OutlierSensitivity, OutlierReportDetail } from '$lib/report/outlier-report.js';
+import { MAX_OUTLIER_PAIRS } from '$lib/report/pair-outliers.js';
+	import { classifyColumn, type ColumnKind } from '$lib/report/column-kind.js';
+	import { MIN_GROUP_ROWS, labelOf } from '$lib/report/group-types.js';
 	import {
 		buildDocumentNoteRows,
 		buildDocumentNoteSection,
@@ -333,6 +337,93 @@
 	let outlierColumns = $state<Set<string>>(new Set());
 	let outlierSensitivity = $state<OutlierSensitivity>('standard');
 	let outlierDetail = $state<OutlierReportDetail>('summary-and-detail');
+	// Linked columns: pairs tested together (Y against X) for rows that are unusual as a PAIR.
+	let outlierPairs = $state<{ x: string; y: string }[]>([]);
+	let pairX = $state('');
+	let pairY = $state('');
+	let pairsLog = $state(true);
+	const pairDuplicate = $derived(outlierPairs.some((p) => p.x === pairX && p.y === pairY));
+	const canAddPair = $derived(
+		pairX !== '' && pairY !== '' && pairX !== pairY && !pairDuplicate && outlierPairs.length < MAX_OUTLIER_PAIRS
+	);
+	function addPair() {
+		if (!canAddPair) return;
+		outlierPairs = [...outlierPairs, { x: pairX, y: pairY }];
+	}
+	function removePair(i: number) {
+		outlierPairs = outlierPairs.filter((_, j) => j !== i);
+	}
+	// The pair currently chosen in the dropdowns counts without pressing Add.
+	const effectivePairs = $derived(canAddPair ? [...outlierPairs, { x: pairX, y: pairY }] : outlierPairs);
+	// Three ways to look for outliers; only the chosen one's choices are shown and used.
+	type OutlierMode = 'column' | 'category' | 'pair';
+	let outlierMode = $state<OutlierMode>('column');
+	let showCodeColumns = $state(false);
+
+	// Column kinds: an AMOUNT is a quantity; a CODE (NAICS, ZIP, an id) is a label whose digits mean
+	// nothing as a size. Detected from the header and the values; codes are not offered as amounts.
+	const detectedKinds = $derived.by(() => {
+		const sheet = workbook?.sheets.find((s) => s.name === selectedSheetName);
+		const out: Record<string, ColumnKind> = {};
+		for (const h of headers) {
+			const sample: unknown[] = [];
+			if (sheet) for (let i = 0; i < Math.min(sheet.rows.length, 2000); i++) sample.push(sheet.rows[i][h]);
+			out[h] = classifyColumn(h, sample);
+		}
+		return out;
+	});
+	const amountHeaders = $derived(numericHeaders.filter((h) => showCodeColumns || detectedKinds[h] !== 'code'));
+	const hiddenCodeHeaders = $derived(showCodeColumns ? [] : numericHeaders.filter((h) => detectedKinds[h] === 'code'));
+
+	// Unusual for its category: each chosen amount is judged only against rows with the same label.
+	let groupColumn = $state('');
+	let groupMode = $state<'auto' | '2' | '3' | '4' | 'exact'>('auto');
+	let groupLog = $state(true);
+	const groupChoices = $derived([...headers].sort((a, b) => Number(detectedKinds[b] === 'code') - Number(detectedKinds[a] === 'code')));
+	function selectOutlierMode(m: OutlierMode) {
+		outlierMode = m;
+		if (m === 'category' && groupColumn === '') groupColumn = headers.find((h) => detectedKinds[h] === 'code') ?? '';
+	}
+	const groupPreview = $derived.by(() => {
+		const sheet = workbook?.sheets.find((s) => s.name === selectedSheetName);
+		if (outlierMode !== 'category' || !sheet || groupColumn === '') return null;
+		const len = groupMode === 'auto' || groupMode === 'exact' ? null : Number(groupMode);
+		const counts = new Map<string, number>();
+		for (const row of sheet.rows) {
+			const key = labelOf(String(row[groupColumn] ?? ''), len);
+			counts.set(key, (counts.get(key) ?? 0) + 1);
+		}
+		let big = 0;
+		let small = 0;
+		let smallRows = 0;
+		for (const n of counts.values()) {
+			if (n >= MIN_GROUP_ROWS) big++;
+			else {
+				small++;
+				smallRows += n;
+			}
+		}
+		return { total: counts.size, big, small, smallRows };
+	});
+
+	const canGenerateOutlier = $derived(
+		outlierMode === 'pair'
+			? effectivePairs.length > 0
+			: outlierMode === 'category'
+				? outlierColumns.size > 0 && groupColumn !== '' && !outlierColumns.has(groupColumn)
+				: outlierColumns.size > 0
+	);
+	const outlierMissing = $derived(
+		outlierMode === 'pair'
+			? 'Choose two amount columns to compare.'
+			: outlierMode === 'category'
+				? groupColumn === ''
+					? 'Choose the category column (step 1).'
+					: outlierColumns.has(groupColumn)
+						? 'The category column cannot also be the amount being checked.'
+						: 'Tick the amount to check (step 2).'
+				: 'Tick at least one column to check.'
+	);
 
 	function toggleOutlierColumn(name: string) {
 		const next = new Set(outlierColumns);
@@ -445,6 +536,18 @@
 		return new Set(sheet.rows.map((r) => String(r[groupByColumn!] ?? '').trim() || '(blank)')).size;
 	});
 	const manyGroupsWarning = $derived(groupCountPreview > 500);
+
+	/** A CSV big enough that full-row detail pages are capped (see CSV_DETAIL_ROW_LIMIT). */
+	const csvTotalRows = $derived(workspace.file?.type === 'csv' ? Math.max(workspace.streamingTotal, previewRowCount) : 0);
+	const isHugeCsv = $derived(csvTotalRows > CSV_DETAIL_ROW_LIMIT);
+	let hugeCsvDefaulted = false;
+	$effect(() => {
+		// Start big files on the cheap option once; the user can still switch back.
+		if (isHugeCsv && !hugeCsvDefaulted) {
+			hugeCsvDefaulted = true;
+			detail = 'summary';
+		}
+	});
 
 	function buildSortOption(): SortOption | null {
 		if (sortBy === 'column-subtotal') {
@@ -739,7 +842,7 @@
 
 	async function generateOutlier() {
 		const file = workspace.file;
-		if (!file || !selectedSheetName || outlierColumns.size === 0) return;
+		if (!file || !selectedSheetName || !canGenerateOutlier) return;
 
 		phase = 'generating';
 		progressStage = 'reading';
@@ -753,9 +856,16 @@
 					fileBytes: file.rawContent,
 					sheetName: selectedSheetName,
 					title: `${file.name} — Data Outlier Analysis`,
-					columns: [...outlierColumns],
+					columns: outlierMode === 'pair' ? [] : [...outlierColumns],
 					sensitivity: outlierSensitivity,
 					detail: outlierDetail,
+					pairs: outlierMode === 'pair' ? effectivePairs.map((p) => ({ ...p })) : [],
+					pairsLog,
+					groupBy:
+						outlierMode === 'category'
+							? { column: groupColumn, digits: groupMode === '2' || groupMode === '3' || groupMode === '4' ? Number(groupMode) : undefined, rollup: groupMode === 'auto' }
+							: undefined,
+					groupLog,
 					pageSize,
 					branding: workspace.reportBranding,
 					header: reportHeaderOption(),
@@ -1706,43 +1816,170 @@
 				</label>
 			{/if}
 
-			<div>
-				<span class="text-xs font-medium text-gray-700 dark:text-gray-300">Analyze these columns</span>
-				<div class="mt-1 space-y-1 max-h-40 overflow-y-auto rounded-lg border border-gray-200 dark:border-slate-800 p-2">
-					{#each numericHeaders as h (h)}
-						<label class="flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300">
-							<input
-								type="checkbox"
-								checked={outlierColumns.has(h)}
-								onchange={() => toggleOutlierColumn(h)}
-								class="rounded border-gray-300 dark:border-slate-700"
-							/>
-							<span class="truncate" title={h}>{h}</span>
-						</label>
+			<div role="radiogroup" aria-label="What do you want to find?">
+				<span class="text-xs font-medium text-gray-700 dark:text-gray-300">What do you want to find?</span>
+				<div class="mt-1 grid gap-2">
+					{#each [
+						{ id: 'column', title: 'Unusual values in a column', text: 'Compares every row with the rest of the file. Example: a loan far larger than the others.' },
+						{ id: 'category', title: 'Unusual for its category', text: 'Compares each row only with rows that share a code or label. Example: jobs reported, compared within the same industry (NAICS).' },
+						{ id: 'pair', title: 'Two amounts that don\'t fit together', text: 'Finds rows where two amount columns are each ordinary but odd as a pair. Example: a small loan with a huge undisbursed amount.' }
+					] as m (m.id)}
+						<button
+							type="button"
+							role="radio"
+							aria-checked={outlierMode === m.id}
+							onclick={() => selectOutlierMode(m.id as OutlierMode)}
+							class="text-left rounded-lg border px-3 py-2 {outlierMode === m.id ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-900/20' : 'border-gray-200 dark:border-slate-800 hover:bg-gray-50 dark:hover:bg-slate-800'}"
+						>
+							<span class="block text-sm font-medium text-gray-900 dark:text-gray-100">{m.title}</span>
+							<span class="block text-xs text-gray-500 dark:text-gray-400">{m.text}</span>
+						</button>
 					{/each}
 				</div>
-				{#if outlierColumns.size === 0}
-					<p class="text-xs text-amber-600 dark:text-amber-400 mt-1">Select at least one numeric column.</p>
-				{/if}
 			</div>
 
+			{#if outlierMode === 'category'}
+				<div class="space-y-2">
+					<label class="block">
+						<span class="text-xs font-medium text-gray-700 dark:text-gray-300">1. Which column is the category?</span>
+						<select bind:value={groupColumn} class="mt-1 w-full rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm px-2 py-1.5">
+							<option value="">Choose a column…</option>
+							{#each groupChoices as h (h)}<option value={h}>{h}{detectedKinds[h] === 'code' ? ' (code)' : ''}</option>{/each}
+						</select>
+					</label>
+					{#if groupColumn !== ''}
+						<label class="block">
+							<span class="text-xs font-medium text-gray-700 dark:text-gray-300">3. How finely should rows be grouped?</span>
+							<select bind:value={groupMode} class="mt-1 w-full rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm px-2 py-1.5">
+								<option value="auto">Automatic (recommended): full code, small groups merged into broader ones</option>
+								<option value="2">Broad: first 2 digits</option>
+								<option value="3">First 3 digits</option>
+								<option value="4">First 4 digits</option>
+								<option value="exact">Exact value only</option>
+							</select>
+						</label>
+						{#if groupPreview}
+							<p class="text-xs text-gray-600 dark:text-gray-400">
+								{#if outlierColumns.size === 0}
+									<span class="text-amber-600 dark:text-amber-400">Tick the amount you want to check below.</span>
+								{:else}
+									Each row's {[...outlierColumns].join(', ')} is compared only with rows that have the same {groupColumn}.
+								{/if}
+								{groupPreview.total.toLocaleString()} {groupMode === 'auto' ? 'distinct codes' : 'groups'} found;
+								{groupPreview.big.toLocaleString()} {groupPreview.big === 1 ? 'has' : 'have'} enough rows (at least {MIN_GROUP_ROWS}) to compare.
+								{#if groupPreview.small > 0}
+									{#if groupMode === 'exact'}
+										The {groupPreview.small.toLocaleString()} smaller ones ({groupPreview.smallRows.toLocaleString()} rows) will be counted but not judged.
+									{:else if groupMode === 'auto'}
+										The {groupPreview.small.toLocaleString()} smaller ones ({groupPreview.smallRows.toLocaleString()} rows) are merged into broader codes; any still too small are counted but not judged.
+									{:else}
+										The {groupPreview.small.toLocaleString()} smaller ones ({groupPreview.smallRows.toLocaleString()} rows) are merged into broader codes where possible.
+									{/if}
+								{/if}
+							</p>
+						{/if}
+						<details>
+							<summary class="text-xs text-gray-600 dark:text-gray-400 cursor-pointer">Advanced</summary>
+							<label class="mt-2 flex items-start gap-2 text-xs text-gray-700 dark:text-gray-300">
+								<input type="checkbox" bind:checked={groupLog} class="mt-0.5 rounded border-gray-300 dark:border-slate-700" />
+								<span>Compare ratios instead of differences (log scale)<span class="block text-gray-500 dark:text-gray-400">Recommended for amounts such as jobs or dollars, where "twice as large" matters more than "10 more". Rows with a zero, negative or blank value cannot be tested and are counted.</span></span>
+							</label>
+						</details>
+					{/if}
+				</div>
+			{/if}
+
+			{#if outlierMode === 'column' || outlierMode === 'category'}
+				<div>
+					<span class="text-xs font-medium text-gray-700 dark:text-gray-300">{outlierMode === 'category' ? '2. Which amount do you want to check?' : 'Which columns do you want to check?'}</span>
+					<div class="mt-1 space-y-1 max-h-56 overflow-y-auto rounded-lg border border-gray-200 dark:border-slate-800 p-2">
+						{#each amountHeaders as h (h)}
+							<label class="flex items-center gap-2 text-xs text-gray-700 dark:text-gray-300">
+								<input type="checkbox" checked={outlierColumns.has(h)} onchange={() => toggleOutlierColumn(h)} class="rounded border-gray-300 dark:border-slate-700" />
+								<span class="truncate" title={h}>{h}</span>
+							</label>
+						{/each}
+						{#if amountHeaders.length === 0}
+							<p class="text-xs text-gray-500 dark:text-gray-400">No amount columns found.</p>
+						{/if}
+					</div>
+					{#if hiddenCodeHeaders.length > 0}
+						<p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
+							Not offered because they look like codes, not amounts: {hiddenCodeHeaders.join(', ')}.
+							<button type="button" class="underline" onclick={() => (showCodeColumns = true)}>Offer them anyway</button>
+						</p>
+					{:else if showCodeColumns && numericHeaders.some((h) => detectedKinds[h] === 'code')}
+						<p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
+							Code-like columns are shown. The size of a code means nothing.
+							<button type="button" class="underline" onclick={() => (showCodeColumns = false)}>Hide them</button>
+						</p>
+					{/if}
+				</div>
+			{/if}
+
+			{#if outlierMode === 'pair'}
+				<div>
+					<span class="text-xs font-medium text-gray-700 dark:text-gray-300">Which two amounts?</span>
+					<p class="text-xs text-gray-500 dark:text-gray-400 mt-0.5">Only amount columns are offered; codes such as NAICS or ZIP are labels. Up to {MAX_OUTLIER_PAIRS} pairs.</p>
+					<div class="mt-1 flex items-center gap-2">
+						<select bind:value={pairY} aria-label="Column to test" class="min-w-0 flex-1 rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs px-2 py-1.5">
+							<option value="">Column…</option>
+							{#each amountHeaders as h (h)}<option value={h}>{h}</option>{/each}
+						</select>
+						<span class="text-xs text-gray-500 dark:text-gray-400">vs</span>
+						<select bind:value={pairX} aria-label="Compared with column" class="min-w-0 flex-1 rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs px-2 py-1.5">
+							<option value="">Column…</option>
+							{#each amountHeaders as h (h)}<option value={h}>{h}</option>{/each}
+						</select>
+						<button type="button" onclick={addPair} disabled={!canAddPair} class="rounded-lg border border-gray-300 dark:border-slate-700 px-3 py-1.5 text-xs text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed">Add</button>
+					</div>
+					{#if pairX !== '' && pairX === pairY}
+						<p class="text-xs text-amber-600 dark:text-amber-400 mt-1">Pick two different columns.</p>
+					{:else if pairDuplicate}
+						<p class="text-xs text-amber-600 dark:text-amber-400 mt-1">That pair is already added.</p>
+					{:else if outlierPairs.length >= MAX_OUTLIER_PAIRS}
+						<p class="text-xs text-amber-600 dark:text-amber-400 mt-1">Pair limit reached.</p>
+					{/if}
+					{#if canAddPair}
+						<p class="text-xs text-gray-500 dark:text-gray-400 mt-1">This pair will be included: {pairY} vs {pairX}. Press Add only to include more pairs.</p>
+					{/if}
+					{#if effectivePairs.length > 0}
+						<ul class="mt-2 space-y-1">
+							{#each outlierPairs as pr, i (pr.x + '|' + pr.y)}
+								<li class="flex items-center justify-between gap-2 rounded-lg border border-gray-200 dark:border-slate-800 px-2 py-1 text-xs text-gray-700 dark:text-gray-300">
+									<span class="truncate" title="{pr.y} vs {pr.x}">{pr.y} vs {pr.x}</span>
+									<button type="button" onclick={() => removePair(i)} aria-label="Remove pair {pr.y} vs {pr.x}" class="text-gray-400 hover:text-rose-600 px-1">✕</button>
+								</li>
+							{/each}
+						</ul>
+						<details>
+							<summary class="mt-2 text-xs text-gray-600 dark:text-gray-400 cursor-pointer">Advanced</summary>
+							<label class="mt-2 flex items-start gap-2 text-xs text-gray-700 dark:text-gray-300">
+								<input type="checkbox" bind:checked={pairsLog} class="mt-0.5 rounded border-gray-300 dark:border-slate-700" />
+								<span>Compare ratios instead of differences (log scale)<span class="block text-gray-500 dark:text-gray-400">Best for money amounts. Rows with a zero, negative or blank value in either column cannot be tested and are counted in the report.</span></span>
+							</label>
+						</details>
+					{/if}
+				</div>
+			{/if}
+
 			<label class="block">
-				<span class="text-xs font-medium text-gray-700 dark:text-gray-300">Sensitivity</span>
+				<span class="text-xs font-medium text-gray-700 dark:text-gray-300">How strict?</span>
 				<select bind:value={outlierSensitivity} class="mt-1 w-full rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm px-2 py-1.5">
-					<option value="standard">Standard (1.5× IQR)</option>
-					<option value="extreme">Extreme only (3× IQR)</option>
+					<option value="standard">Standard: flag anything clearly out of the usual range</option>
+					<option value="extreme">Strict: flag only extreme cases</option>
 				</select>
 			</label>
 
 			<label class="block">
 				<span class="text-xs font-medium text-gray-700 dark:text-gray-300">Report detail</span>
 				<select bind:value={outlierDetail} class="mt-1 w-full rounded-lg border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm px-2 py-1.5">
-					<option value="summary">Summary only (per-column counts)</option>
-					<option value="summary-and-detail">Summary + detail (every flagged row)</option>
+					<option value="summary">Summary only (counts)</option>
+					<option value="summary-and-detail">Summary + every flagged row</option>
 				</select>
 			</label>
 
-			{#if outlierColumns.size > 0}
+			{#if outlierMode === 'column' && outlierColumns.size > 0}
 				<p class="text-sm text-gray-600 dark:text-gray-400">
 					{outlierPreview.outlierCount.toLocaleString()} outlier{outlierPreview.outlierCount === 1 ? '' : 's'}
 					found across {outlierPreview.columnCount.toLocaleString()} column{outlierPreview.columnCount === 1 ? '' : 's'}.
@@ -1752,6 +1989,9 @@
 						</span>
 					{/if}
 				</p>
+			{/if}
+			{#if !canGenerateOutlier}
+				<p class="text-xs text-amber-600 dark:text-amber-400">{outlierMissing}</p>
 			{/if}
 
 			<label class="block">
@@ -2177,6 +2417,12 @@
 				</select>
 			</label>
 
+			{#if isHugeCsv}
+				<p class="text-xs text-amber-600 dark:text-amber-400">
+					⚠ This file has about {csvTotalRows.toLocaleString()} rows. Totals cover every row, but detail pages are limited to the first {CSV_DETAIL_ROW_LIMIT.toLocaleString()}. Building a very large report can take a while.
+				</p>
+			{/if}
+
 			{#if manyGroupsWarning}
 				<p class="text-xs text-amber-600 dark:text-amber-400">
 					⚠ This would create {groupCountPreview.toLocaleString()} groups, which is a lot — consider a different column.
@@ -2481,7 +2727,7 @@
 				</button>
 				<button
 					onclick={generateOutlier}
-					disabled={outlierColumns.size === 0}
+					disabled={!canGenerateOutlier}
 					class="rounded-lg bg-green-600 px-4 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-green-500 disabled:opacity-50 disabled:cursor-not-allowed"
 				>
 					Generate
