@@ -5,8 +5,8 @@
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
-    "dev": "svelte-kit sync && vite dev",
-    "build": "svelte-kit sync && vite build && pnpm freeze && pnpm sri:inject",
+    "dev": "node scripts/copy-licenses.mjs && svelte-kit sync && vite dev",
+    "build": "node scripts/copy-licenses.mjs && svelte-kit sync && vite build && pnpm freeze && pnpm sri:inject",
     "preview": "vite preview",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",

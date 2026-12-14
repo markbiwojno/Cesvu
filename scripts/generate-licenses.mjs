@@ -22,7 +22,7 @@
 // and concatenates. Legal review of new dependencies is a separate, human step.
 
 import { execFileSync } from 'node:child_process';
-import { writeFileSync, readFileSync, unlinkSync } from 'node:fs';
+import { writeFileSync, readFileSync, unlinkSync, copyFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -308,6 +308,10 @@ const npmLicenseText = readFileSync(TMP_FILE, 'utf8');
 
 writeFileSync(OUT_FILE, HEADER + npmLicenseText, 'utf8');
 unlinkSync(TMP_FILE);
+
+// Also publish a copy under static/ so the app's "Third-Party Legal Notices" popup can fetch it
+// same-origin (and `freeze` hashes it with the rest of dist/). The static copy is git-ignored.
+copyFileSync(OUT_FILE, path.join(ROOT, 'static', 'THIRD_PARTY_LICENSES.txt'));
 
 console.log(`[licenses:build] Wrote ${OUT_FILE} (${((HEADER.length + npmLicenseText.length) / 1024).toFixed(0)} KB)`);
 

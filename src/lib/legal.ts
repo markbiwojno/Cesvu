@@ -15,6 +15,28 @@ export const DISCLAIMER_BODY =
 	'TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, CESVU CREATOR DISCLAIMS ALL WARRANTIES AND REPRESENTATIONS, ' +
 	'EXPRESS, IMPLIED, OR STATUTORY, INCLUDING ANY IMPLIED WARRANTIES OF MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE.';
 
+/** One-line notice under the disclaimer; the button opens the third-party notices popup. */
+export const THIRD_PARTY_LINE = 'Cesvu includes third-party software licensed by others.';
+export const THIRD_PARTY_LINK = 'Third-Party Legal Notices';
+export const THIRD_PARTY_TITLE = 'Third-Party Legal Notices';
+export const THIRD_PARTY_URL = '/THIRD_PARTY_LICENSES.txt';
+
+export const THIRD_PARTY_INTRO =
+	'Cesvu is proprietary software owned by Cesvu Creator. It incorporates third-party open-source software and models, ' +
+	'each owned by its respective authors and licensed under its own terms, which are reproduced below. Those licenses ' +
+	'apply only to the components they cover. They grant no rights in Cesvu\u2019s own software, name, or logo, and ' +
+	'Cesvu Creator claims no ownership of the third-party components.';
+
+export const THIRD_PARTY_NOTES =
+	'Where a component is offered under more than one license, Cesvu uses it under the permissive option stated in the list. ' +
+	'Language models are separate works from the software that runs them and carry their own licenses, listed in Section 1. ' +
+	'The appearance of a name here does not imply endorsement. This list is generated from package metadata at build time ' +
+	'and may be incomplete or out of date. It is provided for notice and attribution, not as legal advice.';
+
+export const THIRD_PARTY_WARRANTY =
+	'THIRD-PARTY COMPONENTS ARE PROVIDED BY THEIR LICENSORS \"AS IS,\" WITHOUT WARRANTY OF ANY KIND, AS SET OUT IN THEIR LICENSES. ' +
+	'CESVU CREATOR MAKES NO WARRANTY OR REPRESENTATION REGARDING THEM.';
+
 /** Shown at the bottom of the contract lens, next to the clause ratings and red-flag scripts. */
 export const LEGAL_COUNSEL_HEADING = 'Not a substitute for legal counsel.';
 

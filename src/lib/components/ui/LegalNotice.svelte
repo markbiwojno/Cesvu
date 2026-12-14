@@ -4,6 +4,7 @@
 	 * landing card. Small and muted, but readable; the wording lives in $lib/legal.ts.
 	 */
 	import { COPYRIGHT_NOTICE, DISCLAIMER_HEADING, DISCLAIMER_BODY } from '$lib/legal.js';
+	import ThirdPartyNotices from '$lib/components/ui/ThirdPartyNotices.svelte';
 </script>
 
 <div class="mx-auto w-full max-w-2xl border-t border-gray-200 pt-3 text-center dark:border-slate-800">
@@ -12,4 +13,5 @@
 		<span class="font-medium">{DISCLAIMER_HEADING}</span>
 		{DISCLAIMER_BODY}
 	</p>
+	<ThirdPartyNotices />
 </div>

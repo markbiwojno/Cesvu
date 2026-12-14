@@ -15,10 +15,12 @@
 		 * would abandon the operation with no way to resume it.
 		 */
 		dismissible?: boolean;
+		/** Panel width: 'md' (default, max-w-lg) or 'xl' (max-w-3xl, for long reading content). */
+		size?: 'md' | 'xl';
 		children: import('svelte').Snippet;
 		footer?: import('svelte').Snippet;
 	}
-	let { open, title, onclose, dismissible = true, children, footer }: Props = $props();
+	let { open, title, onclose, dismissible = true, size = 'md', children, footer }: Props = $props();
 
 
 	let panelEl = $state<HTMLDivElement | null>(null);
@@ -103,7 +105,7 @@
 		<!-- Panel -->
 		<div
 			bind:this={panelEl}
-			class="relative bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-700 rounded-2xl shadow-2xl w-full max-w-lg max-h-[90vh] flex flex-col"
+			class="relative bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-700 rounded-2xl shadow-2xl w-full {size === 'xl' ? 'max-w-3xl' : 'max-w-lg'} max-h-[90vh] flex flex-col"
 			role="dialog"
 			aria-modal="true"
 			aria-label={title}

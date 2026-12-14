@@ -23,3 +23,6 @@ CLI/cesvu/src/cesvu/__pycache__/*.pyc
 
 manual_dicom_test/
 logotest
+
+# Copied from THIRD_PARTY_LICENSES.txt by scripts/copy-licenses.mjs
+static/THIRD_PARTY_LICENSES.txt
