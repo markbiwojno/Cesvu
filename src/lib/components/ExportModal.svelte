@@ -118,16 +118,62 @@
 		}
 	}
 
+	// Progress for the "generating" phase (streamed build — see cesvu-zip-stream.ts).
+	let progress = $state({ done: 0, total: 0, entry: '' });
+	let abortCtl: AbortController | null = null;
+	const percent = $derived(
+		progress.total > 0 ? Math.min(100, Math.floor((progress.done / progress.total) * 100)) : 0
+	);
+	/** Only show the determinate bar when there's a meaningful amount of work. */
+	const showBar = $derived(progress.total > 8 * 1024 * 1024);
+	const stageLabel = $derived(
+		progress.entry.startsWith('source/')
+			? 'Packaging the original file…'
+			: progress.entry
+				? 'Packaging notes and text…'
+				: 'Preparing your file…'
+	);
+	function fmtMB(n: number): string {
+		return `${(n / (1024 * 1024)).toFixed(n >= 100 * 1024 * 1024 ? 0 : 1)} MB`;
+	}
+
+	function cancelPrepare() {
+		abortCtl?.abort();
+	}
+
 	async function prepare() {
 		phase = 'generating';
+		progress = { done: 0, total: 0, entry: '' };
+		abortCtl = new AbortController();
+		const ctl = abortCtl;
 		try {
-			const result = await exportAsCesvu(documentId, { includeSource });
+			const result = await exportAsCesvu(documentId, {
+				includeSource,
+				signal: ctl.signal,
+				onProgress: (p) => (progress = { done: p.doneBytes, total: p.totalBytes, entry: p.entry })
+			});
 			blob = result.blob;
 			download();
 			phase = 'done';
 		} catch (e) {
-			error = e instanceof Error ? e.message : describeExportError(e);
+			if (e instanceof Error && e.name === 'AbortError') {
+				// User cancelled: go back to the options (or close if there were none).
+				phase = hasSource && !noSourceConcept ? 'options' : 'error';
+				if (phase === 'error') error = 'Cancelled.';
+				return;
+			}
+			const oom =
+				e instanceof RangeError ||
+				(e instanceof DOMException && e.name === 'QuotaExceededError') ||
+				(e instanceof Error && /memory|allocation/i.test(e.message));
+			error = oom
+				? 'This file is too large to package in the browser. Try again without the original file.'
+				: e instanceof Error
+					? e.message
+					: describeExportError(e);
 			phase = 'error';
+		} finally {
+			abortCtl = null;
 		}
 	}
 
@@ -160,7 +206,8 @@
 		document.body.appendChild(a);
 		a.click();
 		a.remove();
-		URL.revokeObjectURL(url);
+		// Revoking immediately can truncate large downloads in some browsers.
+		setTimeout(() => URL.revokeObjectURL(url), 60_000);
 	}
 
 	/**
@@ -232,9 +279,18 @@
 			</label>
 		</div>
 	{:else if phase === 'generating'}
-		<div class="flex flex-col items-center justify-center gap-3 py-10 text-center">
+		<div class="flex flex-col items-center justify-center gap-3 py-10 text-center" role="status" aria-live="polite">
 			<div class="h-8 w-8 animate-spin rounded-full border-2 border-gray-200 dark:border-slate-700 border-t-blue-500"></div>
-			<p class="text-sm text-gray-500 dark:text-gray-400">Preparing your file…</p>
+			<p class="text-sm text-gray-500 dark:text-gray-400">{stageLabel}</p>
+			{#if showBar}
+				<div class="w-full max-w-xs">
+					<div class="h-2 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-slate-700" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={percent}>
+						<div class="h-full bg-blue-500 transition-[width] duration-150" style="width: {percent}%"></div>
+					</div>
+					<p class="mt-1 text-xs text-gray-500 dark:text-gray-400">{fmtMB(progress.done)} of {fmtMB(progress.total)} ({percent}%)</p>
+				</div>
+				<p class="text-xs text-gray-400 dark:text-gray-500">Large file — this can take a moment. Nothing is uploaded.</p>
+			{/if}
 		</div>
 	{:else if phase === 'error'}
 		<div class="space-y-4 py-4">
@@ -286,6 +342,15 @@
 					class="rounded-lg bg-blue-700 px-4 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-blue-600"
 				>
 					Continue
+				</button>
+			</div>
+		{:else if phase === 'generating'}
+			<div class="flex justify-end">
+				<button
+					onclick={cancelPrepare}
+					class="rounded-lg px-3 py-1.5 text-xs font-medium text-gray-500 transition-colors hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200"
+				>
+					Cancel
 				</button>
 			</div>
 		{:else if phase === 'sharing'}

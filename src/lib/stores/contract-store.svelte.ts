@@ -39,13 +39,13 @@ import {
 } from '$lib/schema.js';
 
 import {
-	buildCesvuZip,
 	parseCesvuZip,
 	CesvuZipError,
 	CESVU_MANIFEST_VERSION,
 	SOURCE_DIR,
 	type CesvuManifest
 } from '$lib/export/cesvu-zip-export.js';
+import { buildCesvuZipStream, type ZipProgress } from '$lib/export/cesvu-zip-stream.js';
 
 
 /**
@@ -332,7 +332,11 @@ function buildManifest(doc: CesvuDocument, includeSource: boolean): {
  */
 export async function exportAsCesvu(
 	documentId: string,
-	options: { includeSource?: boolean } = {}
+	options: {
+		includeSource?: boolean;
+		onProgress?: (p: ZipProgress) => void;
+		signal?: AbortSignal;
+	} = {}
 ): Promise<{ blob: Blob }> {
 	const doc = await getDocument(documentId);
 	if (!doc) throw new Error('Document not found');
@@ -340,8 +344,11 @@ export async function exportAsCesvu(
 	const includeSource = options.includeSource ?? false;
 	const { manifest, source } = buildManifest(doc, includeSource);
 
-	const zipBytes = buildCesvuZip(manifest, source);
-	const blob = new Blob([zipBytes as BlobPart], { type: 'application/zip' });
+	// Streaming, yielding, cancellable build — same archive layout as buildCesvuZip.
+	const blob = await buildCesvuZipStream(manifest, source, {
+		onProgress: options.onProgress,
+		signal: options.signal
+	});
 	return { blob };
 }
 

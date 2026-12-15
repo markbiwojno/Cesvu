@@ -50,9 +50,9 @@ export const SOURCE_DIR = 'source/';
  * fflate's "date not in range 1980-2099" check. Mid-January leaves enough
  * margin that no timezone offset can push it outside the valid range.
  */
-const FIXED_ZIP_MTIME = new Date(Date.UTC(1980, 0, 15));
+export const FIXED_ZIP_MTIME = new Date(Date.UTC(1980, 0, 15));
 
-const README_TEXT =
+export const README_TEXT =
 	'This is a Cesvu file (cesvu.com).\r\n\r\n' +
 	"It's a plain, inspectable zip — not encrypted. Anyone who has it can \r\n" +
 	'open manifest.json to see the document\u2019s text, notes, and contract \r\n' +
