@@ -11,6 +11,9 @@
 	import ErrorBanner from '$lib/components/ui/ErrorBanner.svelte';
 
 	import SpreadsheetViewer from '$lib/components/viewer/SpreadsheetViewer.svelte';
+	import SourceAttachCard from '$lib/components/workspace/SourceAttachCard.svelte';
+	import { canAttachSource, type SourceFingerprint } from '$lib/export/source-match.js';
+	import { getDocument, getSourceFingerprint, attachSourceBytes } from '$lib/stores/contract-store.svelte.js';
 	import PdfViewer from '$lib/components/viewer/PdfViewer.svelte';
 
 	import CellContextMenu from '$lib/components/viewer/CellContextMenu.svelte';
@@ -105,6 +108,7 @@
 	import { compileFilter } from '$lib/pipeline/filter-fast.js';
 	import { buildCsvIndex, readRowBlock, ROW_BLOCK_HALF } from '$lib/parsers/csv-index.js';
 	import type { CsvIndex, RowBlock } from '$lib/parsers/csv-index.js';
+	import { resolveNoteJump } from '$lib/parsers/note-jump.js';
 	import { filterCsvFile } from '$lib/parsers/csv-file-filter.js';
 	import { AsyncRowFilter } from '$lib/pipeline/async-row-filter.svelte.js';
 	import { ASYNC_FILTER_MIN_ROWS, ENTER_TO_SEARCH_MIN_ROWS, MAX_FILTER_RESULT_ROWS } from '$lib/pipeline/filter-async.js';
@@ -593,6 +597,38 @@
 	 * DON'T clear showImport here — the modal shows its own "unlocked" screen and
 	 * dismisses itself via onclose a moment later.
 	 */
+	// A shared csv/excel archive that arrived WITHOUT its source file: the pane
+	// shows an "Add source file" card until the recipient supplies their copy.
+	let sourceAttach = $state<{
+		docId: string;
+		name: string;
+		sourceType: CesvuDocument['sourceType'];
+		fingerprint: SourceFingerprint | null;
+	} | null>(null);
+
+	// Closing the file (workspace.reset) dismisses the card.
+	$effect(() => {
+		if (!workspace.file) sourceAttach = null;
+	});
+
+	async function onSourceAttached(bytes: Uint8Array, result: 'match' | 'mismatch' | 'unverifiable') {
+		const target = sourceAttach;
+		if (!target) return;
+		await attachSourceBytes(target.docId, bytes);
+		const doc = await getDocument(target.docId);
+		if (!doc) {
+			workspace.setError('Unable to attach this file.');
+			return;
+		}
+		sourceAttach = null;
+		await handleImported(doc);
+		if (result === 'match') {
+			workspace.showToast('Verified: same file the sender used (SHA-256 matches).', 4000);
+		} else if (result === 'mismatch') {
+			workspace.showToast('Attached. This file differs from the sender\u2019s original.', 4000);
+		}
+	}
+
 	async function handleImported(doc: CesvuDocument) {
 		// This session was opened by importing a _cesvu.zip archive. Mark it so the
 		// Export dialog can offer to recover the original source file (a directly
@@ -631,6 +667,14 @@
 			// then prevents any re-clear, so this restore sticks.
 			await tick();
 			if (doc.profile) workspace.setContractProfile(doc.profile);
+			if (sourceWasOmitted && canAttachSource(doc.sourceType)) {
+				sourceAttach = {
+					docId: doc.id,
+					name: doc.name,
+					sourceType: doc.sourceType,
+					fingerprint: await getSourceFingerprint(doc.id)
+				};
+			}
 			return;
 		}
 
@@ -1505,10 +1549,41 @@
 			(r) => (r as Record<string, unknown>).__rowIdx__ === target.rowIndex
 		);
 		if (visualIdx === -1) {
-			if (workspace.activeFilter) {
+			const action = resolveNoteJump({
+				foundInRows: false,
+				filterActive: !!workspace.activeFilter,
+				fileCapped,
+				indexReady: fileIndex !== null,
+				blockOpen: blockView !== null,
+				rowIndex: target.rowIndex,
+				previewRows: workspace.csvRows.length
+			});
+			if (action === 'clear-filter') {
 				// Row is filtered out — clear the filter; effect re-runs with all rows.
 				// We do NOT clear the scroll signal here so the re-run can find it.
 				workspace.clearActiveFilter();
+				return;
+			}
+			if (action === 'wait-index') return; // re-runs when fileIndex is set
+			if (action === 'close-block') {
+				untrack(() => closeRowBlock()); // re-runs with the preview rows
+				return;
+			}
+			if (action === 'open-block') {
+				// Beyond the preview: read the rows around it from the original file,
+				// then select the note's cell once they are on screen.
+				const wantedIdx = target.rowIndex;
+				const noteCol = target.column;
+				workspace.clearScrollToCell();
+				untrack(() => {
+					void openRowBlock(wantedIdx + 1).then(() => {
+						const vi = sortedRows.findIndex(
+							(r) => (r as Record<string, unknown>).__rowIdx__ === wantedIdx
+						);
+						const row = vi >= 0 ? (sortedRows[vi] as Record<string, unknown>) : undefined;
+						if (row) selectCell(noteCol, vi, row[noteCol], row);
+					});
+				});
 				return;
 			}
 			// No filter active but __rowIdx__ not found (legacy note): fall back to
@@ -1542,6 +1617,9 @@
 			scrollLockUntil = performance.now() + SCROLL_LOCK_MS;
 		});
 		const col = target.column;
+		// Select the note's cell so the row stays highlighted and the Row box follows.
+		const noteRow = sortedRows[visualIdx] as Record<string, unknown> | undefined;
+		if (noteRow) untrack(() => selectCell(col, visualIdx, noteRow[col], noteRow));
 		// One-shot: clear the trigger so the effect doesn't re-fire on subsequent
 		// scroll-handler adjustments.
 		workspace.clearScrollToCell();
@@ -2534,8 +2612,13 @@
 		>
 			<span aria-hidden="true">ℹ️</span>
 			<span>
-				The sender didn't include the original source file. You're viewing the extracted
-				text and analysis; the original document isn't available to download.
+				{#if sourceAttach}
+					The sender didn't include the original spreadsheet. Add your copy to see the rows
+					their notes refer to.
+				{:else}
+					The sender didn't include the original source file. You're viewing the extracted
+					text and analysis; the original document isn't available to download.
+				{/if}
 			</span>
 		</div>
 	{/if}
@@ -2545,7 +2628,14 @@
 	<div class="flex-1 overflow-hidden">
 
 		<!-- UPLOAD STATE -->
-		{#if !workspace.file && !workspace.isParsing}
+		{#if sourceAttach}
+			<SourceAttachCard
+				sourceType={sourceAttach.sourceType}
+				fileName={sourceAttach.name}
+				fingerprint={sourceAttach.fingerprint}
+				onattach={onSourceAttached}
+			/>
+		{:else if !workspace.file && !workspace.isParsing}
 			<!-- items-start + overflow-y-auto: on mobile Safari the address bar
 			     can collapse/expand the visible viewport AFTER layout, and this
 			     pane's height is itself a `dvh`-based share of the shell (see

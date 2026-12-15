@@ -170,7 +170,13 @@ export const CesvuManifestSchema = z.object({
 	sourceFile: z.object({
 		included: z.boolean(),
 		path: z.string().nullable(),
-		mimeType: z.string().nullable()
+		mimeType: z.string().nullable(),
+		/** Fingerprint of the original file, written even when the bytes are
+		 *  not embedded so a recipient can verify their own copy. Optional:
+		 *  older exports do not have it. */
+		sha256: z.string().nullable().optional(),
+		size: z.number().nullable().optional(),
+		name: z.string().nullable().optional()
 	}),
 	splits: SplitsSchema,
 	clauses: z.array(PersistedClauseSchema),

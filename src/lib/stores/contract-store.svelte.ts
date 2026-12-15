@@ -46,6 +46,42 @@ import {
 	type CesvuManifest
 } from '$lib/export/cesvu-zip-export.js';
 import { buildCesvuZipStream, type ZipProgress } from '$lib/export/cesvu-zip-stream.js';
+import { sha256Hex, type SourceFingerprint } from '$lib/export/source-match.js';
+
+/** Raw source bytes of a record, or null when it has none. */
+function sourceBytesOf(doc: CesvuDocument): Uint8Array | null {
+	if (doc.rawContent instanceof Uint8Array && doc.rawContent.length > 0) return doc.rawContent;
+	if (typeof doc.rawContent === 'string' && doc.rawContent.length > 0) {
+		return decodeBase64(doc.rawContent);
+	}
+	return null;
+}
+
+/**
+ * Fingerprint (SHA-256, size, name) of a record's original file. Computed from
+ * the bytes when present; otherwise the fingerprint carried over from the
+ * archive it was imported from, so it survives a re-share without the source.
+ */
+async function fingerprintOf(doc: CesvuDocument): Promise<SourceFingerprint | null> {
+	const bytes = sourceBytesOf(doc);
+	if (bytes) {
+		return { sha256: await sha256Hex(bytes), size: bytes.length, name: doc.name || null };
+	}
+	const carried = (doc as unknown as { sourceFingerprint?: SourceFingerprint }).sourceFingerprint;
+	return carried ?? null;
+}
+
+/** The sender's source fingerprint for an imported record, if the archive had one. */
+export async function getSourceFingerprint(id: string): Promise<SourceFingerprint | null> {
+	const doc = docs.get(id);
+	if (!doc) return null;
+	return (doc as unknown as { sourceFingerprint?: SourceFingerprint }).sourceFingerprint ?? null;
+}
+
+/** Store the recipient's own copy of the source on an imported record. */
+export async function attachSourceBytes(id: string, bytes: Uint8Array): Promise<void> {
+	await updateDocument(id, { rawContent: bytes });
+}
 
 
 /**
@@ -253,7 +289,11 @@ function decodeBase64(b64: string): Uint8Array {
  * never silently drops data (mirrors normalizeCesvuDocument's forward-compat
  * passthrough on the way back in).
  */
-function buildManifest(doc: CesvuDocument, includeSource: boolean): {
+function buildManifest(
+	doc: CesvuDocument,
+	includeSource: boolean,
+	fingerprint: SourceFingerprint | null = null
+): {
 	manifest: CesvuManifest;
 	source: { bytes: Uint8Array; filename: string } | null;
 } {
@@ -271,7 +311,8 @@ function buildManifest(doc: CesvuDocument, includeSource: boolean): {
 		'profile',
 		'clauses',
 		'annotations',
-		'messages'
+		'messages',
+		'sourceFingerprint'
 	]);
 	const extras: Record<string, unknown> = {};
 	for (const key in doc) {
@@ -303,7 +344,10 @@ function buildManifest(doc: CesvuDocument, includeSource: boolean): {
 		sourceFile: {
 			included: source !== null,
 			path: source ? `${SOURCE_DIR}${source.filename}` : null,
-			mimeType: source ? guessSourceMimeType(doc.sourceType) : null
+			mimeType: source ? guessSourceMimeType(doc.sourceType) : null,
+			sha256: fingerprint?.sha256 ?? null,
+			size: fingerprint?.size ?? null,
+			name: fingerprint?.name ?? null
 		},
 		splits: doc.splits,
 		clauses: doc.clauses,
@@ -342,7 +386,8 @@ export async function exportAsCesvu(
 	if (!doc) throw new Error('Document not found');
 
 	const includeSource = options.includeSource ?? false;
-	const { manifest, source } = buildManifest(doc, includeSource);
+	const fingerprint = await fingerprintOf(doc);
+	const { manifest, source } = buildManifest(doc, includeSource, fingerprint);
 
 	// Streaming, yielding, cancellable build — same archive layout as buildCesvuZip.
 	const blob = await buildCesvuZipStream(manifest, source, {
@@ -418,6 +463,16 @@ function documentFromManifest(
 		annotations: manifest.notes as CesvuDocument['annotations'],
 		messages: manifest.messages as CesvuDocument['messages']
 	};
+
+	// Remember the sender's source fingerprint so (a) the recipient can verify
+	// a source file they attach and (b) a re-share keeps it.
+	if (manifest.sourceFile.sha256) {
+		(known as unknown as Record<string, unknown>).sourceFingerprint = {
+			sha256: manifest.sourceFile.sha256,
+			size: manifest.sourceFile.size ?? null,
+			name: manifest.sourceFile.name ?? null
+		} satisfies SourceFingerprint;
+	}
 
 	return { ...extras, ...known } as CesvuDocument;
 }

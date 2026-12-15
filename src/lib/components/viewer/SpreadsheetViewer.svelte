@@ -741,6 +741,9 @@ import { evaluate as evalFilterTree, describeFilter } from '$lib/pipeline/filter
 		lockedScrollTop = preAnchor;
 		scrollLockUntil = performance.now() + SCROLL_LOCK_MS;
 		const col = target.column;
+		// Select the note's cell so the row stays highlighted and the Row box follows.
+		const noteRow = sortedRows[visualIdx] as Record<string, unknown> | undefined;
+		if (noteRow) untrack(() => selectCell(col, visualIdx, noteRow[col], noteRow));
 		workspace.clearScrollToCell();
 		void scrollRowIntoView(visualIdx, col, clamped);
 	});
