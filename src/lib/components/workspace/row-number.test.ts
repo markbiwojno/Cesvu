@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { fileRowNumber, selectedFileRowIdx, sheetRowNumber, selectedSheetRowIdx } from './row-number';
+import { fileRowNumber, selectedFileRowIdx, selectedSheetRowIdx } from './row-number';
 
 describe('fileRowNumber', () => {
 	it('uses the stamped file row, not the list position', () => {
@@ -24,19 +24,6 @@ describe('selectedFileRowIdx', () => {
 	it('is null for other selections', () => {
 		expect(selectedFileRowIdx({ type: 'column', data: { column: 'a' } })).toBeNull();
 		expect(selectedFileRowIdx(null)).toBeNull();
-	});
-});
-
-describe('sheetRowNumber', () => {
-	it('defaults to index + 2 because the header is row 1', () => {
-		expect(sheetRowNumber(undefined, 0)).toBe(2);
-		expect(sheetRowNumber(undefined, 9)).toBe(11);
-	});
-	it('uses the recorded real sheet row when there is one', () => {
-		expect(sheetRowNumber([2, 5, 9], 1)).toBe(5);
-	});
-	it('falls back to index + 2 past the end of the list', () => {
-		expect(sheetRowNumber([2], 3)).toBe(5);
 	});
 });
 

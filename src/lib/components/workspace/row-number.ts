@@ -22,12 +22,6 @@ export function selectedFileRowIdx(sel: { type: string; data?: unknown } | null 
 }
 
 
-/** Spreadsheet row shown for a data row: the real sheet row when known, else index + 2 (header is row 1). */
-export function sheetRowNumber(sourceRows: number[] | undefined, rowIdx: number): number {
-	const n = sourceRows?.[rowIdx];
-	return typeof n === 'number' ? n : rowIdx + 2;
-}
-
 /** Like selectedFileRowIdx, but only for a selection made on the given sheet (every sheet numbers its rows from 0). */
 export function selectedSheetRowIdx(
 	sel: { type: string; data?: unknown } | null | undefined,
