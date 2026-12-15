@@ -42,6 +42,36 @@ export class AsyncRowFilter<T> {
 		);
 	}
 
+	/** Like `start`, for a scan that reads its own data (for example the whole CSV file). */
+	startCustom(
+		run: (
+			signal: AbortSignal,
+			onProgress: (fraction: number) => void
+		) => Promise<{ rows: T[]; truncated: boolean; totalMatches: number } | null>
+	): void {
+		this.#ctl?.abort();
+		const ctl = new AbortController();
+		this.#ctl = ctl;
+		this.searching = true;
+		this.progress = 0;
+		void run(ctl.signal, (f) => {
+			if (!ctl.signal.aborted) this.progress = f;
+		}).then(
+			(res) => {
+				if (ctl.signal.aborted || res === null) return;
+				this.rows = res.rows;
+				this.truncated = res.truncated;
+				this.total = res.totalMatches;
+				this.#hasResult = true;
+				this.searching = false;
+				this.progress = 1;
+			},
+			() => {
+				if (!ctl.signal.aborted) this.searching = false;
+			}
+		);
+	}
+
 	/** Stop scanning and forget the result (the filter was cleared or the data is small again). */
 	cancel(): void {
 		this.#ctl?.abort();

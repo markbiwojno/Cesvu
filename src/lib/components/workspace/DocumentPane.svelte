@@ -102,6 +102,9 @@
 	import type { FilterLeaf, FilterOp } from '$lib/pipeline/filter.js';
 	import { countMatches, describeFilter, FILTER_DEBOUNCE_MS } from '$lib/pipeline/filter.js';
 	import { compileFilter } from '$lib/pipeline/filter-fast.js';
+	import { buildCsvIndex, readRowBlock, ROW_BLOCK_HALF } from '$lib/parsers/csv-index.js';
+	import type { CsvIndex, RowBlock } from '$lib/parsers/csv-index.js';
+	import { filterCsvFile } from '$lib/parsers/csv-file-filter.js';
 	import { AsyncRowFilter } from '$lib/pipeline/async-row-filter.svelte.js';
 	import { ASYNC_FILTER_MIN_ROWS, ENTER_TO_SEARCH_MIN_ROWS, MAX_FILTER_RESULT_ROWS } from '$lib/pipeline/filter-async.js';
 
@@ -352,7 +355,7 @@
 	let pendingValue = false;
 	/** On a very large table an "All columns" text search runs only on Enter, not as you type. */
 	function needsEnterToSearch(c: { kind: string; column: string }): boolean {
-		return c.kind === 'text' && c.column === '' && workspace.csvRows.length >= ENTER_TO_SEARCH_MIN_ROWS;
+		return c.kind === 'text' && c.column === '' && Math.max(workspace.csvRows.length, workspace.streamingTotal) >= ENTER_TO_SEARCH_MIN_ROWS;
 	}
 	/** Apply a pending typed value now (Enter / leaving the box). */
 	function flushConditionValue() {
@@ -1081,18 +1084,71 @@
 	// Live streaming rows — workspace.csvRows is $state, reassigned on each chunk
 	// so $derived re-runs and the virtual scroll spacers grow correctly
 	// ============================================================
-	const allRows = $derived(csvData !== null ? workspace.csvRows : []);
+	// A CSV bigger than the in-memory preview (MAX_DISPLAY_ROWS) is indexed once in the background, so
+	// the Row box can load any row from the original bytes and a filter can scan every row.
+	let fileIndex = $state.raw<CsvIndex | null>(null);
+	let indexProgress = $state(0);
+	/** Rows around a row beyond the preview, read straight from the file (read-only). */
+	let blockView = $state.raw<RowBlock | null>(null);
+	let blockLoading = $state(false);
+	let blockToken = 0;
+	const fileCapped = $derived(
+		csvData !== null && workspace.streamingDone && workspace.streamingTotal > workspace.csvRows.length
+	);
+	$effect(() => {
+		const buf = workspace.file?.type === 'csv' ? workspace.file.rawContent : null;
+		const capped = fileCapped;
+		untrack(() => {
+			fileIndex = null;
+			blockView = null;
+			indexProgress = 0;
+		});
+		if (!buf || !capped) return;
+		const ctl = new AbortController();
+		void buildCsvIndex(buf, {
+			signal: ctl.signal,
+			onProgress: (done, total) => {
+				if (!ctl.signal.aborted) indexProgress = total === 0 ? 1 : done / total;
+			}
+		}).then((ix) => {
+			if (ix && !ctl.signal.aborted) fileIndex = ix;
+		});
+		return () => ctl.abort();
+	});
+	// A filter works on the preview or the whole file, never on a block, so it closes the block view.
+	$effect(() => {
+		if (workspace.activeFilter && untrack(() => blockView)) blockView = null;
+	});
+
+	const allRows = $derived(csvData !== null ? (blockView ? blockView.rows : workspace.csvRows) : []);
 
 	// Big tables are filtered in short slices so the tab stays responsive; smaller ones filter at once.
 	const asyncFilter = new AsyncRowFilter<Record<string, unknown>>();
 	const filterTreeNow = $derived(workspace.activeFilter?.filterTree ?? null);
-	const useAsync = $derived(filterTreeNow !== null && allRows.length >= ASYNC_FILTER_MIN_ROWS);
+	/** True when the filter must read the original file because it holds more rows than the preview. */
+	const useFile = $derived(filterTreeNow !== null && fileIndex !== null);
+	const useAsync = $derived(filterTreeNow !== null && (useFile || allRows.length >= ASYNC_FILTER_MIN_ROWS));
+	const searchRowCount = $derived(useFile && fileIndex ? fileIndex.totalRows : allRows.length);
 	$effect(() => {
 		if (!useAsync || filterTreeNow === null) {
 			asyncFilter.cancel();
 			return;
 		}
-		asyncFilter.start(allRows, compileFilter(filterTreeNow, { columns: csvData?.columns, matchFn: leafMatch, valueMatching: true }));
+		const predicate = compileFilter(filterTreeNow, { columns: csvData?.columns, matchFn: leafMatch, valueMatching: true });
+		const ix = fileIndex;
+		const buf = workspace.file?.type === 'csv' ? workspace.file.rawContent : null;
+		if (ix && buf && csvData) {
+			const cols = csvData.columns;
+			asyncFilter.startCustom((signal, onProgress) =>
+				filterCsvFile(buf, ix, cols, predicate, {
+					signal,
+					maxResults: MAX_FILTER_RESULT_ROWS,
+					onProgress: (done, total) => onProgress(total === 0 ? 1 : done / total)
+				})
+			);
+		} else {
+			asyncFilter.start(allRows, predicate);
+		}
 	});
 
 	// Apply active filter from chat query engine (set by runChatInference)
@@ -1500,14 +1556,66 @@
 	/** The row-jump input's own value — null when the field is empty mid-edit. */
 	let csvRowJumpValue = $state<number | null>(1);
 
+	/** Reads ~200 rows around `wanted` (1-based file row) straight from the original file and shows them. */
+	async function openRowBlock(wanted: number) {
+		const ix = fileIndex;
+		const buf = workspace.file?.type === 'csv' ? workspace.file.rawContent : null;
+		if (!ix || !buf || !csvData) return;
+		const token = ++blockToken;
+		blockLoading = true;
+		try {
+			const blk = await readRowBlock(buf, ix, csvData.columns, wanted, ROW_BLOCK_HALF);
+			if (token !== blockToken) return;
+			blockView = blk;
+			windowStart = 0;
+			await tick();
+			csvRowJumpValue = blk.targetRow;
+			commitCsvRowJump();
+		} finally {
+			if (token === blockToken) blockLoading = false;
+		}
+	}
+
+	/** Leaves the file block and returns to the preview rows. */
+	function closeRowBlock() {
+		blockToken++;
+		blockLoading = false;
+		blockView = null;
+		windowStart = 0;
+		csvRowJumpValue = 1;
+	}
+
+	/** Rows the Row box can reach: the whole file once it is indexed, else what is buffered. */
+	const rowJumpTotal = $derived(
+		fileIndex && !workspace.activeFilter ? fileIndex.totalRows : totalBuffered
+	);
+
 	function commitCsvRowJump() {
+		if (csvRowJumpValue !== null && Number.isFinite(csvRowJumpValue) && fileIndex && !workspace.activeFilter) {
+			const wanted = Math.min(fileIndex.totalRows, Math.max(1, Math.round(csvRowJumpValue)));
+			const blk = blockView;
+			const inBlock = blk !== null && wanted >= blk.firstRow && wanted <= blk.lastRow;
+			if (!inBlock && wanted > workspace.csvRows.length) {
+				void openRowBlock(wanted);
+				return;
+			}
+			if (!inBlock && blk) {
+				// Back into the preview range: leave the block, then jump within the preview.
+				closeRowBlock();
+				csvRowJumpValue = wanted;
+				void tick().then(commitCsvRowJump);
+				return;
+			}
+		}
 		if (csvRowJumpValue === null || !Number.isFinite(csvRowJumpValue) || totalBuffered === 0) {
 			csvRowJumpValue = null;
 			return;
 		}
+		// In a file block the box shows file row numbers, so shift to a position inside the block.
+		const rowOffset = blockView ? blockView.firstRow - 1 : 0;
 		// 1-based input → 0-based visual index, clamped into range.
-		const visualIdx = Math.max(0, Math.min(Math.round(csvRowJumpValue) - 1, totalBuffered - 1));
-		csvRowJumpValue = visualIdx + 1; // reflect the clamped value back into the input
+		const visualIdx = Math.max(0, Math.min(Math.round(csvRowJumpValue) - 1 - rowOffset, totalBuffered - 1));
+		csvRowJumpValue = visualIdx + 1 + rowOffset; // reflect the clamped value back into the input
 		const clamped = Math.min(
 			Math.max(0, visualIdx - OVERSCAN),
 			Math.max(0, totalBuffered - RENDER_SIZE)
@@ -2229,22 +2337,25 @@
 			     PdfViewer's page-jump control (typing "97" shouldn't jump to row
 			     9 first). Out-of-range input is silently clamped rather than
 			     shown as an error, for the same frictionless-input reason. -->
-			{#if csvData && totalBuffered > 0}
+			{#if csvData && (totalBuffered > 0 || blockView)}
 				<label class="flex-shrink-0 inline-flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400">
 					<span class="uppercase tracking-wide text-[10px]">Row</span>
 					<input
 						type="number"
 						min="1"
-						max={totalBuffered}
+						max={rowJumpTotal}
 						bind:value={csvRowJumpValue}
 						onkeydown={handleCsvRowJumpKeydown}
 						onblur={commitCsvRowJump}
 						class="w-16 bg-gray-100 border border-gray-300 text-gray-800 dark:bg-slate-800 dark:border-slate-700 dark:text-gray-200 rounded px-1 py-0.5 text-xs text-center tabular-nums focus:outline-none focus:border-blue-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-						aria-label="Jump to row (1 to {totalBuffered})"
+						aria-label="Jump to row (1 to {rowJumpTotal})"
 						title="Jump to a row — press Enter or click away to go"
 					/>
-					<span class="tabular-nums">/ {totalBuffered.toLocaleString()}</span>
-				</label>
+					<span class="tabular-nums">/ {rowJumpTotal.toLocaleString()}</span>
+						{#if fileCapped && !fileIndex}
+							<span class="text-[10px] text-amber-600 dark:text-amber-400 tabular-nums" title="Indexing the file so any row can be reached">indexing {Math.round(indexProgress * 100)}%</span>
+						{/if}
+						</label>
 			{/if}
 
 			<!-- Scroll lock — OFF by default. While on, vertical trackpad / wheel
@@ -2600,6 +2711,22 @@
 			     is no separate NOT toggle. "+ Add condition" appends a row. Shown
 			     whenever there's an active filter OR a condition row being edited. -->
 
+			{#if blockView || blockLoading}
+				<div class="px-4 py-1.5 bg-blue-50 dark:bg-blue-950/40 border-b border-blue-200 dark:border-blue-900/60 flex-shrink-0 flex flex-wrap items-center gap-2 text-xs text-blue-800 dark:text-blue-300" role="status">
+					{#if blockLoading}
+						<span>Reading rows from the file…</span>
+					{:else if blockView}
+						<span>
+							Rows <strong class="tabular-nums">{blockView.firstRow.toLocaleString()}–{blockView.lastRow.toLocaleString()}</strong> of
+							<strong class="tabular-nums">{blockView.totalRows.toLocaleString()}</strong>, read from the file (read-only).
+						</span>
+						<button type="button" disabled={blockView.firstRow <= 1} onclick={() => blockView && void openRowBlock(Math.max(1, blockView.firstRow - ROW_BLOCK_HALF - 1))} class="underline disabled:opacity-40 disabled:no-underline">Earlier rows</button>
+						<button type="button" disabled={blockView.lastRow >= blockView.totalRows} onclick={() => blockView && void openRowBlock(Math.min(blockView.totalRows, blockView.lastRow + ROW_BLOCK_HALF + 1))} class="underline disabled:opacity-40 disabled:no-underline">Later rows</button>
+					{/if}
+					<button type="button" onclick={closeRowBlock} class="ml-auto underline">Back to preview</button>
+				</div>
+			{/if}
+
 			{#if workspace.activeFilter || conditions.length > 0}
 				<div class="px-4 py-2 bg-amber-50 dark:bg-amber-950/60 border-b border-amber-300 dark:border-amber-800/60 flex-shrink-0 space-y-1.5">
 					<!-- Header line: result count + clear -->
@@ -2614,12 +2741,15 @@
 							</span>
 						{:else if useAsync && asyncFilter.searching}
 							<span class="text-xs text-amber-700 dark:text-amber-300" role="status">
-								Searching {allRows.length.toLocaleString()} rows… <strong class="text-amber-800 dark:text-amber-200 tabular-nums">{Math.round(asyncFilter.progress * 100)}%</strong>
+								Searching {searchRowCount.toLocaleString()} rows… <strong class="text-amber-800 dark:text-amber-200 tabular-nums">{Math.round(asyncFilter.progress * 100)}%</strong>
 							</span>
 							<button onclick={() => { conditions = []; workspace.clearActiveFilter(); }} class="text-xs underline text-amber-700 dark:text-amber-400">Cancel</button>
 						{:else}
 							<span class="text-xs text-amber-700 dark:text-amber-300">
-								Showing <strong class="text-amber-800 dark:text-amber-200 tabular-nums">{liveRows.length.toLocaleString()}</strong>{#if useAsync && asyncFilter.truncated} of <strong class="text-amber-800 dark:text-amber-200 tabular-nums">{asyncFilter.total.toLocaleString()}</strong> matching{/if} rows
+								Showing <strong class="text-amber-800 dark:text-amber-200 tabular-nums">{liveRows.length.toLocaleString()}</strong>{#if useAsync && asyncFilter.truncated} of <strong class="text-amber-800 dark:text-amber-200 tabular-nums">{asyncFilter.total.toLocaleString()}</strong> matching{/if} rows{#if useFile} <span class="text-[11px]">(searched all {searchRowCount.toLocaleString()} rows in the file)</span>{/if}
+							{#if fileCapped && !fileIndex}
+								<span class="text-[11px] text-amber-700 dark:text-amber-300/90" role="status">Showing matches from the first {workspace.csvRows.length.toLocaleString()} rows while the file is indexed ({Math.round(indexProgress * 100)}%). The whole file is searched next.</span>
+							{/if}
 							</span>
 							{#if useAsync && asyncFilter.truncated}
 								<span class="text-[11px] text-amber-700 dark:text-amber-300/90">Only the first {MAX_FILTER_RESULT_ROWS.toLocaleString()} are listed. Narrow the search to see the rest.</span>
@@ -2730,7 +2860,7 @@
 
 					{#if conditions.some(needsEnterToSearch)}
 						<p class="pl-5 text-[11px] text-amber-700 dark:text-amber-300/90">
-							Searching every column of {workspace.csvRows.length.toLocaleString()} rows can be slow. Type your search and press Enter, or pick a column to make it faster.
+							Searching every column of {Math.max(workspace.csvRows.length, workspace.streamingTotal).toLocaleString()} rows can be slow. Type your search and press Enter, or pick a column to make it faster.
 						</p>
 					{/if}
 						<!-- Add condition -->
@@ -2834,7 +2964,7 @@
 									class="px-2 py-1.5 text-center text-gray-400 dark:text-gray-700 border-r border-gray-100 dark:border-slate-900 select-none group-hover:text-gray-600 dark:group-hover:text-gray-500 tabular-nums"
 									oncontextmenu={(e) => openMenu(e, { kind: 'row', rowIndex: absIdx, rowData: row as Record<string, unknown>, columns: csvData.columns })}
 								>
-									{absIdx + 1}
+									{blockView || useFile ? rowOrigIdx + 1 : absIdx + 1}
 								</td>
 								{#each csvData.columns as col}
 									{@const cellNotes = cellNoteCounts.get(`${col}\0${rowOrigIdx}`) ?? 0}
