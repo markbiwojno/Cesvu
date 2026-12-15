@@ -1630,12 +1630,28 @@
 			lockedScrollTop = rowIndexToScrollTop(visualIdx);
 			scrollLockUntil = performance.now() + SCROLL_LOCK_MS;
 		});
-		// flashHighlight() needs a column to key the highlight ring on — there's
-		// no "selected" column for a pure row jump, so flash the first column as
-		// a visible "you landed here" confirmation, matching the note-jump flash.
-		const col = csvData?.columns[0] ?? '';
-		void scrollRowIntoView(visualIdx, col, clamped);
+		// The jump SELECTS the row (persistent blue row / yellow number) instead of a
+		// transient flash: the selection is the single "current row" shared with clicks.
+		const target = sortedRows[visualIdx] as Record<string, unknown> | undefined;
+		if (target) selectRow(visualIdx, target);
+		// Empty column key => scrollRowIntoView's flash matches no cell.
+		void scrollRowIntoView(visualIdx, '', clamped);
 	}
+
+	// Option A: the Row box / counter follow the selected row (click OR jump).
+	// With nothing selected the box keeps whatever the user last typed.
+	$effect(() => {
+		const idx = selectedRowKey;
+		if (idx === null) return;
+		untrack(() => {
+			const fileRows = fileIndex && !workspace.activeFilter;
+			const pos = fileRows
+				? idx + 1
+				: sortedRows.findIndex((r) => (r as Record<string, unknown>).__rowIdx__ === idx) + 1 +
+					(blockView ? blockView.firstRow - 1 : 0);
+			if (pos > 0 && csvRowJumpValue !== pos) csvRowJumpValue = pos;
+		});
+	});
 
 	function handleCsvRowJumpKeydown(e: KeyboardEvent) {
 		if (e.key === 'Enter') {

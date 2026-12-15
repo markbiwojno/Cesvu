@@ -20,7 +20,7 @@
 	 * SheetTabs is rendered above the table and hides itself for single-sheet
 	 * workbooks.
 	 */
-import { tick } from 'svelte';
+import { tick, untrack } from 'svelte';
 	import { workspace } from '$lib/stores/workspace.svelte.js';
 	import { notesStore } from '$lib/stores/notesStore.svelte.js';
 	import SheetTabs from './SheetTabs.svelte';
@@ -806,12 +806,23 @@ import { evaluate as evalFilterTree, describeFilter } from '$lib/pipeline/filter
 		// Land exactly on the row: in exact mode scrollTop is row * ROW_HEIGHT.
 		lockedScrollTop = rowIndexToScrollTop(visualIdx);
 		scrollLockUntil = performance.now() + SCROLL_LOCK_MS;
-		// flashHighlight() needs a column to key the highlight ring on — there's
-		// no "selected" column for a pure row jump, so flash the first column as
-		// a visible "you landed here" confirmation, matching the note-jump flash.
-		const col = columns[0] ?? '';
-		void scrollRowIntoView(visualIdx, col, clamped);
+		// The jump SELECTS the row (persistent highlight) instead of a transient
+		// flash: the selection is the single "current row" shared with clicks.
+		const target = sortedRows[visualIdx] as Record<string, unknown> | undefined;
+		if (target) selectRow(visualIdx, target);
+		// Empty column key => scrollRowIntoView's flash matches no cell.
+		void scrollRowIntoView(visualIdx, '', clamped);
 	}
+
+	// Option A: the Row box / counter follow the selected row (click OR jump).
+	$effect(() => {
+		const idx = selectedRowKey;
+		if (idx === null) return;
+		untrack(() => {
+			const pos = sortedRows.findIndex((r) => (r as Record<string, unknown>).__rowIdx__ === idx) + 1;
+			if (pos > 0 && rowJumpValue !== pos) rowJumpValue = pos;
+		});
+	});
 
 	function handleRowJumpKeydown(e: KeyboardEvent) {
 		if (e.key === 'Enter') {
