@@ -31,6 +31,9 @@ import { tick } from 'svelte';
 
 	import type { ColumnProfile } from '$lib/types.js';
 import { evaluate as evalFilterTree, describeFilter } from '$lib/pipeline/filter.js';
+	import { compileFilter } from '$lib/pipeline/filter-fast.js';
+	import { AsyncRowFilter } from '$lib/pipeline/async-row-filter.svelte.js';
+	import { ASYNC_FILTER_MIN_ROWS } from '$lib/pipeline/filter-async.js';
 	import { matchesValue } from '$lib/pipeline/valueMatch.js';
 	import {
 		type ExpandedCell,
@@ -135,6 +138,18 @@ import { evaluate as evalFilterTree, describeFilter } from '$lib/pipeline/filter
 	// Apply the active filter (set by the chat query engine) to the sheet rows.
 	// Mirrors the logic in DocumentPane's CSV path: supports filterTree (compound
 	// boolean), dateFilter (date comparison), and simple pattern/column matching.
+	// Big sheets are filtered in short slices so the tab stays responsive.
+	const asyncFilter = new AsyncRowFilter<Record<string, unknown>>();
+	const filterTreeNow = $derived(workspace.activeFilter?.filterTree ?? null);
+	const useAsync = $derived(filterTreeNow !== null && rows.length >= ASYNC_FILTER_MIN_ROWS);
+	$effect(() => {
+		if (!useAsync || filterTreeNow === null) {
+			asyncFilter.cancel();
+			return;
+		}
+		asyncFilter.start(rows, compileFilter(filterTreeNow, { columns }));
+	});
+
 	const filteredRows = $derived((() => {
 		const f = workspace.activeFilter;
 		if (!f) return rows;
@@ -143,7 +158,8 @@ import { evaluate as evalFilterTree, describeFilter } from '$lib/pipeline/filter
 		// evaluate() from filter.ts (same engine DocumentPane uses) so AND/OR/NOT,
 		// all leaf ops, and fuzzy column resolution behave identically.
 		if (f.filterTree) {
-			return rows.filter((row) => evalFilterTree(f.filterTree!, row));
+			if (useAsync) return asyncFilter.rows;
+			return rows.filter(compileFilter(f.filterTree, { columns }));
 		}
 
 
@@ -915,7 +931,7 @@ import { evaluate as evalFilterTree, describeFilter } from '$lib/pipeline/filter
 		     the CSV path. Edits publish back to workspace.activeFilter.
 		     The FilterBar is internally AND-only and supports the
 		     'outside' op natively (renders as "↔ outside [lo, hi]"). -->
-		<FilterBar bind:this={filterBarRef} columns={columns} rows={rows} matchCount={filteredRows.length} displayRows={sortedRows as Record<string, unknown>[]} fullValues={sheet?.fullValues} />
+		<FilterBar bind:this={filterBarRef} columns={columns} rows={rows} matchCount={useAsync && !asyncFilter.searching ? asyncFilter.total : filteredRows.length} searching={useAsync && asyncFilter.searching} progress={asyncFilter.progress} truncated={useAsync && asyncFilter.truncated} displayRows={sortedRows as Record<string, unknown>[]} fullValues={sheet?.fullValues} />
 
 		<!-- Table -->
 

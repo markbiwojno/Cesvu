@@ -101,6 +101,9 @@
 
 	import type { FilterLeaf, FilterOp } from '$lib/pipeline/filter.js';
 	import { countMatches, describeFilter, FILTER_DEBOUNCE_MS } from '$lib/pipeline/filter.js';
+	import { compileFilter } from '$lib/pipeline/filter-fast.js';
+	import { AsyncRowFilter } from '$lib/pipeline/async-row-filter.svelte.js';
+	import { ASYNC_FILTER_MIN_ROWS, ENTER_TO_SEARCH_MIN_ROWS, MAX_FILTER_RESULT_ROWS } from '$lib/pipeline/filter-async.js';
 
 
 	// ============================================================
@@ -273,6 +276,7 @@
 	 *  via countMatches over the live rows. */
 	function publishConditions() {
 		if (valueDebounce) { clearTimeout(valueDebounce); valueDebounce = null; }
+		pendingValue = false;
 		const leaves: Filter[] = [];
 		for (const c of conditions) {
 			const node = conditionToLeaf(c);
@@ -288,7 +292,8 @@
 		}
 		const tree: Filter = leaves.length === 1 ? leaves[0] : { and: leaves };
 		const rows = csvData !== null ? workspace.csvRows : [];
-		const matchCount = countMatches(tree, rows, leafMatch);
+		// A million-row table is not counted here: the viewer scans in slices and reports the total.
+		const matchCount = rows.length >= ASYNC_FILTER_MIN_ROWS ? 0 : countMatches(tree, rows, leafMatch);
 		workspace.setActiveFilter({
 			pattern: describeFilter(tree),
 			matchCount,
@@ -343,9 +348,15 @@
 		publishConditions();
 	}
 	let valueDebounce: ReturnType<typeof setTimeout> | null = null;
+	/** A typed value that has not been applied yet (it is waiting for Enter or the debounce). */
+	let pendingValue = false;
+	/** On a very large table an "All columns" text search runs only on Enter, not as you type. */
+	function needsEnterToSearch(c: { kind: string; column: string }): boolean {
+		return c.kind === 'text' && c.column === '' && workspace.csvRows.length >= ENTER_TO_SEARCH_MIN_ROWS;
+	}
 	/** Apply a pending typed value now (Enter / leaving the box). */
 	function flushConditionValue() {
-		if (valueDebounce) publishConditions();
+		if (valueDebounce || pendingValue) publishConditions();
 	}
 
 	function setConditionValue(id: number, value: string, debounce: boolean) {
@@ -353,8 +364,9 @@
 		if (!c) return;
 		c.value = value;
 		if (debounce) {
-			if (valueDebounce) clearTimeout(valueDebounce);
-			valueDebounce = setTimeout(publishConditions, FILTER_DEBOUNCE_MS);
+			pendingValue = true;
+			if (valueDebounce) { clearTimeout(valueDebounce); valueDebounce = null; }
+			if (!needsEnterToSearch(c)) valueDebounce = setTimeout(publishConditions, FILTER_DEBOUNCE_MS);
 		} else {
 			publishConditions();
 		}
@@ -1071,6 +1083,18 @@
 	// ============================================================
 	const allRows = $derived(csvData !== null ? workspace.csvRows : []);
 
+	// Big tables are filtered in short slices so the tab stays responsive; smaller ones filter at once.
+	const asyncFilter = new AsyncRowFilter<Record<string, unknown>>();
+	const filterTreeNow = $derived(workspace.activeFilter?.filterTree ?? null);
+	const useAsync = $derived(filterTreeNow !== null && allRows.length >= ASYNC_FILTER_MIN_ROWS);
+	$effect(() => {
+		if (!useAsync || filterTreeNow === null) {
+			asyncFilter.cancel();
+			return;
+		}
+		asyncFilter.start(allRows, compileFilter(filterTreeNow, { columns: csvData?.columns, matchFn: leafMatch, valueMatching: true }));
+	});
+
 	// Apply active filter from chat query engine (set by runChatInference)
 	const liveRows = $derived(
 		workspace.activeFilter
@@ -1085,8 +1109,9 @@
 				// The '_any_' sentinel column means "search all columns".
 				const ft = (f as { filterTree?: Filter }).filterTree;
 				if (ft) {
+					if (useAsync) return asyncFilter.rows;
 					const cols = csvData?.columns ?? [];
-					return allRows.filter(row => evaluateFilterTree(ft, row, cols));
+					return allRows.filter(compileFilter(ft, { columns: cols, matchFn: leafMatch, valueMatching: true }));
 				}
 
 				// ── Legacy path (pattern/column/dateFilter) ───────────────────────
@@ -2587,10 +2612,18 @@
 								where <strong class="text-amber-800 dark:text-amber-200">{workspace.activeFilter.duplicatesOf.column}</strong>
 								= <strong class="text-amber-800 dark:text-amber-200">{workspace.activeFilter.duplicatesOf.value}</strong>
 							</span>
+						{:else if useAsync && asyncFilter.searching}
+							<span class="text-xs text-amber-700 dark:text-amber-300" role="status">
+								Searching {allRows.length.toLocaleString()} rows… <strong class="text-amber-800 dark:text-amber-200 tabular-nums">{Math.round(asyncFilter.progress * 100)}%</strong>
+							</span>
+							<button onclick={() => { conditions = []; workspace.clearActiveFilter(); }} class="text-xs underline text-amber-700 dark:text-amber-400">Cancel</button>
 						{:else}
 							<span class="text-xs text-amber-700 dark:text-amber-300">
-								Showing <strong class="text-amber-800 dark:text-amber-200 tabular-nums">{liveRows.length.toLocaleString()}</strong> rows
+								Showing <strong class="text-amber-800 dark:text-amber-200 tabular-nums">{liveRows.length.toLocaleString()}</strong>{#if useAsync && asyncFilter.truncated} of <strong class="text-amber-800 dark:text-amber-200 tabular-nums">{asyncFilter.total.toLocaleString()}</strong> matching{/if} rows
 							</span>
+							{#if useAsync && asyncFilter.truncated}
+								<span class="text-[11px] text-amber-700 dark:text-amber-300/90">Only the first {MAX_FILTER_RESULT_ROWS.toLocaleString()} are listed. Narrow the search to see the rest.</span>
+							{/if}
 						{/if}
 						<div class="ml-auto flex flex-col items-end gap-1">
 							<button
@@ -2695,6 +2728,11 @@
 							</div>
 						{/each}
 
+					{#if conditions.some(needsEnterToSearch)}
+						<p class="pl-5 text-[11px] text-amber-700 dark:text-amber-300/90">
+							Searching every column of {workspace.csvRows.length.toLocaleString()} rows can be slow. Type your search and press Enter, or pick a column to make it faster.
+						</p>
+					{/if}
 						<!-- Add condition -->
 						<div class="pl-5 pt-0.5">
 							<button

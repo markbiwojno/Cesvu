@@ -41,6 +41,7 @@
 		FILTER_DEBOUNCE_MS
 	} from '$lib/pipeline/filter.js';
 	import { matchesValue } from '$lib/pipeline/valueMatch.js';
+	import { ASYNC_FILTER_MIN_ROWS, ENTER_TO_SEARCH_MIN_ROWS, MAX_FILTER_RESULT_ROWS } from '$lib/pipeline/filter-async.js';
 	import CopyRowsButton from '$lib/components/viewer/CopyRowsButton.svelte';
 
 	// ── Props ──────────────────────────────────────────────────────────────
@@ -57,9 +58,15 @@
 		displayRows?: Record<string, unknown>[];
 		/** Excel only: full date-time text per original row, so Copy gives the full date. */
 		fullValues?: Record<string, string>[];
+		/** A large table is still being scanned in slices. */
+		searching?: boolean;
+		/** Scan progress, 0..1. */
+		progress?: number;
+		/** More rows matched than are listed. */
+		truncated?: boolean;
 	}
 
-	let { columns, rows, matchCount: matchCountProp, displayRows, fullValues }: Props = $props();
+	let { columns, rows, matchCount: matchCountProp, displayRows, fullValues, searching = false, progress = 0, truncated = false }: Props = $props();
 
 	// ── Instance API ─────────────────────────────────────────────────────
 	// Exposed so a parent (e.g. SpreadsheetViewer's toolbar "Filter" button)
@@ -279,6 +286,7 @@
 
 	function publishConditions() {
 		if (valueDebounce) { clearTimeout(valueDebounce); valueDebounce = null; }
+		pendingValue = false;
 		const leaves: Filter[] = [];
 		for (const c of conditions) {
 			const node = conditionToLeaf(c);
@@ -291,7 +299,8 @@
 			return;
 		}
 		const tree: Filter = leaves.length === 1 ? leaves[0] : { and: leaves };
-		const matchCount = countMatches(tree, rows, leafMatch);
+		// A million-row table is not counted here: the viewer scans in slices and reports the total.
+		const matchCount = rows.length >= ASYNC_FILTER_MIN_ROWS ? 0 : countMatches(tree, rows, leafMatch);
 		workspace.setActiveFilter({
 			pattern: describeFilter(tree),
 			matchCount,
@@ -336,17 +345,24 @@
 		publishConditions();
 	}
 	let valueDebounce: ReturnType<typeof setTimeout> | null = null;
+	/** A typed value that has not been applied yet (it is waiting for Enter or the debounce). */
+	let pendingValue = false;
+	/** On a very large table an "All columns" text search runs only on Enter, not as you type. */
+	function needsEnterToSearch(c: { kind: string; column: string }): boolean {
+		return c.kind === 'text' && c.column === '' && rows.length >= ENTER_TO_SEARCH_MIN_ROWS;
+	}
 	/** Apply a pending typed value now (Enter / leaving the box). */
 	function flushConditionValue() {
-		if (valueDebounce) publishConditions();
+		if (valueDebounce || pendingValue) publishConditions();
 	}
 	function setConditionValue(id: number, value: string, debounce: boolean) {
 		const c = conditions.find((x) => x.id === id);
 		if (!c) return;
 		c.value = value;
 		if (debounce) {
-			if (valueDebounce) clearTimeout(valueDebounce);
-			valueDebounce = setTimeout(publishConditions, FILTER_DEBOUNCE_MS);
+			pendingValue = true;
+			if (valueDebounce) { clearTimeout(valueDebounce); valueDebounce = null; }
+			if (!needsEnterToSearch(c)) valueDebounce = setTimeout(publishConditions, FILTER_DEBOUNCE_MS);
 		} else {
 			publishConditions();
 		}
@@ -409,9 +425,19 @@
 		<!-- Header line: row count + clear -->
 		<div class="flex items-center gap-2">
 			<span class="text-amber-600 dark:text-amber-400 text-xs" aria-hidden="true">🔍</span>
-			<span class="text-xs text-amber-700 dark:text-amber-300">
-				Showing <strong class="text-amber-800 dark:text-amber-200 tabular-nums">{liveMatchCount.toLocaleString()}</strong> rows
-			</span>
+			{#if searching}
+				<span class="text-xs text-amber-700 dark:text-amber-300" role="status">
+					Searching {rows.length.toLocaleString()} rows… <strong class="text-amber-800 dark:text-amber-200 tabular-nums">{Math.round(progress * 100)}%</strong>
+				</span>
+				<button onclick={() => { conditions = []; workspace.clearActiveFilter(); }} class="text-xs underline text-amber-700 dark:text-amber-400">Cancel</button>
+			{:else}
+				<span class="text-xs text-amber-700 dark:text-amber-300">
+					Showing <strong class="text-amber-800 dark:text-amber-200 tabular-nums">{liveMatchCount.toLocaleString()}</strong> rows
+				</span>
+				{#if truncated}
+					<span class="text-[11px] text-amber-700 dark:text-amber-300/90">Only the first {MAX_FILTER_RESULT_ROWS.toLocaleString()} are listed. Narrow the search to see the rest.</span>
+				{/if}
+			{/if}
 			<div class="ml-auto flex flex-col items-end gap-1">
 				<button
 					onclick={() => { conditions = []; workspace.clearActiveFilter(); }}
@@ -507,6 +533,11 @@
 				</div>
 			{/each}
 
+			{#if conditions.some(needsEnterToSearch)}
+				<p class="pl-5 text-[11px] text-amber-700 dark:text-amber-300/90">
+					Searching every column of {rows.length.toLocaleString()} rows can be slow. Type your search and press Enter, or pick a column to make it faster.
+				</p>
+			{/if}
 			<!-- Add condition -->
 			<div class="pl-5 pt-0.5">
 				<button
