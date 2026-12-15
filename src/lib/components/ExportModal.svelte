@@ -268,11 +268,18 @@
 					</span>
 					<span class="block text-xs text-gray-500 dark:text-gray-400">
 						{#if includeSource}
-							The recipient also gets the original {typeLabel} file, so they have the full document alongside your notes.
-							{#if isTabular}They can also reopen it as an interactive table.{/if}
+							{#if isTabular}
+								The recipient gets the original {typeLabel} file too, so they can open it as an interactive table straight away.
+								If they already have this file, you can leave it out. They can add their own copy afterwards, and we’ll check it matches yours.
+							{:else}
+								The recipient also gets the original {typeLabel} file, so they have the full document alongside your notes.
+							{/if}
 						{:else}
-							The recipient gets your notes and the extracted text only, not the original
-							{typeLabel} file{#if isTabular}, and cannot reopen the interactive table{/if}.
+							{#if isTabular}
+								Smaller to send. The recipient gets your notes and the extracted text. To see the interactive table, they add their own copy of the {typeLabel} file after opening it. We’ll check it’s the same file you used.
+							{:else}
+								The recipient gets your notes and the extracted text only, not the original {typeLabel} file.
+							{/if}
 						{/if}
 					</span>
 				</span>

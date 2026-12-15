@@ -25,15 +25,27 @@ describe('Share document copy', () => {
 		expect(options).toContain('Include the original file');
 	});
 
-	it('says what the original file adds when it is included, and keeps the spreadsheet note', () => {
+	it('says what the original file adds when it is included', () => {
+		expect(options).toContain('The recipient gets the original {typeLabel} file too, so they can open it as an interactive table straight away.');
+		expect(options).toContain('If they already have this file, you can leave it out.');
 		expect(options).toContain('The recipient also gets the original {typeLabel} file, so they have the full document alongside your notes.');
-		expect(options).toContain('{#if isTabular}They can also reopen it as an interactive table.{/if}');
 		expect(options).not.toContain('The recipient can download the original');
 	});
 
 	it('says what is left out when it is not included, without promising more than the archive holds', () => {
-		expect(options).toContain('The recipient gets your notes and the extracted text only, not the original {typeLabel} file');
-		expect(options).toContain('{#if isTabular}, and cannot reopen the interactive table{/if}.');
+		expect(options).toContain('Smaller to send. The recipient gets your notes and the extracted text.');
+		expect(options).toContain('they add their own copy of the {typeLabel} file after opening it.');
+		expect(options).toContain('The recipient gets your notes and the extracted text only, not the original {typeLabel} file.');
+	});
+
+	it('mentions adding the file back only for spreadsheets, since only csv and excel can be re-attached', () => {
+		const reattach = ['add their own copy', 'we\u2019ll check', 'already have this file'];
+		// Cut each isTabular branch out of the squeezed text; nothing in what remains may mention it.
+		const outsideTabular = options.replace(/\{#if isTabular\}.*?\{:else\}/g, '{:else}');
+		for (const phrase of reattach) {
+			expect(options.toLowerCase()).toContain(phrase.toLowerCase());
+			expect(outsideTabular.toLowerCase()).not.toContain(phrase.toLowerCase());
+		}
 	});
 
 	it('still includes the original file by default', () => {
