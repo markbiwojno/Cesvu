@@ -52,6 +52,7 @@ import { evaluate as evalFilterTree, describeFilter } from '$lib/pipeline/filter
 		horizontalDeltaPx
 	} from './spreadsheet-scroll.js';
 	import { scrollLock } from '$lib/stores/scrollLock.svelte.js';
+	import { sheetRowNumber, selectedSheetRowIdx } from '$lib/components/workspace/row-number.js';
 
 
 
@@ -79,6 +80,9 @@ import { evaluate as evalFilterTree, describeFilter } from '$lib/pipeline/filter
 			? (workspace.selection.data as { column: string }).column
 			: null
 	);
+	// Original sheet row (__rowIdx__) of the selected row or cell on THIS sheet, so the highlight
+	// survives sort/filter and never shows on another sheet (each sheet numbers its rows from 0).
+	const selectedRowKey = $derived(selectedSheetRowIdx(workspace.selection, sheet?.name));
 	/**
 	 * Truncate a value for use in a SELECTION LABEL (the blue chip + the chat
 	 * placeholder, which both echo selection.label). Sheets without a real header
@@ -94,8 +98,12 @@ import { evaluate as evalFilterTree, describeFilter } from '$lib/pipeline/filter
 	function selectColumn(col: string) {
 		workspace.setSelection({ type: 'column', label: `${labelize(col)} column`, data: { column: col, sheet: sheet?.name } });
 	}
+	/** Original index of a row: its __rowIdx__ stamp, else its display position. */
+	function rowOrigIdxOf(rowData: Record<string, unknown>, position: number): number {
+		return typeof rowData.__rowIdx__ === 'number' ? rowData.__rowIdx__ : position;
+	}
 	function selectRow(rowIndex: number, rowData: Record<string, unknown>) {
-		workspace.setSelection({ type: 'row', label: `Row ${rowIndex + 1}`, data: { rowIndex, rowData, sheet: sheet?.name } });
+		workspace.setSelection({ type: 'row', label: `Row ${sheetRowNumber(sheet?.sourceRows, rowOrigIdxOf(rowData, rowIndex))}`, data: { rowIndex, rowData, sheet: sheet?.name } });
 	}
 	// Double-click a date cell whose format hides the time to show its full MM/DD/YYYY HH:MM:SS value
 	// (Sheet.fullValues). Tracked by the row's stable original index (__rowIdx__) + column, so it stays
@@ -108,8 +116,9 @@ import { evaluate as evalFilterTree, describeFilter } from '$lib/pipeline/filter
 		if (next !== expandedCell) window.getSelection()?.removeAllRanges(); // drop the word the double-click selected
 		expandedCell = next;
 	}
-	function selectCell(col: string, rowIndex: number, value: unknown) {
-		workspace.setSelection({ type: 'cell', label: `${labelize(col)} · Row ${rowIndex + 1}`, data: { column: col, rowIndex, value, sheet: sheet?.name } });
+	function selectCell(col: string, rowIndex: number, value: unknown, rowData?: Record<string, unknown>) {
+		const rowOrigIdx = typeof rowData?.__rowIdx__ === 'number' ? rowData.__rowIdx__ : null;
+		workspace.setSelection({ type: 'cell', label: `${labelize(col)} · Row ${sheetRowNumber(sheet?.sourceRows, rowOrigIdx ?? rowIndex)}`, data: { column: col, rowIndex, value, rowOrigIdx, sheet: sheet?.name } });
 	}
 
 
@@ -1026,14 +1035,14 @@ import { evaluate as evalFilterTree, describeFilter } from '$lib/pipeline/filter
 								: absIdx}
 							<tr
 								data-rowidx={absIdx}
-								class="border-b border-gray-100 dark:border-slate-900 hover:bg-gray-50 dark:hover:bg-slate-900/60 transition-colors cursor-pointer group csv-row"
+								class="border-b border-gray-100 dark:border-slate-900 hover:bg-gray-50 dark:hover:bg-slate-900/60 transition-colors cursor-pointer group csv-row {rowOrigIdx === selectedRowKey ? 'selected-row' : ''}"
 								onclick={() => selectRow(absIdx, row as Record<string, unknown>)}
 							>
 								<td
-									class="px-2 py-1.5 text-center text-gray-400 dark:text-gray-700 border-r border-gray-100 dark:border-slate-900 select-none group-hover:text-gray-500 tabular-nums"
+									class="px-2 py-1.5 text-center text-gray-400 dark:text-gray-700 border-r border-gray-100 dark:border-slate-900 select-none group-hover:text-gray-500 tabular-nums {rowOrigIdx === selectedRowKey ? 'selected-rownum' : ''}"
 									oncontextmenu={(e) => openMenu(e, { kind: 'row', rowIndex: absIdx, rowData: row as Record<string, unknown>, columns, sheet: sheet?.name, copyOverrides: copyOverridesFor(expandedCell, sheet?.fullValues, rowOrigIdx) })}
 								>
-									{absIdx + 1}
+									{sheetRowNumber(sheet?.sourceRows, rowOrigIdx)}
 								</td>
 								{#each columns as col}
 									{@const cellNotes = cellNoteCounts.get(`${col}\0${rowOrigIdx}`) ?? 0}
@@ -1042,7 +1051,7 @@ import { evaluate as evalFilterTree, describeFilter } from '$lib/pipeline/filter
 									{@const cellExpanded = isExpanded(expandedCell, rowOrigIdx, col)}
 									<td
 										class="px-3 py-1.5 text-gray-700 dark:text-gray-300 whitespace-nowrap {selectedColumn === col ? 'bg-blue-50 dark:bg-blue-950/20' : ''} {isHighlightedCell ? 'cell-highlight' : ''} relative"
-										onclick={(e) => { e.stopPropagation(); expandedCell = afterClick(expandedCell, rowOrigIdx, col); selectCell(col, absIdx, (row as Record<string, unknown>)[col]); }}
+										onclick={(e) => { e.stopPropagation(); expandedCell = afterClick(expandedCell, rowOrigIdx, col); selectCell(col, absIdx, (row as Record<string, unknown>)[col], row as Record<string, unknown>); }}
 										ondblclick={(e) => onCellDblClick(e, rowOrigIdx, col)}
 										title={cellFull ? (cellExpanded ? 'Double-click to show the date only' : 'Double-click to show the full date and time') : undefined}
 										oncontextmenu={(e) => openMenu(e, { kind: 'cell', column: col, value: (row as Record<string, unknown>)[col], rowIndex: absIdx, rowData: row as Record<string, unknown>, columns, sheet: sheet?.name, copyOverrides: copyOverridesFor(expandedCell, sheet?.fullValues, rowOrigIdx) })}
@@ -1057,8 +1066,8 @@ import { evaluate as evalFilterTree, describeFilter } from '$lib/pipeline/filter
 													class="cell-note-pin"
 													role="button"
 													tabindex="0"
-													title="{cellNotes} note{cellNotes === 1 ? '' : 's'} on {col} · row {absIdx + 1} (note #{cellPaneNum} in pane for this sheet)"
-													aria-label="Open note{cellNotes === 1 ? '' : 's'} on {col} row {absIdx + 1} (note {cellPaneNum} in pane)"
+													title="{cellNotes} note{cellNotes === 1 ? '' : 's'} on {col} · row {sheetRowNumber(sheet?.sourceRows, rowOrigIdx)} (note #{cellPaneNum} in pane for this sheet)"
+													aria-label="Open note{cellNotes === 1 ? '' : 's'} on {col} row {sheetRowNumber(sheet?.sourceRows, rowOrigIdx)} (note {cellPaneNum} in pane)"
 													onclick={(e) => { e.stopPropagation(); onPinClick(cellFirstId); }}
 													onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPinClick(cellFirstId); } }}
 												>{cellPaneNum}</span>

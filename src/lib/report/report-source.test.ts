@@ -153,6 +153,35 @@ describe('buildReportSource: streamed CSV (workbook is null)', () => {
 	});
 });
 
+describe('buildReportSource: the string rows are built lazily', () => {
+	it('does not touch the loaded rows until the sheet rows are read', () => {
+		let reads = 0;
+		const csvRows = streamedRows().map((r) => new Proxy(r, { get(t, k, rc) { reads++; return Reflect.get(t, k, rc); } }));
+		const profiles = [profile('Region', 'categorical'), profile('Amount', 'numeric'), profile('Units', 'numeric'), profile('Note', 'text')];
+		const src = buildReportSource(csvInput({ csvRows, csvProfiles: profiles, csvColumns: ['Region', 'Amount', 'Units', 'Note'] }));
+		expect(src.previewRowCount).toBe(3);
+		expect(src.workbook!.sheets[0].rowCount).toBe(3);
+		expect(src.profile!.sheets[0].columns.length).toBe(4);
+		expect(reads).toBe(0);
+		expect(src.workbook!.sheets[0].rows.length).toBe(3);
+		expect(reads).toBeGreaterThan(0);
+	});
+
+	it('builds once and returns the same array on later reads', () => {
+		const sheet = buildReportSource(csvInput()).workbook!.sheets[0];
+		expect(sheet.rows).toBe(sheet.rows);
+	});
+
+	it('rebuilds when more rows have been loaded', () => {
+		const csvRows = streamedRows();
+		const sheet = buildReportSource(csvInput({ csvRows })).workbook!.sheets[0];
+		expect(sheet.rows.length).toBe(3);
+		csvRows.push({ Region: 'North', Amount: 5, Units: 1, Note: 'late' });
+		expect(sheet.rows.length).toBe(4);
+		expect(sheet.rows[3]).toEqual({ Region: 'North', Amount: '5', Units: '1', Note: 'late' });
+	});
+});
+
 describe('buildReportSource: Excel and other files are left exactly as they were', () => {
 	const workbook: Workbook = {
 		fileName: 'b.xlsx',

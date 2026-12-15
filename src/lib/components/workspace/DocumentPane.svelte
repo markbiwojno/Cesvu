@@ -1,5 +1,6 @@
 ﻿<script lang="ts">
 	import { untrack, tick } from 'svelte';
+	import { fileRowNumber, selectedFileRowIdx } from './row-number';
 	import { workspace } from '$lib/stores/workspace.svelte.js';
 
 	import FileDropzone from '$lib/components/ui/FileDropzone.svelte';
@@ -946,10 +947,10 @@
 		workspace.setSelection({ type: 'column', label: `${colName} column`, data: { column: colName } });
 	}
 	function selectRow(rowIndex: number, rowData: Record<string, unknown>) {
-		workspace.setSelection({ type: 'row', label: `Row ${rowIndex + 1}`, data: { rowIndex, rowData } });
+		workspace.setSelection({ type: 'row', label: `Row ${fileRowNumber(rowData, rowIndex)}`, data: { rowIndex, rowData } });
 	}
-	function selectCell(colName: string, rowIndex: number, value: unknown) {
-		workspace.setSelection({ type: 'cell', label: `${colName} · Row ${rowIndex + 1}`, data: { column: colName, rowIndex, value } });
+	function selectCell(colName: string, rowIndex: number, value: unknown, rowData?: Record<string, unknown>) {
+		workspace.setSelection({ type: 'cell', label: `${colName} · Row ${fileRowNumber(rowData, rowIndex)}`, data: { column: colName, rowIndex, value, rowOrigIdx: typeof rowData?.__rowIdx__ === 'number' ? rowData.__rowIdx__ : null } });
 	}
 
 	// ============================================================
@@ -1071,6 +1072,8 @@
 		}
 	}
 
+	// Original file row (__rowIdx__) of the selected row or cell, so the highlight survives sort/filter.
+	const selectedRowKey = $derived(selectedFileRowIdx(workspace.selection));
 	const selectedColumn = $derived(
 		workspace.selection?.type === 'column'
 			? (workspace.selection.data as { column: string }).column
@@ -2957,21 +2960,21 @@
 								: absIdx}
 							<tr
 								data-rowidx={absIdx}
-								class="border-b border-gray-100 dark:border-slate-900 hover:bg-gray-50 dark:hover:bg-slate-900/60 transition-colors cursor-pointer group csv-row"
+								class="border-b border-gray-100 dark:border-slate-900 hover:bg-gray-50 dark:hover:bg-slate-900/60 transition-colors cursor-pointer group csv-row {rowOrigIdx === selectedRowKey ? 'selected-row' : ''}"
 								onclick={() => selectRow(absIdx, row as Record<string, unknown>)}
 							>
 								<td
-									class="px-2 py-1.5 text-center text-gray-400 dark:text-gray-700 border-r border-gray-100 dark:border-slate-900 select-none group-hover:text-gray-600 dark:group-hover:text-gray-500 tabular-nums"
+									class="px-2 py-1.5 text-center text-gray-400 dark:text-gray-700 border-r border-gray-100 dark:border-slate-900 select-none group-hover:text-gray-600 dark:group-hover:text-gray-500 tabular-nums {rowOrigIdx === selectedRowKey ? 'selected-rownum' : ''}"
 									oncontextmenu={(e) => openMenu(e, { kind: 'row', rowIndex: absIdx, rowData: row as Record<string, unknown>, columns: csvData.columns })}
 								>
-									{blockView || useFile ? rowOrigIdx + 1 : absIdx + 1}
+									{rowOrigIdx + 1}
 								</td>
 								{#each csvData.columns as col}
 									{@const cellNotes = cellNoteCounts.get(`${col}\0${rowOrigIdx}`) ?? 0}
 									{@const isHighlightedCell = highlightKey === `${col}\0${absIdx}`}
 									<td
 										class="px-3 py-1.5 text-gray-700 dark:text-gray-300 whitespace-nowrap {selectedColumn === col ? 'bg-blue-50 dark:bg-blue-950/20' : ''} {isHighlightedCell ? 'cell-highlight' : ''} relative"
-										onclick={(e) => { e.stopPropagation(); selectCell(col, absIdx, (row as Record<string, unknown>)[col]); }}
+										onclick={(e) => { e.stopPropagation(); selectCell(col, absIdx, (row as Record<string, unknown>)[col], row as Record<string, unknown>); }}
 										oncontextmenu={(e) => openMenu(e, { kind: 'cell', column: col, value: (row as Record<string, unknown>)[col], rowIndex: absIdx, rowData: row as Record<string, unknown>, columns: csvData.columns })}
 									>
 										{(row as Record<string, unknown>)[col] ?? ''}
@@ -2983,8 +2986,8 @@
 													class="cell-note-pin"
 													role="button"
 													tabindex="0"
-													title="{cellNotes} note{cellNotes === 1 ? '' : 's'} on {col} · row {absIdx + 1} (note #{cellPaneNum} in pane)"
-													aria-label="Open note{cellNotes === 1 ? '' : 's'} on {col} row {absIdx + 1} (note {cellPaneNum} in pane)"
+													title="{cellNotes} note{cellNotes === 1 ? '' : 's'} on {col} · row {rowOrigIdx + 1} (note #{cellPaneNum} in pane)"
+													aria-label="Open note{cellNotes === 1 ? '' : 's'} on {col} row {rowOrigIdx + 1} (note {cellPaneNum} in pane)"
 													onclick={(e) => { e.stopPropagation(); onPinClick(cellFirstId); }}
 													onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPinClick(cellFirstId); } }}
 												>{cellPaneNum}</span>

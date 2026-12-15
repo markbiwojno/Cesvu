@@ -128,12 +128,30 @@ export function buildReportSource(input: ReportSourceInput): ReportSource {
 	if (headers.length === 0) {
 		return { workbook: null, profile: null, previewIsPartial: false, previewRowCount: 0 };
 	}
-	const rows: Record<string, string>[] = input.csvRows.map((r) => {
-		const out: Record<string, string> = {};
-		for (const h of headers) out[h] = cellToString(r[h]);
-		return out;
+	// The string copy of every loaded row is the expensive part (rows x columns), and opening
+	// the modal only needs the headers, profiles and counts. So the rows are built the first
+	// time something reads them, then cached until the loaded row count changes.
+	const source = input.csvRows;
+	const loadedCount = source.length;
+	let cached: Record<string, string>[] | null = null;
+	let cachedCount = -1;
+	const sheet: Sheet = { name: CSV_SHEET_NAME, headers, rows: [], rowCount: loadedCount, formulas: undefined };
+	Object.defineProperty(sheet, 'rows', {
+		enumerable: true,
+		configurable: true,
+		get(): Record<string, string>[] {
+			const n = source.length;
+			if (cached === null || cachedCount !== n) {
+				cached = source.map((r) => {
+					const out: Record<string, string> = {};
+					for (const h of headers) out[h] = cellToString(r[h]);
+					return out;
+				});
+				cachedCount = n;
+			}
+			return cached;
+		}
 	});
-	const sheet: Sheet = { name: CSV_SHEET_NAME, headers, rows, rowCount: rows.length, formulas: undefined };
 	const workbook: Workbook = { fileName: input.fileName, activeSheet: CSV_SHEET_NAME, sheets: [sheet] };
 
 	// Prefer the parser's profiles (computed over every row); infer from the loaded rows otherwise.
@@ -143,7 +161,7 @@ export function buildReportSource(input: ReportSourceInput): ReportSource {
 		(missing.length > 0 ? inferCsvProfiles(missing, input.csvRows) : []).map((p) => [p.name, p])
 	);
 	const columns = headers.map((h) => (known.get(h) ?? inferred.get(h))!);
-	const total = input.csvTotalRows ?? rows.length;
+	const total = input.csvTotalRows ?? loadedCount;
 	// A CSV never carries formulas.
 	const sheetProfile: SheetProfile = {
 		name: CSV_SHEET_NAME,
@@ -160,7 +178,7 @@ export function buildReportSource(input: ReportSourceInput): ReportSource {
 			totalRows: total,
 			totalColumns: columns.length
 		},
-		previewIsPartial: total > rows.length,
-		previewRowCount: rows.length
+		previewIsPartial: total > loadedCount,
+		previewRowCount: loadedCount
 	};
 }

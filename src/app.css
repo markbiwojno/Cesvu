@@ -119,3 +119,30 @@
 		scrollbar-color: #cbd5e1 #f8fafc;
 	}
 }
+
+/* Selected row (CSV and Excel viewers share this): blue across the cells, yellow row number
+   pinned to the left edge so the eye can
+   follow the row while scrolling sideways. Only the selected row's number is sticky, so no
+   permanent width is used. */
+tr.selected-row td {
+	background-color: #dbeafe;
+}
+tr.selected-row td:nth-child(2) {
+	box-shadow: inset 3px 0 0 #2563eb;
+}
+.dark tr.selected-row td {
+	background-color: #1e3a8a;
+}
+tr.selected-row td.selected-rownum {
+	position: sticky;
+	left: 0;
+	z-index: 2;
+	background-color: #fde047;
+	color: #422006;
+	font-weight: 600;
+	box-shadow: none;
+}
+.dark tr.selected-row td.selected-rownum {
+	background-color: #facc15;
+	color: #422006;
+}

@@ -63,6 +63,12 @@ export interface Sheet {
 	 * filters, search and reports keep using the shown text in `rows`.
 	 */
 	fullValues?: Record<string, string>[];
+	/**
+	 * Optional 1-based spreadsheet row of each data row (same order as `rows`), present only when it
+	 * differs from index + 2 (blank rows were skipped, or the data does not start on row 1). The
+	 * viewer shows it as the row number; absent means index + 2 (the header is row 1).
+	 */
+	sourceRows?: number[];
 
 }
 

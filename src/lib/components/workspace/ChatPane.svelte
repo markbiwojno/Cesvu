@@ -230,11 +230,11 @@
 				const rowLines = Object.entries(d.rowData)
 					.map(([k, v]) => `  ${k}: ${v}`)
 					.join('\n');
-				selectionContext = `${sheetPrefix}Row ${d.rowIndex + 1}:\n${rowLines}`;
+				selectionContext = `${sheetPrefix}Row ${typeof d.rowData?.__rowIdx__ === 'number' ? d.rowData.__rowIdx__ + 1 : d.rowIndex + 1}:\n${rowLines}`;
 			} else if (workspace.selection.type === 'cell') {
 				// ← Previously missing: cell selection was silently dropped
-				const d = workspace.selection.data as { column: string; rowIndex: number; value: unknown };
-				selectionContext = `${sheetPrefix}Selected cell — Column: ${d.column}, Row: ${d.rowIndex + 1}, Value: ${d.value}`;
+				const d = workspace.selection.data as { column: string; rowIndex: number; value: unknown; rowOrigIdx?: number | null };
+				selectionContext = `${sheetPrefix}Selected cell — Column: ${d.column}, Row: ${typeof d.rowOrigIdx === 'number' ? d.rowOrigIdx + 1 : d.rowIndex + 1}, Value: ${d.value}`;
 			}
 		}
 

@@ -155,6 +155,21 @@ import { MAX_OUTLIER_PAIRS } from '$lib/report/pair-outliers.js';
 		})
 	);
 	const workbook = $derived(reportSource.workbook);
+	// A CSV's string rows are built lazily on first read. Build them in idle time just after the
+	// modal has painted, so the first preview doesn't pause (and opening doesn't wait on them).
+	$effect(() => {
+		if (workspace.file?.type !== 'csv') return;
+		const sheet = workbook?.sheets[0];
+		if (!sheet) return;
+		const warm = () => void untrack(() => sheet.rows.length);
+		const w = window as Window & { requestIdleCallback?: (cb: () => void) => number; cancelIdleCallback?: (id: number) => void };
+		if (w.requestIdleCallback) {
+			const id = w.requestIdleCallback(warm);
+			return () => w.cancelIdleCallback?.(id);
+		}
+		const t = setTimeout(warm, 50);
+		return () => clearTimeout(t);
+	});
 	const isExcel = $derived(workspace.file?.type === 'excel');
 	let selectedSheetName = $state<string | null>(null);
 	$effect(() => {

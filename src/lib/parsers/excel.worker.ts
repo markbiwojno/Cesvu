@@ -25,6 +25,7 @@ import type * as XLSX from 'xlsx';
 import type { Workbook, Sheet } from '../data/workbook.js';
 import { profileColumns } from '../pipeline/pipeline.js';
 import { formatDateCells, buildFullValues, type HiddenTime } from './excel-dates.js';
+import { buildSourceRows } from './sheet-rows.js';
 import { MAX_DISPLAY_ROWS } from '../config.js';
 
 
@@ -170,6 +171,9 @@ async function parse(
 		if (isSampled) sheet.isSampled = true;
 		if (displayFormulas) sheet.formulas = displayFormulas;
 		if (displayFullValues) sheet.fullValues = displayFullValues;
+		// Real spreadsheet row of each data row, only when it is not simply index + 2.
+		const sourceRows = buildSourceRows(XLSX, ws, matrix.length);
+		if (sourceRows) sheet.sourceRows = isSampled ? sourceRows.slice(0, MAX_DISPLAY_ROWS) : sourceRows;
 		sheets.push(sheet);
 
 	}
