@@ -118,7 +118,7 @@ import { evaluate as evalFilterTree, describeFilter } from '$lib/pipeline/filter
 	}
 	function selectCell(col: string, rowIndex: number, value: unknown, rowData?: Record<string, unknown>) {
 		const rowOrigIdx = typeof rowData?.__rowIdx__ === 'number' ? rowData.__rowIdx__ : null;
-		workspace.setSelection({ type: 'cell', label: `${labelize(col)} · Row ${(rowOrigIdx ?? rowIndex) + 1}`, data: { column: col, rowIndex, value, rowOrigIdx, sheet: sheet?.name } });
+		workspace.setSelection({ type: 'cell', label: `${labelize(col)} · Row ${(rowOrigIdx ?? rowIndex) + 1}`, data: { column: col, rowIndex, value, rowOrigIdx, rowData, sheet: sheet?.name } });
 	}
 
 

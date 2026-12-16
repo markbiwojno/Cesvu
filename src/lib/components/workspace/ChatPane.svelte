@@ -7,6 +7,7 @@
 	import Modal from '$lib/components/common/Modal.svelte';
 	import { onMount } from 'svelte';
 	import { newId } from '$lib/utils/id.js';
+	import RowDetailsPane from './RowDetailsPane.svelte';
 
 
 	/**
@@ -523,6 +524,11 @@
 			{/if}
 		{/if}
 	</div>
+
+	<!-- Selected row as a vertical column → value list (CSV / Excel) -->
+	{#if isTabular}
+		<RowDetailsPane />
+	{/if}
 
 	<!-- Input area -->
 	<div class="flex-shrink-0 border-t border-gray-200 dark:border-slate-800 p-3 space-y-2">

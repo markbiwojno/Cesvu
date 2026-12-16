@@ -994,7 +994,7 @@
 		workspace.setSelection({ type: 'row', label: `Row ${fileRowNumber(rowData, rowIndex)}`, data: { rowIndex, rowData } });
 	}
 	function selectCell(colName: string, rowIndex: number, value: unknown, rowData?: Record<string, unknown>) {
-		workspace.setSelection({ type: 'cell', label: `${colName} · Row ${fileRowNumber(rowData, rowIndex)}`, data: { column: colName, rowIndex, value, rowOrigIdx: typeof rowData?.__rowIdx__ === 'number' ? rowData.__rowIdx__ : null } });
+		workspace.setSelection({ type: 'cell', label: `${colName} · Row ${fileRowNumber(rowData, rowIndex)}`, data: { column: colName, rowIndex, value, rowOrigIdx: typeof rowData?.__rowIdx__ === 'number' ? rowData.__rowIdx__ : null, rowData } });
 	}
 
 	// ============================================================
