@@ -106,7 +106,7 @@
 	import type { FilterLeaf, FilterOp } from '$lib/pipeline/filter.js';
 	import { countMatches, describeFilter, FILTER_DEBOUNCE_MS } from '$lib/pipeline/filter.js';
 	import { compileFilter } from '$lib/pipeline/filter-fast.js';
-	import { buildCsvIndex, readRowBlock, ROW_BLOCK_HALF } from '$lib/parsers/csv-index.js';
+	import { buildCsvIndex, readRowBlock, readRowRange, LOAD_MORE_ROWS, ROW_BLOCK_HALF } from '$lib/parsers/csv-index.js';
 	import type { CsvIndex, RowBlock } from '$lib/parsers/csv-index.js';
 	import { resolveNoteJump } from '$lib/parsers/note-jump.js';
 	import { filterCsvFile } from '$lib/parsers/csv-file-filter.js';
@@ -1657,6 +1657,34 @@
 		}
 	}
 
+	// "Load more rows": appends the next LOAD_MORE_ROWS rows of a file bigger than the preview to the
+	// in-memory rows. Preview row i is data row i + 1, so the next batch starts right after the last one.
+	let moreLoading = $state(false);
+	let moreError = $state<string | null>(null);
+	const moreRemaining = $derived(fileIndex ? Math.max(0, fileIndex.totalRows - workspace.csvRows.length) : 0);
+	const showLoadMore = $derived(
+		csvData !== null && fileCapped && !blockView && !blockLoading && !workspace.activeFilter && (fileIndex === null || moreRemaining > 0)
+	);
+
+	async function loadMoreRows() {
+		const ix = fileIndex;
+		const buf = workspace.file?.type === 'csv' ? workspace.file.rawContent : null;
+		if (!ix || !buf || !csvData || moreLoading) return;
+		const have = workspace.csvRows.length;
+		moreLoading = true;
+		moreError = null;
+		try {
+			const more = await readRowRange(buf, ix, csvData.columns, have + 1, have + LOAD_MORE_ROWS);
+			// The file was closed or replaced, or rows were added meanwhile: drop this batch.
+			if (fileIndex !== ix || workspace.csvRows.length !== have) return;
+			if (more.length > 0) workspace.setStreamingState(true, workspace.streamingTotal, workspace.csvRows.concat(more));
+		} catch (err) {
+			moreError = err instanceof Error ? err.message : 'Could not read more rows.';
+		} finally {
+			moreLoading = false;
+		}
+	}
+
 	/** Leaves the file block and returns to the preview rows. */
 	function closeRowBlock() {
 		blockToken++;
@@ -2592,6 +2620,19 @@
 						<span class="text-amber-500 tabular-nums" title="Column statistics were computed from all {totalScanned.toLocaleString()} rows.">
 							Displaying {liveRows.length.toLocaleString()} of {totalScanned.toLocaleString()} rows · Stats reflect all rows
 						</span>
+						{#if showLoadMore}
+							{#if !fileIndex}
+								<span class="text-gray-400 tabular-nums">· indexing {Math.round(indexProgress * 100)}%</span>
+							{:else}
+								<button
+									type="button"
+									onclick={() => void loadMoreRows()}
+									disabled={moreLoading}
+									class="px-1.5 py-0.5 rounded border border-blue-400 text-blue-600 dark:border-blue-700 dark:text-blue-400 font-medium hover:bg-blue-50 dark:hover:bg-slate-800 disabled:opacity-60"
+									title="Add the next rows of the file to the table"
+								>{moreLoading ? 'Loading…' : `Load ${Math.min(LOAD_MORE_ROWS, moreRemaining).toLocaleString()} more`}</button>
+							{/if}
+						{/if}
 					{:else}
 						{liveRows.length.toLocaleString()} rows
 					{/if}
@@ -2825,6 +2866,7 @@
 
 		<!-- CSV TABLE — virtual scroll over live streaming rows -->
 		{:else if csvData}
+			<div class="h-full flex flex-col min-h-0">
 			<!-- Active filter bar — interactive multi-condition builder.
 			     A flat list of conditions joined by AND. Each row reads left to
 			     right: column → operator → value → remove (✕). Negation lives in
@@ -3017,7 +3059,7 @@
 			     content (spacer rows + sliding row window). Chrome's scroll anchoring
 			     would also shift scrollTop to compensate for rows moving, fighting the
 			     arrow-key / jump positioning (keys overshot mid-sheet). -->
-			<div class="h-full csv-scroll-container overflow-auto" style="overflow-anchor: none;" onscroll={handleTableScroll} use:nonPassiveWheel={handleWheel} role="region" aria-label="CSV data table">
+			<div class="flex-1 min-h-0 csv-scroll-container overflow-auto" style="overflow-anchor: none;" onscroll={handleTableScroll} use:nonPassiveWheel={handleWheel} role="region" aria-label="CSV data table">
 				<table class="w-full text-xs border-collapse">
 					<thead class="sticky top-0 z-10">
 						<tr class="bg-white dark:bg-slate-900 border-b border-gray-200 dark:border-slate-800">
@@ -3126,25 +3168,27 @@
 				</table>
 			</div>
 
-			<!-- Streaming indicator — OUTSIDE the scroll container.
-			     Was previously a <tr> inside <tbody>, which made the table's
-			     scrollHeight shrink the moment streaming finished (taking a row
-			     with it). That shrink silently clamped the user's scrollTop,
-			     which felt like "the scroll blocked past the last note". Now
-			     the pill is a sticky footer below the table — the scroll
-			     container's geometry is independent of streaming state, so
-			     no clamp is ever needed. -->
-			{#if isStreaming}
-				<div
-					class="flex-shrink-0 flex items-center justify-center gap-2 px-4 py-2 bg-white dark:bg-slate-900 border-t border-gray-200 dark:border-slate-800 text-xs text-blue-600 dark:text-blue-400"
-					role="status"
-					aria-live="polite"
-					aria-label="Streaming more rows from file"
-				>
-					<span class="inline-block w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse"></span>
-					Loading more rows… ({totalScanned.toLocaleString()} scanned)
+			<!-- Load more rows — a fixed footer (always present while rows remain) so the scroll container's
+			     geometry never changes when the user reaches the end of the loaded rows. -->
+			{#if showLoadMore && fileIndex}
+				<div class="flex-shrink-0 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 px-4 py-2 bg-blue-50 dark:bg-blue-950/40 border-t border-blue-200 dark:border-blue-900/60 text-xs text-blue-800 dark:text-blue-300" role="status">
+					<span>
+						Showing the first <strong class="tabular-nums">{workspace.csvRows.length.toLocaleString()}</strong> of
+						<strong class="tabular-nums">{fileIndex.totalRows.toLocaleString()}</strong> rows.
+					</span>
+					<button
+						type="button"
+						onclick={() => void loadMoreRows()}
+						disabled={moreLoading}
+						class="px-2.5 py-1 rounded border border-blue-400 dark:border-blue-700 bg-white dark:bg-slate-900 font-medium hover:bg-blue-100 dark:hover:bg-slate-800 disabled:opacity-60"
+						>
+							{moreLoading ? 'Loading…' : `Load ${Math.min(LOAD_MORE_ROWS, moreRemaining).toLocaleString()} more rows`}
+					</button>
+					{#if moreError}<span class="text-red-600 dark:text-red-400">{moreError}</span>{/if}
 				</div>
 			{/if}
+
+			</div>
 
 		<!-- TEXT CONTENT (txt / md) — DOCUMENT lens. Rendered through
 		     DocumentHighlighter so the same note-pin UX as the contract lens

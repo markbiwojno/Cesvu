@@ -120,6 +120,34 @@ export interface RowBlock {
 	targetRow: number;
 }
 
+/** Rows added by one "Load more rows" click. */
+export const LOAD_MORE_ROWS = 50_000;
+
+/** Reads data rows `fromRow`..`toRow` (1-based, inclusive, clamped to the file). */
+export async function readRowRange(
+	buffer: ArrayBuffer,
+	index: CsvIndex,
+	columns: string[],
+	fromRow: number,
+	toRow: number
+): Promise<Record<string, unknown>[]> {
+	const total = index.totalRows;
+	const firstRow = Math.max(1, Math.floor(fromRow));
+	const lastRow = Math.min(total, Math.floor(toRow));
+	if (total === 0 || lastRow < firstRow) return [];
+	const first0 = firstRow - 1;
+	const last0 = lastRow - 1;
+	const startCp = Math.floor(first0 / index.step);
+	const endCp = Math.floor(last0 / index.step) + 1;
+	const bytes = new Uint8Array(buffer);
+	const from = index.checkpoints[startCp];
+	const to = endCp < index.checkpoints.length ? index.checkpoints[endCp] : bytes.length;
+	const Papa = await loadPapa();
+	const base = startCp * index.step;
+	const parsed = parseSlice(Papa, bytes, from, to, columns, index.delimiter, base);
+	return parsed.slice(first0 - base, last0 - base + 1);
+}
+
 /** Loads the requested row (1-based) with `half` rows before and after it. */
 export async function readRowBlock(
 	buffer: ArrayBuffer,

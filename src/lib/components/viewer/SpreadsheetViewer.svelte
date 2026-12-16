@@ -968,6 +968,16 @@ import { evaluate as evalFilterTree, describeFilter } from '$lib/pipeline/filter
 		     'outside' op natively (renders as "↔ outside [lo, hi]"). -->
 		<FilterBar bind:this={filterBarRef} columns={columns} rows={rows} matchCount={useAsync && !asyncFilter.searching ? asyncFilter.total : filteredRows.length} searching={useAsync && asyncFilter.searching} progress={asyncFilter.progress} truncated={useAsync && asyncFilter.truncated} displayRows={sortedRows as Record<string, unknown>[]} fullValues={sheet?.fullValues} />
 
+		<!-- Row-limit notice: Excel sheets past the preview limit show only the first rows (stats still cover every row).
+		     There is no Load more for Excel, so point at the CSV route, which supports the whole file. -->
+		{#if sheet.isSampled && sheet.rowCount > rows.length}
+			<div class="flex-shrink-0 px-4 py-2 bg-amber-50 dark:bg-amber-950/30 border-b border-amber-200 dark:border-amber-900/60 text-xs text-amber-800 dark:text-amber-300" role="status">
+				Showing the first <strong class="tabular-nums">{rows.length.toLocaleString()}</strong> of
+				<strong class="tabular-nums">{sheet.rowCount.toLocaleString()}</strong> rows. Statistics cover every row, but the table, sort and filter only use the rows shown.
+				To browse the full sheet, export it as CSV and open that file instead.
+			</div>
+		{/if}
+
 		<!-- Table -->
 
 		<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
