@@ -403,7 +403,8 @@
 										onclick={() => openNote(notes[0].id)}
 										onfocus={(ev) => showPop(ev, e.column)}
 										onblur={hidePop}
-										class="w-4 h-4 rounded-full bg-amber-500 text-[9px] font-bold text-yellow-950 leading-none flex items-center justify-center"
+										class="inline-flex items-center justify-center tabular-nums cursor-pointer focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
+										style="min-width: 14px; height: 14px; padding: 0 3px; border-radius: 9999px; background: #fbbf24; color: #111827; font-size: 9px; font-weight: 700; line-height: 1; box-shadow: 0 0 0 1.5px rgba(15, 23, 42, 0.85);"
 										aria-label="Open note{notes.length === 1 ? '' : 's'} on {e.column}"
 										title="Open in notes"
 									>{notes.length > 1 ? notes.length : notes[0].number}</button>
