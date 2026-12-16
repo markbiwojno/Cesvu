@@ -298,18 +298,18 @@
 				<button
 					type="button"
 					onclick={() => workspace.setRowDetailsCollapsed(!collapsed)}
-					class="flex items-center gap-1 text-xs font-semibold text-gray-700 dark:text-gray-200 hover:text-blue-600 dark:hover:text-blue-300"
+					class="flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold border border-gray-300 dark:border-slate-700 text-gray-600 dark:text-gray-300 hover:border-gray-400 hover:text-gray-900 dark:hover:border-slate-500 dark:hover:text-white transition-colors"
 					aria-expanded={!collapsed}
 					aria-label={collapsed ? 'Expand row details' : 'Collapse row details'}
 					title={`${collapsed ? 'Show' : 'Hide'} row details · Row ${rowNumber}${isExcel && sheet?.name ? ` · ${sheet.name}` : ''}`}
 				>
-					<span class="text-[10px]">{collapsed ? '▸' : '▾'}</span>
+					<span class="text-[11px]">{collapsed ? '▸' : '▾'}</span>
 					Details
 				</button>
 				<span class="hidden @md:inline text-[10px] text-gray-400 dark:text-gray-600">{entries.length} cols</span>
-				<div class="flex items-center">
-					<button type="button" onclick={() => step(-1)} class="px-1 text-[10px] text-gray-400 hover:text-blue-600 dark:hover:text-blue-300" aria-label="Previous row" title="Previous row (↑)">▲</button>
-					<button type="button" onclick={() => step(1)} class="px-1 text-[10px] text-gray-400 hover:text-blue-600 dark:hover:text-blue-300" aria-label="Next row" title="Next row (↓)">▼</button>
+				<div class="flex items-center gap-1">
+					<button type="button" onclick={() => step(-1)} class="flex h-6 w-6 items-center justify-center rounded-md text-[11px] border border-gray-300 dark:border-slate-700 text-gray-600 dark:text-gray-300 hover:border-gray-400 hover:text-gray-900 dark:hover:border-slate-500 dark:hover:text-white transition-colors" aria-label="Previous row" title="Previous row (↑)">▲</button>
+					<button type="button" onclick={() => step(1)} class="flex h-6 w-6 items-center justify-center rounded-md text-[11px] border border-gray-300 dark:border-slate-700 text-gray-600 dark:text-gray-300 hover:border-gray-400 hover:text-gray-900 dark:hover:border-slate-500 dark:hover:text-white transition-colors" aria-label="Next row" title="Next row (↓)">▼</button>
 				</div>
 				<button
 					type="button"
