@@ -73,7 +73,8 @@
 		notesForRow(notesStore.notes, origIdx, isExcel ? sheet?.name : undefined)
 	);
 
-	let collapsed = $state(false);
+	// Held in the store so it survives switching to Notes and back (which unmounts this pane).
+	const collapsed = $derived(workspace.rowDetailsCollapsed);
 	let query = $state('');
 	let hideEmpty = $state(false);
 	let expanded = $state<Set<string>>(new Set());
@@ -135,7 +136,7 @@
 	let lastMsgCount = workspace.messages.length;
 	$effect(() => {
 		const n = workspace.messages.length;
-		if (n > lastMsgCount) collapsed = true;
+		if (n > lastMsgCount) workspace.setRowDetailsCollapsed(true);
 		lastMsgCount = n;
 	});
 
@@ -287,7 +288,7 @@
 		<div class="flex items-center gap-2 px-3 py-1.5">
 			<button
 				type="button"
-				onclick={() => (collapsed = !collapsed)}
+				onclick={() => workspace.setRowDetailsCollapsed(!collapsed)}
 				class="flex items-center gap-1.5 text-xs font-semibold text-gray-700 dark:text-gray-200 hover:text-blue-600 dark:hover:text-blue-300"
 				aria-expanded={!collapsed}
 				aria-label={collapsed ? 'Expand row details' : 'Collapse row details'}
@@ -336,7 +337,7 @@
 			{/if}
 
 
-			<div bind:this={listEl} class="overflow-y-auto px-3 pb-2 space-y-1.5" style="height: {effH}px;">
+			<div bind:this={listEl} class="overflow-y-auto px-3 pb-2 space-y-1" style="height: {effH}px;">
 				{#each shown as e (e.column)}
 					{@const notes = notesByColumn.get(e.column) ?? []}
 					{@const hasNote = notes.length > 0}
@@ -349,30 +350,28 @@
 						aria-label={hasNote ? `${e.column} has ${notes.length} note${notes.length === 1 ? '' : 's'}` : undefined}
 						onmouseenter={hasNote ? (ev) => showPop(ev, e.column) : undefined}
 						onmouseleave={hasNote ? hidePop : undefined}
-						class="flex items-stretch gap-1.5 text-xs"
+						class="flex items-stretch gap-1 text-xs"
 					>
 						<!-- Name tile -->
 						<div
-							class="w-36 flex-shrink-0 rounded-md border px-2 py-1 text-[11px] font-medium break-words select-text
-								{hasNote ? 'bg-yellow-100 border-yellow-300 text-yellow-900 dark:bg-yellow-900/30 dark:border-yellow-700/60 dark:text-yellow-200' : 'bg-gray-100 border-gray-200 text-gray-500 dark:bg-slate-800/70 dark:border-slate-700 dark:text-gray-400'}
-								{sel1 ? 'ring-2 ring-blue-500 border-blue-500' : ''}"
+							class="w-[34%] min-w-[6rem] max-w-[11rem] flex-shrink-0 rounded-lg px-2.5 py-1.5 text-[11px] font-medium leading-snug break-words select-text transition-colors
+								{sel1 ? 'bg-blue-600 text-white' : hasNote ? 'bg-amber-100 text-amber-900 dark:bg-amber-900/30 dark:text-amber-200' : 'bg-gray-100 text-gray-500 dark:bg-slate-800 dark:text-gray-400'}"
 							title={e.column}
 						>
 							{e.column}
 						</div>
 						<!-- Value tile -->
 						<div
-							class="flex-1 min-w-0 rounded-md border px-2 py-1 text-gray-800 dark:text-gray-100
-								{hasNote ? 'bg-yellow-100 border-yellow-300 dark:bg-yellow-900/30 dark:border-yellow-700/60' : e.empty ? 'bg-transparent border-dashed border-gray-300 dark:border-slate-700' : 'bg-white border-gray-200 dark:bg-slate-950 dark:border-slate-800'}
-								{sel1 ? 'ring-2 ring-blue-500 border-blue-500 bg-blue-50 dark:bg-blue-950/40' : ''}"
+							class="flex-1 min-w-0 rounded-lg px-2.5 py-1.5 text-[13px] leading-snug text-gray-800 dark:text-gray-100 transition-colors
+								{sel1 ? 'bg-blue-50 ring-1 ring-inset ring-blue-400 dark:bg-blue-950/40 dark:ring-blue-500' : hasNote ? 'bg-amber-50 dark:bg-amber-900/20' : 'bg-gray-50 dark:bg-slate-900'}"
 						>
 								{#if e.empty}
-									<span class="text-gray-400 dark:text-gray-600 italic">(empty)</span>
+									<span class="text-gray-300 dark:text-slate-600" aria-label="empty">—</span>
 								{:else}
 									<button
 										type="button"
 										onclick={() => copyValue(e.value, e.column)}
-										class="block w-full text-left rounded px-1 -mx-1 cursor-copy hover:bg-blue-50 dark:hover:bg-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors"
+										class="block w-full text-left rounded px-1 -mx-1 cursor-copy hover:bg-black/5 dark:hover:bg-white/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors"
 										title="Click to copy the full value"
 										aria-label="Copy {e.column} value"
 									>

@@ -853,6 +853,26 @@ function setReportLogo(logo: { name: string; bytes: Uint8Array; format: 'png' | 
 	function getScrollToCell() { return scrollToCell; }
 
 	/** Row Details pane ▲/▼: asks the active table viewer to move the selected row by `delta`. */
+	// Row Details pane fold state. Lives here (not in the pane) because switching to Notes unmounts
+	// ChatPane and the pane with it; it is also remembered across reloads.
+	const ROW_DETAILS_COLLAPSED_KEY = 'cesvu_row_details_collapsed';
+	function loadRowDetailsCollapsed(): boolean {
+		try {
+			return typeof localStorage !== 'undefined' && localStorage.getItem(ROW_DETAILS_COLLAPSED_KEY) === '1';
+		} catch {
+			return false;
+		}
+	}
+	let rowDetailsCollapsed = $state(loadRowDetailsCollapsed());
+	function setRowDetailsCollapsed(v: boolean) {
+		rowDetailsCollapsed = v;
+		try {
+			if (typeof localStorage !== 'undefined') localStorage.setItem(ROW_DETAILS_COLLAPSED_KEY, v ? '1' : '0');
+		} catch {
+			/* storage unavailable — fold state just isn't remembered across reloads */
+		}
+	}
+
 	let rowStep = $state<{ delta: number; seq: number } | null>(null);
 	function requestRowStep(delta: number) {
 		rowStep = { delta, seq: (rowStep?.seq ?? 0) + 1 };
@@ -1157,6 +1177,7 @@ export const workspace = {
 	get focusNoteId() { return focusNoteId; },
 	get scrollToCell() { return scrollToCell; },
 	get rowStep() { return rowStep; },
+	get rowDetailsCollapsed() { return rowDetailsCollapsed; },
 
 	// Contract persistence getters
 
@@ -1188,6 +1209,7 @@ export const workspace = {
 	requestScrollToCell,
 	clearScrollToCell,
 	requestRowStep,
+	setRowDetailsCollapsed,
 	clearRowStep,
 
 	// Popover actions (lazy right-rail replacement)
