@@ -357,7 +357,7 @@
 						<!-- Name tile -->
 						<div
 							class="w-[34%] min-w-[6rem] max-w-[11rem] flex-shrink-0 rounded-lg px-2.5 py-1.5 text-[11px] font-medium leading-snug break-words select-text transition-colors
-								bg-gray-100 dark:bg-slate-800 text-gray-500 dark:text-gray-400 {hasNote ? 'shadow-[inset_0_0_0_3px_#facc15]' : ''}
+								bg-gray-100 dark:bg-slate-800 text-gray-500 dark:text-gray-400 {hasNote ? 'shadow-[inset_0_0_0_3px_#f59e0b] dark:shadow-[inset_0_0_0_3px_#facc15]' : ''}
 								{sel1 ? 'ring-1 ring-inset ring-blue-500' : ''}"
 							title={e.column}
 						>
@@ -366,7 +366,7 @@
 						<!-- Value tile -->
 						<div
 							class="flex-1 min-w-0 rounded-lg px-2.5 py-1.5 text-[13px] leading-snug transition-colors
-								bg-gray-50 dark:bg-slate-900 text-gray-800 dark:text-gray-100 {hasNote ? 'shadow-[inset_0_0_0_3px_#facc15]' : ''}
+								bg-gray-50 dark:bg-slate-900 text-gray-800 dark:text-gray-100 {hasNote ? 'shadow-[inset_0_0_0_3px_#f59e0b] dark:shadow-[inset_0_0_0_3px_#facc15]' : ''}
 								{sel1 ? 'ring-1 ring-inset ring-blue-500' : ''}"
 						>
 								{#if e.empty}
