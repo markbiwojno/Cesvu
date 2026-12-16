@@ -106,7 +106,7 @@
 	import type { FilterLeaf, FilterOp } from '$lib/pipeline/filter.js';
 	import { countMatches, describeFilter, FILTER_DEBOUNCE_MS } from '$lib/pipeline/filter.js';
 	import { compileFilter } from '$lib/pipeline/filter-fast.js';
-	import { buildCsvIndex, readRowBlock, readRowRange, LOAD_MORE_ROWS, ROW_BLOCK_HALF } from '$lib/parsers/csv-index.js';
+	import { buildCsvIndex, readRowBlock, readRowRange, nextWindow, LOAD_MORE_ROWS, ROW_BLOCK_HALF } from '$lib/parsers/csv-index.js';
 	import type { CsvIndex, RowBlock } from '$lib/parsers/csv-index.js';
 	import { resolveNoteJump } from '$lib/parsers/note-jump.js';
 	import { filterCsvFile } from '$lib/parsers/csv-file-filter.js';
@@ -1661,27 +1661,43 @@
 	// in-memory rows. Preview row i is data row i + 1, so the next batch starts right after the last one.
 	let moreLoading = $state(false);
 	let moreError = $state<string | null>(null);
-	const moreRemaining = $derived(fileIndex ? Math.max(0, fileIndex.totalRows - workspace.csvRows.length) : 0);
+	// A window of at most WINDOW_MAX_ROWS rows. "Next" / "Previous" slide it by LOAD_MORE_ROWS and drop the rows
+	// that fall off the far side, so memory and the scroll height stay bounded however large the file is.
+	const winFirst = $derived(blockView ? blockView.firstRow : 1);
+	const winLast = $derived(blockView ? blockView.lastRow : workspace.csvRows.length);
+	/** A slid window (thousands of rows), as opposed to the small block a Row-box jump opens. */
+	const windowMode = $derived(blockView !== null && blockView.rows.length > 2 * ROW_BLOCK_HALF + 1);
+
+	const moreRemaining = $derived(fileIndex ? Math.max(0, fileIndex.totalRows - winLast) : 0);
 	const showLoadMore = $derived(
-		csvData !== null && fileCapped && !blockView && !blockLoading && !workspace.activeFilter && (fileIndex === null || moreRemaining > 0)
+		csvData !== null && fileCapped && (!blockView || windowMode) && (!blockLoading || moreLoading) && !workspace.activeFilter && (fileIndex === null || moreRemaining > 0)
 	);
 
-	async function loadMoreRows() {
+	async function shiftWindow(dir: 'next' | 'prev') {
 		const ix = fileIndex;
 		const buf = workspace.file?.type === 'csv' ? workspace.file.rawContent : null;
 		if (!ix || !buf || !csvData || moreLoading) return;
-		const have = workspace.csvRows.length;
+		const w = nextWindow(winFirst, winLast, ix.totalRows, dir);
+		if (!w) return;
+		// The row to land on: the first new row going forward, the last new row going back.
+		const landOn = dir === 'next' ? winLast + 1 : winFirst - 1;
+		const token = ++blockToken;
 		moreLoading = true;
+		blockLoading = true;
 		moreError = null;
 		try {
-			const more = await readRowRange(buf, ix, csvData.columns, have + 1, have + LOAD_MORE_ROWS);
-			// The file was closed or replaced, or rows were added meanwhile: drop this batch.
-			if (fileIndex !== ix || workspace.csvRows.length !== have) return;
-			if (more.length > 0) workspace.setStreamingState(true, workspace.streamingTotal, workspace.csvRows.concat(more));
+			const rows = await readRowRange(buf, ix, csvData.columns, w.first, w.last);
+			if (token !== blockToken || fileIndex !== ix) return;
+			blockView = { rows, firstRow: w.first, lastRow: w.first + rows.length - 1, totalRows: ix.totalRows, targetRow: landOn };
+			windowStart = 0;
+			await tick();
+			csvRowJumpValue = landOn;
+			commitCsvRowJump();
 		} catch (err) {
 			moreError = err instanceof Error ? err.message : 'Could not read more rows.';
 		} finally {
 			moreLoading = false;
+			if (token === blockToken) blockLoading = false;
 		}
 	}
 
@@ -2626,7 +2642,7 @@
 							{:else}
 								<button
 									type="button"
-									onclick={() => void loadMoreRows()}
+									onclick={() => void shiftWindow('next')}
 									disabled={moreLoading}
 									class="px-1.5 py-0.5 rounded border border-blue-400 text-blue-600 dark:border-blue-700 dark:text-blue-400 font-medium hover:bg-blue-50 dark:hover:bg-slate-800 disabled:opacity-60"
 									title="Add the next rows of the file to the table"
@@ -2883,8 +2899,10 @@
 							Rows <strong class="tabular-nums">{blockView.firstRow.toLocaleString()}–{blockView.lastRow.toLocaleString()}</strong> of
 							<strong class="tabular-nums">{blockView.totalRows.toLocaleString()}</strong>, read from the file (read-only).
 						</span>
+						{#if !windowMode}
 						<button type="button" disabled={blockView.firstRow <= 1} onclick={() => blockView && void openRowBlock(Math.max(1, blockView.firstRow - ROW_BLOCK_HALF - 1))} class="underline disabled:opacity-40 disabled:no-underline">Earlier rows</button>
 						<button type="button" disabled={blockView.lastRow >= blockView.totalRows} onclick={() => blockView && void openRowBlock(Math.min(blockView.totalRows, blockView.lastRow + ROW_BLOCK_HALF + 1))} class="underline disabled:opacity-40 disabled:no-underline">Later rows</button>
+						{/if}
 					{/if}
 					<button type="button" onclick={closeRowBlock} class="ml-auto underline">Back to preview</button>
 				</div>
@@ -3170,20 +3188,28 @@
 
 			<!-- Load more rows — a fixed footer (always present while rows remain) so the scroll container's
 			     geometry never changes when the user reaches the end of the loaded rows. -->
-			{#if showLoadMore && fileIndex}
+			{#if fileIndex && csvData && fileCapped && !workspace.activeFilter && (!blockLoading || moreLoading) && (!blockView || windowMode)}
 				<div class="flex-shrink-0 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 px-4 py-2 bg-blue-50 dark:bg-blue-950/40 border-t border-blue-200 dark:border-blue-900/60 text-xs text-blue-800 dark:text-blue-300" role="status">
 					<span>
-						Showing the first <strong class="tabular-nums">{workspace.csvRows.length.toLocaleString()}</strong> of
-						<strong class="tabular-nums">{fileIndex.totalRows.toLocaleString()}</strong> rows.
+						Showing rows <strong class="tabular-nums">{winFirst.toLocaleString()}–{winLast.toLocaleString()}</strong> of
+						<strong class="tabular-nums">{fileIndex.totalRows.toLocaleString()}</strong>.
 					</span>
+					{#if winFirst > 1}
 					<button
 						type="button"
-						onclick={() => void loadMoreRows()}
-						disabled={moreLoading}
+						onclick={() => void shiftWindow('prev')}
+						disabled={moreLoading || false}
 						class="px-2.5 py-1 rounded border border-blue-400 dark:border-blue-700 bg-white dark:bg-slate-900 font-medium hover:bg-blue-100 dark:hover:bg-slate-800 disabled:opacity-60"
-						>
-							{moreLoading ? 'Loading…' : `Load ${Math.min(LOAD_MORE_ROWS, moreRemaining).toLocaleString()} more rows`}
-					</button>
+					>{moreLoading ? 'Loading…' : `← Previous ${Math.min(LOAD_MORE_ROWS, winFirst - 1).toLocaleString()}`}</button>
+					{/if}
+					{#if winLast < fileIndex.totalRows}
+					<button
+						type="button"
+						onclick={() => void shiftWindow('next')}
+						disabled={moreLoading || false}
+						class="px-2.5 py-1 rounded border border-blue-400 dark:border-blue-700 bg-white dark:bg-slate-900 font-medium hover:bg-blue-100 dark:hover:bg-slate-800 disabled:opacity-60"
+					>{moreLoading ? 'Loading…' : `Next ${Math.min(LOAD_MORE_ROWS, fileIndex.totalRows - winLast).toLocaleString()} →`}</button>
+					{/if}
 					{#if moreError}<span class="text-red-600 dark:text-red-400">{moreError}</span>{/if}
 				</div>
 			{/if}

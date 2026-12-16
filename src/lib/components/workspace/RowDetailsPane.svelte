@@ -273,7 +273,7 @@
 {#if rowData}
 	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 	<section
-		class="relative flex-shrink-0 border-t border-gray-200 dark:border-slate-800 bg-gray-50 dark:bg-slate-900/60"
+		class="@container relative flex-shrink-0 border-t border-gray-200 dark:border-slate-800 bg-gray-50 dark:bg-slate-900/60"
 		data-testid="row-details-pane"
 		aria-label="Row details"
 		onkeydown={onPaneKey}
@@ -291,7 +291,7 @@
 		{/if}
 		<div class="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2">
 			{#if chip}
-				<span class="text-[10px] text-gray-500 uppercase tracking-wide">Context:</span>
+				<span class="@max-sm:hidden text-[10px] text-gray-500 uppercase tracking-wide">Context:</span>
 				<div class="min-w-0 max-w-full">{@render chip()}</div>
 			{/if}
 			<div class="ml-auto flex items-center gap-1.5">
@@ -306,7 +306,7 @@
 					<span class="text-[10px]">{collapsed ? '▸' : '▾'}</span>
 					Details
 				</button>
-				<span class="hidden sm:inline text-[10px] text-gray-400 dark:text-gray-600">{entries.length} cols</span>
+				<span class="hidden @md:inline text-[10px] text-gray-400 dark:text-gray-600">{entries.length} cols</span>
 				<div class="flex items-center">
 					<button type="button" onclick={() => step(-1)} class="px-1 text-[10px] text-gray-400 hover:text-blue-600 dark:hover:text-blue-300" aria-label="Previous row" title="Previous row (↑)">▲</button>
 					<button type="button" onclick={() => step(1)} class="px-1 text-[10px] text-gray-400 hover:text-blue-600 dark:hover:text-blue-300" aria-label="Next row" title="Next row (↓)">▼</button>
@@ -314,7 +314,7 @@
 				<button
 					type="button"
 					onclick={() => copy(rowToText(entries), '__row__')}
-					class="text-[11px] px-2 py-0.5 rounded-md border border-gray-300 dark:border-slate-700 text-gray-600 dark:text-gray-300 hover:border-blue-500 hover:text-blue-600 dark:hover:text-blue-300 transition-colors"
+					class="@max-md:hidden text-[11px] px-2 py-0.5 rounded-md border border-gray-300 dark:border-slate-700 text-gray-600 dark:text-gray-300 hover:border-blue-500 hover:text-blue-600 dark:hover:text-blue-300 transition-colors"
 					title="Copy every column and value (tab-separated)"
 				>
 					{copiedKey === '__row__' ? 'Copied ✓' : 'Copy row'}

@@ -123,6 +123,29 @@ export interface RowBlock {
 /** Rows added by one "Load more rows" click. */
 export const LOAD_MORE_ROWS = 50_000;
 
+/** Most rows the table holds at once. Keeps memory and the scroll height (rows x 28px) under browser limits. */
+export const WINDOW_MAX_ROWS = 250_000;
+
+/**
+ * The window after sliding by LOAD_MORE_ROWS: `next` adds rows at the end, `prev` at the start, and the
+ * far side is dropped so the window never exceeds WINDOW_MAX_ROWS. Returns null at the file edge.
+ */
+export function nextWindow(
+	first: number,
+	last: number,
+	total: number,
+	dir: 'next' | 'prev'
+): { first: number; last: number } | null {
+	if (dir === 'next') {
+		if (last >= total) return null;
+		const nl = Math.min(total, last + LOAD_MORE_ROWS);
+		return { first: Math.max(1, nl - WINDOW_MAX_ROWS + 1), last: nl };
+	}
+	if (first <= 1) return null;
+	const nf = Math.max(1, first - LOAD_MORE_ROWS);
+	return { first: nf, last: Math.min(total, nf + WINDOW_MAX_ROWS - 1) };
+}
+
 /** Reads data rows `fromRow`..`toRow` (1-based, inclusive, clamped to the file). */
 export async function readRowRange(
 	buffer: ArrayBuffer,

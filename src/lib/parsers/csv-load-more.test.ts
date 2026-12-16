@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildCsvIndex, readRowRange, LOAD_MORE_ROWS } from './csv-index.js';
+import { buildCsvIndex, readRowRange, nextWindow, LOAD_MORE_ROWS, WINDOW_MAX_ROWS } from './csv-index.js';
 
 const enc = (s: string) => {
 	const u = new TextEncoder().encode(s);
@@ -31,5 +31,28 @@ describe('readRowRange (Load more rows)', () => {
 		expect(tail.length).toBe(10);
 		expect(tail[9].id).toBe(N - 1);
 		expect(await readRowRange(buf, ix, cols, N + 1, N + 50)).toEqual([]);
+	});
+});
+describe('nextWindow (sliding window)', () => {
+	it('grows by 50,000 until the 250,000 cap, then slides', () => {
+		expect(nextWindow(1, 250_000, 968_524, 'next')).toEqual({ first: 50_001, last: 300_000 });
+		expect(nextWindow(50_001, 300_000, 968_524, 'next')).toEqual({ first: 100_001, last: 350_000 });
+		expect(nextWindow(1, 100_000, 968_524, 'next')).toEqual({ first: 1, last: 150_000 });
+	});
+	it('never holds more than WINDOW_MAX_ROWS', () => {
+		let w = { first: 1, last: 250_000 };
+		for (;;) {
+			const n = nextWindow(w.first, w.last, 968_524, 'next');
+			if (!n) break;
+			expect(n.last - n.first + 1).toBeLessThanOrEqual(WINDOW_MAX_ROWS);
+			w = n;
+		}
+		expect(w.last).toBe(968_524);
+	});
+	it('slides back and stops at the file edges', () => {
+		expect(nextWindow(718_525, 968_524, 968_524, 'prev')).toEqual({ first: 668_525, last: 918_524 });
+		expect(nextWindow(30_000, 280_000, 968_524, 'prev')).toEqual({ first: 1, last: 250_000 });
+		expect(nextWindow(1, 250_000, 968_524, 'prev')).toBeNull();
+		expect(nextWindow(1, 968_524, 968_524, 'next')).toBeNull();
 	});
 });
