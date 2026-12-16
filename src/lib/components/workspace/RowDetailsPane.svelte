@@ -7,7 +7,7 @@
 	 * Cells that carry a note are yellow (always, regardless of Notes mode); hovering or focusing
 	 * the entry shows the note text, and the marker opens the note in the notes pane.
 	 */
-	import { tick } from 'svelte';
+	import { tick, type Snippet } from 'svelte';
 	import { workspace } from '$lib/stores/workspace.svelte.js';
 	import { notesStore } from '$lib/stores/notesStore.svelte.js';
 	import { fullValueFor } from '$lib/components/viewer/date-expand.js';
@@ -23,6 +23,10 @@
 		SEARCH_THRESHOLD,
 		type RowEntry
 	} from './row-details.js';
+
+	// The Context chip is rendered in this pane's header row (left) with the controls on the right,
+	// so the pane costs no vertical space beyond the Context row it replaces.
+	let { chip }: { chip?: Snippet } = $props();
 
 	type RowSel = {
 		rowData?: Record<string, unknown>;
@@ -266,7 +270,7 @@
 
 <svelte:window onkeydown={onWindowKeydown} />
 
-{#if rowData && entries.length > 0}
+{#if rowData}
 	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 	<section
 		class="relative flex-shrink-0 border-t border-gray-200 dark:border-slate-800 bg-gray-50 dark:bg-slate-900/60"
@@ -285,23 +289,28 @@
 				<div class="mx-auto mt-0.5 h-1 w-10 rounded-full transition-colors {dragging ? 'bg-blue-500' : 'bg-gray-300 dark:bg-slate-700 group-hover/grip:bg-blue-400'}"></div>
 			</div>
 		{/if}
-		<div class="flex items-center gap-2 px-3 py-1.5">
-			<button
-				type="button"
-				onclick={() => workspace.setRowDetailsCollapsed(!collapsed)}
-				class="flex items-center gap-1.5 text-xs font-semibold text-gray-700 dark:text-gray-200 hover:text-blue-600 dark:hover:text-blue-300"
-				aria-expanded={!collapsed}
-				aria-label={collapsed ? 'Expand row details' : 'Collapse row details'}
-			>
-				<span class="text-[10px]">{collapsed ? '▸' : '▾'}</span>
-				Row {rowNumber}{isExcel && sheet?.name ? ` · ${sheet.name}` : ''}
-			</button>
-			<span class="text-[10px] text-gray-400 dark:text-gray-600">{entries.length} columns</span>
-			<div class="flex items-center">
-				<button type="button" onclick={() => step(-1)} class="px-1 text-[10px] text-gray-400 hover:text-blue-600 dark:hover:text-blue-300" aria-label="Previous row" title="Previous row (↑)">▲</button>
-				<button type="button" onclick={() => step(1)} class="px-1 text-[10px] text-gray-400 hover:text-blue-600 dark:hover:text-blue-300" aria-label="Next row" title="Next row (↓)">▼</button>
-			</div>
+		<div class="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2">
+			{#if chip}
+				<span class="text-[10px] text-gray-500 uppercase tracking-wide">Context:</span>
+				<div class="min-w-0 max-w-full">{@render chip()}</div>
+			{/if}
 			<div class="ml-auto flex items-center gap-1.5">
+				<button
+					type="button"
+					onclick={() => workspace.setRowDetailsCollapsed(!collapsed)}
+					class="flex items-center gap-1 text-xs font-semibold text-gray-700 dark:text-gray-200 hover:text-blue-600 dark:hover:text-blue-300"
+					aria-expanded={!collapsed}
+					aria-label={collapsed ? 'Expand row details' : 'Collapse row details'}
+					title={`${collapsed ? 'Show' : 'Hide'} row details · Row ${rowNumber}${isExcel && sheet?.name ? ` · ${sheet.name}` : ''}`}
+				>
+					<span class="text-[10px]">{collapsed ? '▸' : '▾'}</span>
+					Details
+				</button>
+				<span class="hidden sm:inline text-[10px] text-gray-400 dark:text-gray-600">{entries.length} cols</span>
+				<div class="flex items-center">
+					<button type="button" onclick={() => step(-1)} class="px-1 text-[10px] text-gray-400 hover:text-blue-600 dark:hover:text-blue-300" aria-label="Previous row" title="Previous row (↑)">▲</button>
+					<button type="button" onclick={() => step(1)} class="px-1 text-[10px] text-gray-400 hover:text-blue-600 dark:hover:text-blue-300" aria-label="Next row" title="Next row (↓)">▼</button>
+				</div>
 				<button
 					type="button"
 					onclick={() => copy(rowToText(entries), '__row__')}
@@ -310,13 +319,6 @@
 				>
 					{copiedKey === '__row__' ? 'Copied ✓' : 'Copy row'}
 				</button>
-				<button
-					type="button"
-					onclick={() => workspace.clearSelection()}
-					class="text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 text-xs px-1"
-					aria-label="Close row details"
-					title="Close"
-				>✕</button>
 			</div>
 		</div>
 
@@ -355,7 +357,8 @@
 						<!-- Name tile -->
 						<div
 							class="w-[34%] min-w-[6rem] max-w-[11rem] flex-shrink-0 rounded-lg px-2.5 py-1.5 text-[11px] font-medium leading-snug break-words select-text transition-colors
-								{sel1 ? 'bg-blue-600 text-white' : hasNote ? 'bg-amber-100 text-amber-900 dark:bg-amber-900/30 dark:text-amber-200' : 'bg-gray-100 text-gray-500 dark:bg-slate-800 dark:text-gray-400'}"
+								{hasNote ? 'bg-amber-100 text-amber-900 dark:bg-amber-900/30 dark:text-amber-200' : 'bg-gray-100 text-gray-500 dark:bg-slate-800 dark:text-gray-400'}
+								{sel1 ? 'ring-1 ring-inset ring-blue-500' : ''}"
 							title={e.column}
 						>
 							{e.column}
@@ -363,7 +366,8 @@
 						<!-- Value tile -->
 						<div
 							class="flex-1 min-w-0 rounded-lg px-2.5 py-1.5 text-[13px] leading-snug text-gray-800 dark:text-gray-100 transition-colors
-								{sel1 ? 'bg-blue-50 ring-1 ring-inset ring-blue-400 dark:bg-blue-950/40 dark:ring-blue-500' : hasNote ? 'bg-amber-50 dark:bg-amber-900/20' : 'bg-gray-50 dark:bg-slate-900'}"
+								{hasNote ? 'bg-amber-50 dark:bg-amber-900/20' : 'bg-gray-50 dark:bg-slate-900'}
+								{sel1 ? 'ring-1 ring-inset ring-blue-500' : ''}"
 						>
 								{#if e.empty}
 									<span class="text-gray-300 dark:text-slate-600" aria-label="empty">—</span>

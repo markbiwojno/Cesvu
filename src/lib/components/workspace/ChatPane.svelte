@@ -404,6 +404,13 @@
 	const progressStep = $derived(workspace.analysisProgress?.step ?? '');
 	const progressPct = $derived(workspace.analysisProgress?.percent ?? 0);
 	const modelPct = $derived(workspace.modelLoadProgress);
+
+	// Row / cell selection on a tabular file: Row Details owns the Context chip row.
+	const rowPaneActive = $derived(
+		isTabular &&
+			(workspace.selection?.type === 'row' || workspace.selection?.type === 'cell') &&
+			!!(workspace.selection.data as { rowData?: unknown } | undefined)?.rowData
+	);
 </script>
 
 <!-- Transient "Copied" / "Copied row" feedback from context-menu copy actions.
@@ -525,26 +532,32 @@
 		{/if}
 	</div>
 
+	{#snippet ctxChip()}
+		{#if workspace.selection}
+			<span class="inline-flex max-w-full items-center gap-1.5 px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/40 border border-blue-300 dark:border-blue-800 text-blue-700 dark:text-blue-300 text-xs">
+				<span class="truncate">{workspace.selection.label}</span>
+				<button
+					onclick={() => workspace.clearSelection()}
+					class="flex-shrink-0 text-blue-500 hover:text-blue-700 dark:hover:text-blue-300 transition-colors"
+					aria-label="Clear selection"
+				>✕</button>
+			</span>
+		{/if}
+	{/snippet}
+
 	<!-- Selected row as a vertical column → value list (CSV / Excel) -->
 	{#if isTabular}
-		<RowDetailsPane />
+		<RowDetailsPane chip={rowPaneActive ? ctxChip : undefined} />
 	{/if}
 
 	<!-- Input area -->
 	<div class="flex-shrink-0 border-t border-gray-200 dark:border-slate-800 p-3 space-y-2">
 
-		<!-- Selection chip -->
-		{#if workspace.selection}
+		<!-- Selection chip (row / cell selections on CSV & Excel show it in the Row Details header instead) -->
+		{#if workspace.selection && !rowPaneActive}
 			<div class="flex items-center gap-2">
 				<span class="text-[10px] text-gray-500 uppercase tracking-wide">Context:</span>
-				<span class="flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/40 border border-blue-300 dark:border-blue-800 text-blue-700 dark:text-blue-300 text-xs">
-					{workspace.selection.label}
-					<button
-						onclick={() => workspace.clearSelection()}
-						class="text-blue-500 hover:text-blue-700 dark:hover:text-blue-300 transition-colors"
-						aria-label="Clear selection"
-					>✕</button>
-				</span>
+				{@render ctxChip()}
 			</div>
 		{/if}
 
