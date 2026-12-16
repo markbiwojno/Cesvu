@@ -80,10 +80,22 @@ export function rowToText(entries: readonly RowEntry[]): string {
 	return entries.map((e) => `${e.column}\t${oneLine(e.value)}`).join('\n');
 }
 
+/**
+ * What Ctrl/Cmd+C copies: the selected cell's full value, or — with no column (a row selection) —
+ * the whole row as one tab-separated line, like "Copy row" in the table's context menu.
+ * Returns null when there is nothing to copy (a column that isn't in the row).
+ */
+export function selectionCopyText(entries: readonly RowEntry[], column: string | null): string | null {
+	if (entries.length === 0) return null;
+	if (column === null) return entries.map((e) => oneLine(e.value)).join('\t');
+	const hit = entries.find((e) => e.column === column);
+	return hit ? hit.value : null;
+}
+
 /** Case-insensitive column-name filter. Blank query keeps everything. */
 export function filterEntries(entries: readonly RowEntry[], query: string, hideEmpty = false): RowEntry[] {
 	const q = query.trim().toLowerCase();
-	return entries.filter((e) => (!hideEmpty || !e.empty) && (q === '' || e.column.toLowerCase().includes(q)));
+	return entries.filter((e) => (!hideEmpty || !e.empty) && (q === '' || e.column.toLowerCase().includes(q) || e.value.toLowerCase().includes(q)));
 }
 
 /**

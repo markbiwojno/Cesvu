@@ -1731,6 +1731,18 @@
 		});
 	});
 
+	// Row Details pane ▲/▼: move the selected row by one (clamped by the commit).
+	$effect(() => {
+		const s = workspace.rowStep;
+		if (!s) return;
+		untrack(() => {
+			workspace.clearRowStep();
+			if (csvRowJumpValue === null) return;
+			csvRowJumpValue = csvRowJumpValue + s.delta;
+			commitCsvRowJump();
+		});
+	});
+
 	function handleCsvRowJumpKeydown(e: KeyboardEvent) {
 		if (e.key === 'Enter') {
 			(e.target as HTMLInputElement).blur();

@@ -827,6 +827,18 @@ import { evaluate as evalFilterTree, describeFilter } from '$lib/pipeline/filter
 		});
 	});
 
+	// Row Details pane ▲/▼: move the selected row by one (clamped by the commit).
+	$effect(() => {
+		const s = workspace.rowStep;
+		if (!s) return;
+		untrack(() => {
+			workspace.clearRowStep();
+			if (rowJumpValue === null) return;
+			rowJumpValue = rowJumpValue + s.delta;
+			commitRowJump();
+		});
+	});
+
 	function handleRowJumpKeydown(e: KeyboardEvent) {
 		if (e.key === 'Enter') {
 			(e.target as HTMLInputElement).blur();

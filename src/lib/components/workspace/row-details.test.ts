@@ -4,6 +4,7 @@ import {
 	truncate,
 	rowToText,
 	filterEntries,
+	selectionCopyText,
 	notesForRow,
 	PREVIEW_LIMIT,
 	type NoteLike
@@ -52,6 +53,21 @@ describe('rowToText', () => {
 	});
 });
 
+describe('selectionCopyText', () => {
+	const e = rowEntries({ Name: 'A\nB', City: 'Nome', Zip: '' }, ['Name', 'City', 'Zip']);
+	it('copies the full value of the selected cell', () => {
+		expect(selectionCopyText(e, 'City')).toBe('Nome');
+		expect(selectionCopyText(e, 'Zip')).toBe('');
+	});
+	it('copies the whole row, tab-separated on one line, for a row selection', () => {
+		expect(selectionCopyText(e, null)).toBe('A B\tNome\t');
+	});
+	it('returns null when there is nothing to copy', () => {
+		expect(selectionCopyText(e, 'Missing')).toBeNull();
+		expect(selectionCopyText([], null)).toBeNull();
+	});
+});
+
 describe('filterEntries', () => {
 	const e = rowEntries({ Name: 'A', Email: '', Phone: '1' }, ['Name', 'Email', 'Phone']);
 	it('filters by column name, case-insensitively', () => {
@@ -59,6 +75,11 @@ describe('filterEntries', () => {
 	});
 	it('can hide empty values', () => {
 		expect(filterEntries(e, '', true).map((x) => x.column)).toEqual(['Name', 'Phone']);
+	});
+	it('also matches the value, case-insensitively', () => {
+		const w = rowEntries({ Name: 'Denali Foods', City: 'ANCHORAGE' }, ['Name', 'City']);
+		expect(filterEntries(w, 'anchor').map((x) => x.column)).toEqual(['City']);
+		expect(filterEntries(w, 'FOODS').map((x) => x.column)).toEqual(['Name']);
 	});
 });
 

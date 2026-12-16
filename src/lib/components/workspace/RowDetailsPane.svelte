@@ -12,11 +12,13 @@
 	import { notesStore } from '$lib/stores/notesStore.svelte.js';
 	import { fullValueFor } from '$lib/components/viewer/date-expand.js';
 	import { fileRowNumber } from './row-number.js';
+	import { copyText } from '$lib/components/viewer/cellMenuActions.js';
 	import {
 		rowEntries,
 		rowToText,
 		truncate,
 		filterEntries,
+		selectionCopyText,
 		notesForRow,
 		SEARCH_THRESHOLD,
 		type RowEntry
@@ -77,6 +79,111 @@
 	let expanded = $state<Set<string>>(new Set());
 	let copiedKey = $state<string | null>(null);
 	let listEl = $state<HTMLDivElement | null>(null);
+
+	// ── Height: draggable, remembered. Default ≈ 30% of the window so the chat stays visible. ──
+	const HEIGHT_KEY = 'cesvu_row_details_height';
+	const MIN_H = 80;
+	function maxH() {
+		return typeof window === 'undefined' ? 600 : Math.round(window.innerHeight * 0.7);
+	}
+	function defaultH() {
+		return typeof window === 'undefined' ? 240 : Math.round(window.innerHeight * 0.3);
+	}
+	function loadH(): number | null {
+		try {
+			const v = Number(localStorage.getItem(HEIGHT_KEY));
+			return Number.isFinite(v) && v >= MIN_H ? v : null;
+		} catch {
+			return null;
+		}
+	}
+	let listH = $state<number | null>(loadH());
+	const effH = $derived(Math.max(MIN_H, Math.min(listH ?? defaultH(), maxH())));
+	let dragging = $state(false);
+	function startDrag(e: PointerEvent) {
+		e.preventDefault();
+		const startY = e.clientY;
+		const startH = effH;
+		dragging = true;
+		const move = (ev: PointerEvent) => {
+			// The pane sits under the chat, so dragging its top edge UP makes it taller.
+			listH = Math.max(MIN_H, Math.min(startH + (startY - ev.clientY), maxH()));
+		};
+		const up = () => {
+			dragging = false;
+			window.removeEventListener('pointermove', move);
+			window.removeEventListener('pointerup', up);
+			try {
+				if (listH !== null) localStorage.setItem(HEIGHT_KEY, String(Math.round(listH)));
+			} catch {
+				/* storage unavailable — height just isn't remembered */
+			}
+		};
+		window.addEventListener('pointermove', move);
+		window.addEventListener('pointerup', up);
+	}
+	function resetH() {
+		listH = null;
+		try {
+			localStorage.removeItem(HEIGHT_KEY);
+		} catch {
+			/* ignore */
+		}
+	}
+
+	// Sending a chat message folds the pane away so the answer is visible.
+	let lastMsgCount = workspace.messages.length;
+	$effect(() => {
+		const n = workspace.messages.length;
+		if (n > lastMsgCount) collapsed = true;
+		lastMsgCount = n;
+	});
+
+	// ▲ / ▼ (and the arrow keys): step the selected row. The table viewer does the move.
+	function step(delta: number) {
+		workspace.requestRowStep(delta);
+	}
+	function onPaneKey(e: KeyboardEvent) {
+		const t = e.target as HTMLElement | null;
+		if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+		if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+			e.preventDefault();
+			step(e.key === 'ArrowUp' ? -1 : 1);
+		}
+	}
+
+	/**
+	 * Clicking a value copies it and selects that cell in the table, so the highlight and Ctrl/Cmd+C
+	 * then act on the same cell. Skipped while the user is dragging to select part of the text.
+	 */
+	function copyValue(value: string, key: string) {
+		if (window.getSelection()?.toString()) return;
+		void copy(value, key);
+		if (!data || !rowData) return;
+		const rowNo = origIdx ?? data.rowIndex ?? 0;
+		workspace.setSelection({
+			type: 'cell',
+			label: `${key} · Row ${rowNo + 1}`,
+			data: { ...data, column: key, value: rowData[key], rowData }
+		});
+	}
+
+	/**
+	 * Ctrl/Cmd+C with a cell selected copies that cell's full value; with a row selected, the whole row
+	 * (tab-separated). Leaves the browser alone when text is highlighted or an input has focus.
+	 */
+	function onWindowKeydown(e: KeyboardEvent) {
+		if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'c') return;
+		if (e.defaultPrevented || !rowData) return;
+		if (window.getSelection()?.toString()) return;
+		const t = e.target as HTMLElement | null;
+		if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+		if (document.querySelector('[role="dialog"]')) return;
+		const text = selectionCopyText(entries, clickedColumn);
+		if (text === null) return;
+		e.preventDefault();
+		void copyText(text, clickedColumn === null ? 'Copied row' : 'Copied');
+	}
 
 	const shown = $derived(filterEntries(entries, query, hideEmpty));
 	const showSearch = $derived(entries.length > SEARCH_THRESHOLD);
@@ -156,11 +263,27 @@
 </script>
 
 
+<svelte:window onkeydown={onWindowKeydown} />
+
 {#if rowData && entries.length > 0}
-	<div
-		class="flex-shrink-0 border-t border-gray-200 dark:border-slate-800 bg-gray-50 dark:bg-slate-900/60"
+	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+	<section
+		class="relative flex-shrink-0 border-t border-gray-200 dark:border-slate-800 bg-gray-50 dark:bg-slate-900/60"
 		data-testid="row-details-pane"
+		aria-label="Row details"
+		onkeydown={onPaneKey}
 	>
+		{#if !collapsed}
+			<!-- svelte-ignore a11y_no_static_element_interactions -->
+			<div
+				onpointerdown={startDrag}
+				ondblclick={resetH}
+				class="absolute -top-1 left-0 right-0 h-2 cursor-row-resize z-10 group/grip"
+				title="Drag to resize · double-click to reset"
+			>
+				<div class="mx-auto mt-0.5 h-1 w-10 rounded-full transition-colors {dragging ? 'bg-blue-500' : 'bg-gray-300 dark:bg-slate-700 group-hover/grip:bg-blue-400'}"></div>
+			</div>
+		{/if}
 		<div class="flex items-center gap-2 px-3 py-1.5">
 			<button
 				type="button"
@@ -173,6 +296,10 @@
 				Row {rowNumber}{isExcel && sheet?.name ? ` · ${sheet.name}` : ''}
 			</button>
 			<span class="text-[10px] text-gray-400 dark:text-gray-600">{entries.length} columns</span>
+			<div class="flex items-center">
+				<button type="button" onclick={() => step(-1)} class="px-1 text-[10px] text-gray-400 hover:text-blue-600 dark:hover:text-blue-300" aria-label="Previous row" title="Previous row (↑)">▲</button>
+				<button type="button" onclick={() => step(1)} class="px-1 text-[10px] text-gray-400 hover:text-blue-600 dark:hover:text-blue-300" aria-label="Next row" title="Next row (↓)">▼</button>
+			</div>
 			<div class="ml-auto flex items-center gap-1.5">
 				<button
 					type="button"
@@ -198,8 +325,8 @@
 					<input
 						type="search"
 						bind:value={query}
-						placeholder="Find a column…"
-						aria-label="Find a column"
+						placeholder="Find a column or value…"
+						aria-label="Find a column or value"
 						class="flex-1 min-w-0 text-xs px-2 py-1 rounded-md border border-gray-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-gray-700 dark:text-gray-200 placeholder-gray-400 focus:outline-none focus:border-blue-500"
 					/>
 					<label class="flex items-center gap-1 text-[10px] text-gray-500 dark:text-gray-400 whitespace-nowrap">
@@ -209,46 +336,65 @@
 			{/if}
 
 
-			<div bind:this={listEl} class="max-h-[40vh] overflow-y-auto px-3 pb-2 space-y-1">
+			<div bind:this={listEl} class="overflow-y-auto px-3 pb-2 space-y-1.5" style="height: {effH}px;">
 				{#each shown as e (e.column)}
 					{@const notes = notesByColumn.get(e.column) ?? []}
 					{@const hasNote = notes.length > 0}
 					{@const isOpen = expanded.has(e.column)}
 					{@const pv = truncate(e.value)}
+					{@const sel1 = clickedColumn === e.column}
 					<div
 						data-col={e.column}
 						role={hasNote ? 'group' : undefined}
 						aria-label={hasNote ? `${e.column} has ${notes.length} note${notes.length === 1 ? '' : 's'}` : undefined}
 						onmouseenter={hasNote ? (ev) => showPop(ev, e.column) : undefined}
 						onmouseleave={hasNote ? hidePop : undefined}
-						class="group relative rounded-md border px-2 py-1 text-xs
-							{hasNote
-								? 'bg-yellow-100 border-yellow-300 dark:bg-yellow-900/30 dark:border-yellow-700/60'
-								: 'bg-white border-gray-200 dark:bg-slate-950 dark:border-slate-800'}
-							{clickedColumn === e.column ? 'ring-2 ring-blue-500' : ''}"
+						class="flex items-stretch gap-1.5 text-xs"
 					>
-						<div class="flex items-start gap-2">
-							<div class="w-28 flex-shrink-0 text-[11px] font-medium text-gray-500 dark:text-gray-400 break-words select-text">
-								{e.column}
-							</div>
-							<div class="flex-1 min-w-0 text-gray-800 dark:text-gray-100 select-text">
+						<!-- Name tile -->
+						<div
+							class="w-36 flex-shrink-0 rounded-md border px-2 py-1 text-[11px] font-medium break-words select-text
+								{hasNote ? 'bg-yellow-100 border-yellow-300 text-yellow-900 dark:bg-yellow-900/30 dark:border-yellow-700/60 dark:text-yellow-200' : 'bg-gray-100 border-gray-200 text-gray-500 dark:bg-slate-800/70 dark:border-slate-700 dark:text-gray-400'}
+								{sel1 ? 'ring-2 ring-blue-500 border-blue-500' : ''}"
+							title={e.column}
+						>
+							{e.column}
+						</div>
+						<!-- Value tile -->
+						<div
+							class="flex-1 min-w-0 rounded-md border px-2 py-1 text-gray-800 dark:text-gray-100
+								{hasNote ? 'bg-yellow-100 border-yellow-300 dark:bg-yellow-900/30 dark:border-yellow-700/60' : e.empty ? 'bg-transparent border-dashed border-gray-300 dark:border-slate-700' : 'bg-white border-gray-200 dark:bg-slate-950 dark:border-slate-800'}
+								{sel1 ? 'ring-2 ring-blue-500 border-blue-500 bg-blue-50 dark:bg-blue-950/40' : ''}"
+						>
 								{#if e.empty}
 									<span class="text-gray-400 dark:text-gray-600 italic">(empty)</span>
-								{:else if isOpen}
-									<div class="whitespace-pre-wrap break-words max-h-52 overflow-y-auto">{e.value}</div>
 								{:else}
-									<span class="break-words">{pv.text}{pv.cut ? '…' : ''}</span>
+									<button
+										type="button"
+										onclick={() => copyValue(e.value, e.column)}
+										class="block w-full text-left rounded px-1 -mx-1 cursor-copy hover:bg-blue-50 dark:hover:bg-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors"
+										title="Click to copy the full value"
+										aria-label="Copy {e.column} value"
+									>
+										{#if copiedKey === e.column}
+											<span class="text-green-600 dark:text-green-400 font-medium">Copied ✓</span>
+										{:else if isOpen}
+											<span class="block whitespace-pre-wrap break-words max-h-52 overflow-y-auto select-text">{e.value}</span>
+										{:else}
+											<span class="break-words">{pv.text}{pv.cut ? '…' : ''}</span>
+										{/if}
+									</button>
 								{/if}
 								{#if pv.cut}
 									<button
 										type="button"
 										onclick={() => toggle(e.column)}
-										class="ml-1 text-[11px] text-blue-600 dark:text-blue-400 hover:underline"
+										class="text-[11px] text-blue-600 dark:text-blue-400 hover:underline"
 									>{isOpen ? 'Show less' : 'Show full value'}</button>
 								{/if}
-							</div>
-							<div class="flex items-center gap-1 flex-shrink-0">
-								{#if hasNote}
+						</div>
+							{#if hasNote}
+								<div class="flex items-start flex-shrink-0">
 									<button
 										type="button"
 										onclick={() => openNote(notes[0].id)}
@@ -258,25 +404,15 @@
 										aria-label="Open note{notes.length === 1 ? '' : 's'} on {e.column}"
 										title="Open in notes"
 									>{notes.length > 1 ? notes.length : notes[0].number}</button>
-								{/if}
-								{#if !e.empty}
-									<button
-										type="button"
-										onclick={() => copy(e.value, e.column)}
-										class="text-[10px] px-1 rounded text-gray-400 hover:text-blue-600 dark:hover:text-blue-300 opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity"
-										aria-label="Copy {e.column} value"
-										title="Copy full value"
-									>{copiedKey === e.column ? '✓' : 'Copy'}</button>
-								{/if}
-							</div>
-						</div>
+								</div>
+							{/if}
 					</div>
 				{:else}
 					<p class="text-xs text-gray-400 dark:text-gray-600 py-1">No matching columns.</p>
 				{/each}
 			</div>
 		{/if}
-	</div>
+	</section>
 
 	{#if pop && popNotes.length > 0}
 		<div

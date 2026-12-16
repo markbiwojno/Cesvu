@@ -852,6 +852,15 @@ function setReportLogo(logo: { name: string; bytes: Uint8Array; format: 'png' | 
 	}
 	function getScrollToCell() { return scrollToCell; }
 
+	/** Row Details pane ▲/▼: asks the active table viewer to move the selected row by `delta`. */
+	let rowStep = $state<{ delta: number; seq: number } | null>(null);
+	function requestRowStep(delta: number) {
+		rowStep = { delta, seq: (rowStep?.seq ?? 0) + 1 };
+	}
+	function clearRowStep() {
+		rowStep = null;
+	}
+
 	// ── Lazy popover state ───────────────────────────────────────────────────
 	// The right rail (NotesPane) is gone for tabular files by default. The
 	// user opens it as a popover when they want it — click the Notes button
@@ -1147,6 +1156,7 @@ export const workspace = {
 	get scrollToNoteId() { return scrollToNoteId; },
 	get focusNoteId() { return focusNoteId; },
 	get scrollToCell() { return scrollToCell; },
+	get rowStep() { return rowStep; },
 
 	// Contract persistence getters
 
@@ -1177,6 +1187,8 @@ export const workspace = {
 	clearFocusNote,
 	requestScrollToCell,
 	clearScrollToCell,
+	requestRowStep,
+	clearRowStep,
 
 	// Popover actions (lazy right-rail replacement)
 	get openPane() { return openPane; },
