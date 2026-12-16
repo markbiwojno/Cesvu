@@ -357,7 +357,7 @@
 						<!-- Name tile -->
 						<div
 							class="w-[34%] min-w-[6rem] max-w-[11rem] flex-shrink-0 rounded-lg px-2.5 py-1.5 text-[11px] font-medium leading-snug break-words select-text transition-colors
-								{hasNote ? 'bg-amber-100 text-amber-900 dark:bg-amber-900/30 dark:text-amber-200' : 'bg-gray-100 text-gray-500 dark:bg-slate-800 dark:text-gray-400'}
+								{hasNote ? 'bg-amber-500 text-gray-900' : 'bg-gray-100 dark:bg-slate-800 text-gray-500 dark:text-gray-400'}
 								{sel1 ? 'ring-1 ring-inset ring-blue-500' : ''}"
 							title={e.column}
 						>
@@ -365,8 +365,8 @@
 						</div>
 						<!-- Value tile -->
 						<div
-							class="flex-1 min-w-0 rounded-lg px-2.5 py-1.5 text-[13px] leading-snug text-gray-800 dark:text-gray-100 transition-colors
-								{hasNote ? 'bg-amber-50 dark:bg-amber-900/20' : 'bg-gray-50 dark:bg-slate-900'}
+							class="flex-1 min-w-0 rounded-lg px-2.5 py-1.5 text-[13px] leading-snug transition-colors
+								{hasNote ? 'bg-amber-500 text-gray-900' : 'bg-gray-50 dark:bg-slate-900 text-gray-800 dark:text-gray-100'}
 								{sel1 ? 'ring-1 ring-inset ring-blue-500' : ''}"
 						>
 								{#if e.empty}
@@ -403,7 +403,7 @@
 										onclick={() => openNote(notes[0].id)}
 										onfocus={(ev) => showPop(ev, e.column)}
 										onblur={hidePop}
-										class="w-4 h-4 rounded-full bg-yellow-400 text-[9px] font-bold text-yellow-950 leading-none flex items-center justify-center"
+										class="w-4 h-4 rounded-full bg-amber-500 text-[9px] font-bold text-yellow-950 leading-none flex items-center justify-center"
 										aria-label="Open note{notes.length === 1 ? '' : 's'} on {e.column}"
 										title="Open in notes"
 									>{notes.length > 1 ? notes.length : notes[0].number}</button>
