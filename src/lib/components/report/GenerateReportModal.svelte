@@ -364,6 +364,9 @@ import { MAX_OUTLIER_PAIRS } from '$lib/report/pair-outliers.js';
 	function addPair() {
 		if (!canAddPair) return;
 		outlierPairs = [...outlierPairs, { x: pairX, y: pairY }];
+		// Reset the pickers so the pair just added isn't flagged as a duplicate and the next one can be chosen.
+		pairX = '';
+		pairY = '';
 	}
 	function removePair(i: number) {
 		outlierPairs = outlierPairs.filter((_, j) => j !== i);
