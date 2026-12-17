@@ -105,7 +105,7 @@
 
 	import type { FilterLeaf, FilterOp } from '$lib/pipeline/filter.js';
 	import { countMatches, describeFilter, FILTER_DEBOUNCE_MS } from '$lib/pipeline/filter.js';
-	import { compileFilter } from '$lib/pipeline/filter-fast.js';
+	import { compileFilter, requiredRawNeedle } from '$lib/pipeline/filter-fast.js';
 	import { buildCsvIndex, readRowBlock, readRowRange, nextWindow, LOAD_MORE_ROWS, ROW_BLOCK_HALF } from '$lib/parsers/csv-index.js';
 	import type { CsvIndex, RowBlock } from '$lib/parsers/csv-index.js';
 	import { resolveNoteJump } from '$lib/parsers/note-jump.js';
@@ -1181,6 +1181,7 @@
 			asyncFilter.cancel();
 			return;
 		}
+		const tree = filterTreeNow;
 		const predicate = compileFilter(filterTreeNow, { columns: csvData?.columns, matchFn: leafMatch, valueMatching: true });
 		const ix = fileIndex;
 		const buf = workspace.file?.type === 'csv' ? workspace.file.rawContent : null;
@@ -1190,6 +1191,7 @@
 				filterCsvFile(buf, ix, cols, predicate, {
 					signal,
 					maxResults: MAX_FILTER_RESULT_ROWS,
+					requiredText: requiredRawNeedle(tree, ix.delimiter),
 					onProgress: (done, total) => onProgress(total === 0 ? 1 : done / total)
 				})
 			);

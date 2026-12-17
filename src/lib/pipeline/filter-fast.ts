@@ -26,7 +26,7 @@ export interface CompileOptions {
 }
 
 /** True when `matchesValue` could match this query by number or date rather than by text. */
-function isSpecialQuery(q: string): boolean {
+export function isSpecialQuery(q: string): boolean {
 	const t = q.trim();
 	return Number.isFinite(Number(t.replace(/[$,%\s]/g, ''))) || parseCellDate(t) !== null;
 }
@@ -108,4 +108,33 @@ export function compileFilter(filter: Filter, opts: CompileOptions = {}): RowPre
 		}
 	}
 	return (row) => evaluate(leaf, row, opts.matchFn);
+}
+
+/**
+ * A lower-case text that EVERY matching row must contain verbatim in the raw file, or null when no
+ * such guarantee exists. Lets a big-file search skip whole blocks of bytes without parsing them.
+ *
+ * Only plain "All columns contains <text>" leaves qualify (alone or inside an AND). The text must be
+ * safe to look for in the raw bytes: ASCII, no quote / line break / delimiter (those are written
+ * differently in the file than in a cell), not a number or a date (those match by value, e.g. "1e5"
+ * is the number 100000), and containing at least one character a stringified number never has.
+ */
+export function requiredRawNeedle(filter: Filter, delimiter: string): string | null {
+	if ('and' in filter) {
+		for (const f of filter.and) {
+			const n = requiredRawNeedle(f, delimiter);
+			if (n !== null) return n;
+		}
+		return null;
+	}
+	if ('or' in filter || 'not' in filter) return null;
+	const leaf = filter as FilterLeaf;
+	if (leaf.column !== '_any_' || leaf.op !== 'contains') return null;
+	const v = leaf.value;
+	if (typeof v !== 'string' || v === '' || v !== v.trim()) return null;
+	if (!/^[\x20-\x7e]+$/.test(v)) return null;
+	if (v.includes('"') || v.includes(delimiter)) return null;
+	if (/^[0-9eE+\-.\s]*$/.test(v)) return null;
+	if (isSpecialQuery(v)) return null;
+	return v.toLowerCase();
 }

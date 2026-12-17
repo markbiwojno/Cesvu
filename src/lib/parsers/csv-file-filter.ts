@@ -13,6 +13,11 @@ export interface FileFilterOptions {
 	/** Approximate bytes parsed per piece. */
 	pieceBytes?: number;
 	onProgress?: (bytesRead: number, totalBytes: number) => void;
+	/**
+	 * Lower-case ASCII text that every matching row contains verbatim in the raw file (see
+	 * `requiredRawNeedle`). Pieces without it are skipped unparsed - they cannot hold a match.
+	 */
+	requiredText?: string | null;
 }
 
 export interface FileFilterResult {
@@ -30,7 +35,7 @@ export async function filterCsvFile(
 	predicate: (row: Record<string, unknown>) => boolean,
 	options: FileFilterOptions = {}
 ): Promise<FileFilterResult | null> {
-	const { signal, maxResults = 200_000, pieceBytes = 1024 * 1024, onProgress } = options;
+	const { signal, maxResults = 200_000, pieceBytes = 1024 * 1024, onProgress, requiredText = null } = options;
 	const bytes = new Uint8Array(buffer);
 	const Papa = await loadPapa();
 	const cps = index.checkpoints;
@@ -38,24 +43,38 @@ export async function filterCsvFile(
 	let totalMatches = 0;
 	let scanned = 0;
 	let k = 0;
+	let lastYield = performance.now();
 	while (k < cps.length) {
 		if (signal?.aborted) return null;
 		const from = cps[k];
 		let j = k + 1;
 		while (j < cps.length && cps[j] - from < pieceBytes) j++;
 		const to = j < cps.length ? cps[j] : bytes.length;
-		const rows = parseSlice(Papa, bytes, from, to, columns, index.delimiter, k * index.step);
-		for (const r of rows) {
-			if (predicate(r)) {
-				totalMatches++;
-				if (out.length < maxResults) out.push(r);
+		const firstRow = k * index.step;
+		const skip =
+			requiredText !== null &&
+			!new TextDecoder('utf-8').decode(bytes.subarray(from, to)).toLowerCase().includes(requiredText);
+		if (skip) {
+			scanned += Math.min(j * index.step, index.totalRows) - firstRow;
+		} else {
+			const rows = parseSlice(Papa, bytes, from, to, columns, index.delimiter, firstRow);
+			for (const r of rows) {
+				if (predicate(r)) {
+					totalMatches++;
+					if (out.length < maxResults) out.push(r);
+				}
 			}
+			scanned += rows.length;
 		}
-		scanned += rows.length;
 		k = j;
-		onProgress?.(to, bytes.length);
-		await yieldToBrowser();
+		// Yield about every 12 ms (not every piece): a setTimeout round trip costs more than skipping a piece.
+		if (performance.now() - lastYield > 12) {
+			onProgress?.(to, bytes.length);
+			await yieldToBrowser();
+			lastYield = performance.now();
+		}
 	}
+	onProgress?.(bytes.length, bytes.length);
 	if (signal?.aborted) return null;
 	return { rows: out, totalMatches, truncated: totalMatches > out.length, scanned };
 }

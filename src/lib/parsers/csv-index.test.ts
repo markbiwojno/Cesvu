@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import Papa from 'papaparse';
 import { buildCsvIndex, readRowBlock } from './csv-index.js';
 import { filterCsvFile } from './csv-file-filter.js';
+import { compileFilter, requiredRawNeedle } from '../pipeline/filter-fast.js';
+import type { Filter } from '../pipeline/filter.js';
 
 const enc = (s: string) => {
 	const u = new TextEncoder().encode(s);
@@ -118,5 +120,45 @@ describe('filterCsvFile', () => {
 		const ctl = new AbortController();
 		ctl.abort();
 		expect(await filterCsvFile(buf, index!, ['id'], () => true, { signal: ctl.signal })).toBeNull();
+	});
+});
+
+describe('filterCsvFile block skipping', () => {
+	const any = (value: string): Filter => ({ column: '_any_', op: 'contains', value });
+
+	it('gives identical results with and without skipping, and parses far fewer blocks', async () => {
+		const text = makeCsv(6000).replace('plain 4243', 'Zebra crossing');
+		const buf = enc(text);
+		const ref = reference(text);
+		const index = await buildCsvIndex(buf, { step: 100 });
+		for (const q of ['ZEBRA', 'MULTI', 'line, "q" 4200'.replace(/"/g, ''), 'plain 59', 'nomatchanywhere']) {
+			const f = any(q);
+			const pred = compileFilter(f, { columns: ref.columns });
+			const needle = requiredRawNeedle(f, ',');
+			const slow = await filterCsvFile(buf, index!, ref.columns, pred, { pieceBytes: 3000 });
+			let calls = 0;
+			const counting = (r: Record<string, unknown>) => (calls++, pred(r));
+			const fast = await filterCsvFile(buf, index!, ref.columns, counting, { pieceBytes: 3000, requiredText: needle });
+			expect(fast!.totalMatches).toBe(slow!.totalMatches);
+			expect(fast!.rows.map((r) => r.__rowIdx__)).toEqual(slow!.rows.map((r) => r.__rowIdx__));
+			expect(fast!.scanned).toBe(slow!.scanned);
+			if (q === 'ZEBRA' || q === 'nomatchanywhere') expect(calls).toBeLessThan(ref.rows.length / 5);
+		}
+	});
+
+	it('only offers a raw needle when it is safe', () => {
+		expect(requiredRawNeedle(any('Smith'), ',')).toBe('smith');
+		expect(requiredRawNeedle({ and: [{ column: 'a', op: 'eq', value: 'x' }, any('Smith')] }, ',')).toBe('smith');
+		expect(requiredRawNeedle(any('12'), ',')).toBeNull();
+		expect(requiredRawNeedle(any('1e5'), ',')).toBeNull();
+		expect(requiredRawNeedle(any('2024-01-02'), ',')).toBeNull();
+		expect(requiredRawNeedle(any('a,b'), ',')).toBeNull();
+		expect(requiredRawNeedle(any('say "hi"'), ',')).toBeNull();
+		expect(requiredRawNeedle(any('caf\u00e9'), ',')).toBeNull();
+		expect(requiredRawNeedle(any(' padded '), ',')).toBeNull();
+		expect(requiredRawNeedle({ or: [any('Smith'), any('Jones')] }, ',')).toBeNull();
+		expect(requiredRawNeedle({ not: any('Smith') }, ',')).toBeNull();
+		expect(requiredRawNeedle({ column: 'name', op: 'contains', value: 'Smith' }, ',')).toBeNull();
+		expect(requiredRawNeedle({ column: '_any_', op: 'startsWith', value: 'Smith' }, ',')).toBeNull();
 	});
 });
