@@ -15,6 +15,9 @@
 	 */
 	import { untrack } from 'svelte';
 	import Modal from '$lib/components/common/Modal.svelte';
+	import { selectFilteredRows, selectFilteredRowsFromFile, type FileSelection, type SelectedRows } from '$lib/report/filtered-rows.js';
+	import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
+	import { describeFilter, type Filter } from '$lib/pipeline/filter.js';
 	import ReportOption from './ReportOption.svelte';
 	import AutoReportPanel from './AutoReportPanel.svelte';
   import { IDLE_PANEL_STATE, type AutoPanelState } from '$lib/report/auto/panel-state.js';
@@ -112,7 +115,7 @@ import { MAX_OUTLIER_PAIRS } from '$lib/report/pair-outliers.js';
 	}
 	let { onclose }: Props = $props();
 
-	type ReportType = 'summary' | 'column-visual' | 'cell-commentary' | 'duplication' | 'outlier' | 'benford' | 'text-analysis' | 'contract' | 'playbook-search' | 'key-facts' | 'key-dates' | 'document-notes';
+	type ReportType = 'summary' | 'column-visual' | 'filtered-visual' | 'cell-commentary' | 'duplication' | 'outlier' | 'benford' | 'text-analysis' | 'contract' | 'playbook-search' | 'key-facts' | 'key-dates' | 'document-notes';
 	type Phase =
 		| 'type'
 		| 'auto'
@@ -235,6 +238,157 @@ import { MAX_OUTLIER_PAIRS } from '$lib/report/pair-outliers.js';
 	}
 	let visualColumns = $state<VisualColumnEntry[]>([]);
 	let visualColumnToAdd = $state<string>('');
+
+	// ── Filtered Row Visual Analysis ─────────────────────────────────────
+	// Same chart options as Column Visual Analysis, but only over the rows the spreadsheet view's
+	// filter currently shows. The selection is made there, never in this modal; if there is none
+	// the report cannot start and a dialog says so.
+	const isVisualType = $derived(reportType === 'column-visual' || reportType === 'filtered-visual');
+	interface FilterDialogInfo {
+		title: string;
+		body: string;
+	}
+	let filterDialog = $state<FilterDialogInfo | null>(null);
+	type SelectionResult =
+		| { status: 'ok'; selection: SelectedRows<Record<string, string>>; description: string }
+		| { status: 'no-filter' }
+		| { status: 'no-match'; description: string }
+		| { status: 'error'; message: string };
+
+	/** A CSV bigger than the in-memory preview: the filter must read the original file to find every match. */
+	const needsFileScan = $derived(workspace.file?.type === 'csv' && previewIsPartial);
+	let fileSel = $state.raw<{ key: string; result: FileSelection } | null>(null);
+	let fileScan = $state<{ stage: 'index' | 'filter'; fraction: number } | null>(null);
+	let scanCtl: AbortController | null = null;
+
+	function cancelFileScan() {
+		scanCtl?.abort();
+		scanCtl = null;
+		fileScan = null;
+	}
+
+	/** Every row of the file that matches, cached per filter. Resolves null if cancelled or unreadable. */
+	async function ensureFileSelection(tree: Filter, headers: string[]): Promise<FileSelection | null> {
+		const file = workspace.file;
+		if (!file || file.type !== 'csv') return null;
+		const key = JSON.stringify(tree);
+		if (fileSel && fileSel.key === key) return fileSel.result;
+		const ctl = new AbortController();
+		scanCtl = ctl;
+		fileScan = { stage: 'index', fraction: 0 };
+		try {
+			const ix = await getCsvIndex(file.rawContent, {
+				signal: ctl.signal,
+				onProgress: (f) => (fileScan = { stage: 'index', fraction: f })
+			});
+			if (!ix || ctl.signal.aborted) return null;
+			fileScan = { stage: 'filter', fraction: 0 };
+			const result = await selectFilteredRowsFromFile(file.rawContent, ix, headers, tree, {
+				signal: ctl.signal,
+				onProgress: (f) => (fileScan = { stage: 'filter', fraction: f })
+			});
+			if (!result || ctl.signal.aborted) return null;
+			fileSel = { key, result };
+			return result;
+		} catch (err) {
+			filterDialog = { title: 'Could not read the file', body: err instanceof Error ? err.message : String(err) };
+			return null;
+		} finally {
+			if (scanCtl === ctl) {
+				scanCtl = null;
+				fileScan = null;
+			}
+		}
+	}
+
+	function computeSelection(tree: Filter | null): SelectionResult {
+		if (!tree) return { status: 'no-filter' };
+		const sheet = workbook?.sheets.find((s) => s.name === selectedSheetName) ?? workbook?.sheets[0];
+		if (!sheet) return { status: 'no-filter' };
+		const description = describeFilter(tree);
+		try {
+			const isCsv = workspace.file?.type === 'csv';
+			const selection = selectFilteredRows(
+				sheet.rows,
+				isCsv ? workspace.csvRows : sheet.rows,
+				tree,
+				isCsv ? 'csv' : 'excel',
+				sheet.headers
+			);
+			return selection.matched === 0 ? { status: 'no-match', description } : { status: 'ok', selection, description };
+		} catch (err) {
+			return { status: 'error', message: err instanceof Error ? err.message : String(err) };
+		}
+	}
+
+	/** The banner on the options step. Re-read when the filter or the sheet changes. */
+	const filteredSelection = $derived.by(() => {
+		if (reportType !== 'filtered-visual' || phase !== 'column-visual-options') return null;
+		const tree = workspace.activeFilter?.filterTree ?? null;
+		void selectedSheetName;
+		if (untrack(() => needsFileScan)) {
+			const cached = fileSel;
+			if (!tree || !cached || cached.key !== JSON.stringify(tree)) return null;
+			const r = cached.result;
+			return {
+				status: 'ok' as const,
+				selection: { rows: r.rows, matched: r.matched, total: r.total } as SelectedRows<Record<string, string>>,
+				description: describeFilter(tree),
+				truncated: r.truncated,
+				kept: r.rows.length
+			};
+		}
+		return untrack(() => computeSelection(tree));
+	});
+
+	/** The rows to chart plus the lines for the PDF, or null after showing the dialog that says why not. */
+	async function prepareFilteredSelection(): Promise<{ selection: SelectedRows<Record<string, string>>; notes: string[] } | null> {
+		const tree = workspace.activeFilter?.filterTree ?? null;
+		let r: SelectionResult;
+		let truncated = false;
+		if (tree && needsFileScan) {
+			const sheet = workbook?.sheets.find((s) => s.name === selectedSheetName) ?? workbook?.sheets[0];
+			const description = describeFilter(tree);
+			const res = sheet ? await ensureFileSelection(tree, sheet.headers) : null;
+			if (!res) return null;
+			truncated = res.truncated;
+			r =
+				res.matched === 0
+					? { status: 'no-match', description }
+					: { status: 'ok', selection: { rows: res.rows, matched: res.matched, total: res.total }, description };
+		} else {
+			r = computeSelection(tree);
+		}
+		if (r.status === 'ok') {
+			const notes = [
+				`Rows selected by the filter applied in the spreadsheet view: ${r.description}`,
+				`${r.selection.matched.toLocaleString()} of ${r.selection.total.toLocaleString()} rows in the file match this filter${truncated ? '' : ' and are charted'}.`
+			];
+			if (truncated) {
+				notes.push(`Only the first ${r.selection.rows.length.toLocaleString()} matching rows (in file order) are charted.`);
+			}
+			return { selection: r.selection, notes };
+		}
+		filterDialog =
+			r.status === 'no-filter'
+				? {
+						title: 'Select rows first',
+						body: 'Filtered Row Visual Analysis charts only the rows you have filtered. Filter the rows in the CSV/Excel view (use the filter bar, or ask in chat), then generate this report.'
+					}
+				: r.status === 'no-match'
+					? {
+							title: 'No rows match the filter',
+							body: `The current filter (${r.description}) matches no rows, so there is nothing to chart. Change the filter in the CSV/Excel view and try again.`
+						}
+					: { title: 'Could not read the filtered rows', body: r.message };
+		return null;
+	}
+
+	async function openFilteredVisual() {
+		if (!(await prepareFilteredSelection())) return;
+		reportType = 'filtered-visual';
+		phase = 'column-visual-options';
+	}
 
 	const availableColumnsToAdd = $derived(
 		(activeSheetProfile?.columns ?? []).filter(
@@ -692,6 +846,16 @@ import { MAX_OUTLIER_PAIRS } from '$lib/report/pair-outliers.js';
 		const sheet = workbook?.sheets.find((s) => s.name === selectedSheetName);
 		if (!sheet) return;
 
+		let selection: SelectedRows<Record<string, string>> | null = null;
+		let filteredNotes: string[] | undefined;
+		if (reportType === 'filtered-visual') {
+			const prepared = await prepareFilteredSelection();
+			if (!prepared) return;
+			selection = prepared.selection;
+			filteredNotes = prepared.notes;
+		}
+		const rowsForCharts = selection ? selection.rows : sheet.rows;
+
 		phase = 'generating';
 		renderingCharts = true;
 		renderedCount = 0;
@@ -707,7 +871,7 @@ import { MAX_OUTLIER_PAIRS } from '$lib/report/pair-outliers.js';
 				sort: v.sort,
 				binCount: v.binCount
 			}));
-			const rendered = await renderColumnCharts(sheet.rows, configs, (n, total) => {
+			const rendered = await renderColumnCharts(rowsForCharts, configs, (n, total) => {
 				renderedCount = n;
 				renderTotal = total;
 			});
@@ -715,7 +879,7 @@ import { MAX_OUTLIER_PAIRS } from '$lib/report/pair-outliers.js';
 
 			const columns: ColumnVisualInput[] = rendered.map((r) => {
 				const entry = visualColumns.find((v) => v.column === r.column)!;
-				const stats = computeColumnStats(entry.column, sheet.rows, entry.columnType, 'full');
+				const stats = computeColumnStats(entry.column, rowsForCharts, entry.columnType, 'full');
 				return {
 					column: r.column,
 					title: entry.title,
@@ -732,7 +896,8 @@ import { MAX_OUTLIER_PAIRS } from '$lib/report/pair-outliers.js';
 			const handle = generateColumnVisualReport(
 				{
 					fileName: file.name,
-					title: `${file.name} — Column Visual Analysis`,
+					title: `${file.name} — ${selection ? 'Filtered Row' : 'Column'} Visual Analysis`,
+					notes: filteredNotes,
 					pageSize,
 					branding: workspace.reportBranding,
 					header: reportHeaderOption(),
@@ -1309,11 +1474,12 @@ import { MAX_OUTLIER_PAIRS } from '$lib/report/pair-outliers.js';
 	}
 
 	function cancelGenerate() {
+		cancelFileScan();
 		activeHandle?.cancel();
 		activeHandle = null;
 		renderingCharts = false;
 		phase =
-			reportType === 'column-visual'
+			isVisualType
 				? 'column-visual-options'
 				: reportType === 'cell-commentary'
 					? 'cell-commentary-options'
@@ -1338,7 +1504,7 @@ import { MAX_OUTLIER_PAIRS } from '$lib/report/pair-outliers.js';
 
 	function downloadPdf() {
 		const bytes =
-			reportType === 'column-visual'
+			isVisualType
 				? visualResult?.pdfBytes
 				: reportType === 'cell-commentary'
 					? cellCommentaryResult?.pdfBytes
@@ -1361,8 +1527,8 @@ import { MAX_OUTLIER_PAIRS } from '$lib/report/pair-outliers.js';
 											: result?.pdfBytes;
 		if (!bytes) return;
 		const suffix =
-			reportType === 'column-visual'
-				? 'column-visual-analysis'
+			isVisualType
+				? (reportType === 'filtered-visual' ? 'filtered-row-visual-analysis' : 'column-visual-analysis')
 				: reportType === 'cell-commentary'
 					? 'cell-commentary-report'
 					: reportType === 'duplication'
@@ -1399,6 +1565,42 @@ import { MAX_OUTLIER_PAIRS } from '$lib/report/pair-outliers.js';
 </script>
 
 <Modal open={true} title={phase === 'auto' ? 'Automated Report Generator' : 'Generate'} onclose={isDismissiblePhase(phase) ? onclose : undefined} dismissible={isDismissiblePhase(phase)}>
+	{#if fileScan}
+		<div class="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4" role="alertdialog" aria-modal="true" aria-labelledby="file-scan-title">
+			<div class="w-full max-w-sm space-y-3 rounded-xl border border-gray-200 bg-white p-4 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+				<h3 id="file-scan-title" class="text-sm font-semibold text-gray-900 dark:text-white">
+					{fileScan.stage === 'index' ? 'Indexing the file…' : 'Finding every matching row in the file…'}
+				</h3>
+				<div class="h-1.5 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-slate-800">
+					<div class="h-full rounded-full bg-blue-500 transition-[width] duration-150" style={`width: ${Math.round(fileScan.fraction * 100)}%`}></div>
+				</div>
+				<div class="flex justify-end">
+					<button
+						onclick={cancelFileScan}
+						class="rounded-lg px-3 py-1.5 text-xs font-medium text-gray-500 transition-colors hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200"
+					>
+						Cancel
+					</button>
+				</div>
+			</div>
+		</div>
+	{/if}
+	{#if filterDialog}
+		<div class="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4" role="alertdialog" aria-modal="true" aria-labelledby="filter-dialog-title">
+			<div class="w-full max-w-sm space-y-3 rounded-xl border border-gray-200 bg-white p-4 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+				<h3 id="filter-dialog-title" class="text-sm font-semibold text-gray-900 dark:text-white">{filterDialog.title}</h3>
+				<p class="text-xs text-gray-600 dark:text-gray-300">{filterDialog.body}</p>
+				<div class="flex justify-end">
+					<button
+						onclick={() => (filterDialog = null)}
+						class="rounded-lg bg-green-600 px-4 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-green-500"
+					>
+						OK
+					</button>
+				</div>
+			</div>
+		</div>
+	{/if}
 	{#if phase === 'auto'}
 		<AutoReportPanel bind:state={autoState} />
 	{:else if phase === 'type'}
@@ -1423,6 +1625,12 @@ import { MAX_OUTLIER_PAIRS } from '$lib/report/pair-outliers.js';
 					title="Column Visual Analysis"
 					description="Pick any columns and customize each chart (bar, pie, histogram or timeline), then export a compact PDF, 3 charts per page."
 					onselect={() => { reportType = 'column-visual'; phase = 'column-visual-options'; }}
+				/>
+				<ReportOption
+					kind="column-visual"
+					title="Filtered Row Visual Analysis"
+					description="Charts only the rows you have filtered in the spreadsheet view. Filter the rows first, then pick columns and chart styles."
+					onselect={openFilteredVisual}
 				/>
 
 				<p class="px-3.5 pt-4 pb-0.5 text-[11px] font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400">Review the data</p>
@@ -1563,6 +1771,15 @@ import { MAX_OUTLIER_PAIRS } from '$lib/report/pair-outliers.js';
 		</div>
 	{:else if phase === 'column-visual-options'}
 		<div class="space-y-4">
+			{#if reportType === 'filtered-visual' && filteredSelection?.status === 'ok'}
+				<div class="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-200">
+					<p class="font-medium">Charting only the filtered rows: {filteredSelection.selection.matched.toLocaleString()} of {filteredSelection.selection.total.toLocaleString()}</p>
+					<p class="mt-0.5 break-words">{filteredSelection.description}</p>
+					{#if 'truncated' in filteredSelection && filteredSelection.truncated}
+						<p class="mt-0.5">Only the first {filteredSelection.kept.toLocaleString()} matching rows (in file order) will be charted.</p>
+					{/if}
+				</div>
+			{/if}
 			{#if isExcel && workbook && workbook.sheets.length > 1}
 				<label class="block">
 					<span class="text-xs font-medium text-gray-700 dark:text-gray-300">Sheet</span>
@@ -2551,7 +2768,7 @@ import { MAX_OUTLIER_PAIRS } from '$lib/report/pair-outliers.js';
 			<p class="text-sm text-red-600 dark:text-red-300">{error}</p>
 			<button
 				onclick={
-					reportType === 'column-visual'
+					isVisualType
 						? generateColumnVisual
 						: reportType === 'cell-commentary'
 							? generateCellCommentary
@@ -2635,13 +2852,13 @@ import { MAX_OUTLIER_PAIRS } from '$lib/report/pair-outliers.js';
 					</p>
 				{/if}
 			{/if}
-			{#if result && reportType !== 'column-visual' && reportType !== 'cell-commentary' && reportType !== 'duplication' && reportType !== 'outlier' && reportType !== 'benford' && reportType !== 'contract' && reportType !== 'document-notes' && result.replacedCharacterCount > 0}
+			{#if result && !isVisualType && reportType !== 'cell-commentary' && reportType !== 'duplication' && reportType !== 'outlier' && reportType !== 'benford' && reportType !== 'contract' && reportType !== 'document-notes' && result.replacedCharacterCount > 0}
 				<p class="text-xs text-amber-600 dark:text-amber-400 max-w-sm">
 					{result.replacedCharacterCount.toLocaleString()} character(s) could not be displayed and were replaced
 					with "?" — likely a non-Latin script (e.g. Japanese, Arabic) this report doesn't yet support.
 				</p>
 			{/if}
-			{#if visualResult && reportType === 'column-visual' && visualResult.replacedCharacterCount > 0}
+			{#if visualResult && isVisualType && visualResult.replacedCharacterCount > 0}
 				<p class="text-xs text-amber-600 dark:text-amber-400 max-w-sm">
 					{visualResult.replacedCharacterCount.toLocaleString()} character(s) could not be displayed and were replaced
 					with "?" — likely a non-Latin script this report doesn't yet support.
@@ -2677,7 +2894,7 @@ import { MAX_OUTLIER_PAIRS } from '$lib/report/pair-outliers.js';
 					replaced with "?" — likely a non-Latin script this report doesn't yet support.
 				</p>
 			{/if}
-			{#if result && reportType !== 'column-visual' && reportType !== 'cell-commentary' && reportType !== 'duplication' && reportType !== 'outlier' && reportType !== 'benford' && reportType !== 'contract'}
+			{#if result && !isVisualType && reportType !== 'cell-commentary' && reportType !== 'duplication' && reportType !== 'outlier' && reportType !== 'benford' && reportType !== 'contract'}
 				{#each result.warnings as w (w)}
 					<p class="text-xs text-gray-500 dark:text-gray-400 max-w-sm">⚠ {w}</p>
 				{/each}

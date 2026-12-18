@@ -150,6 +150,8 @@ export interface ColumnVisualBuildRequest {
 	/** Original, uncapped file bytes — used only for the SHA-256 footer hash. */
 	fileBytes: ArrayBuffer;
 	columns: ColumnVisualInput[];
+	/** Short paragraphs under the title, e.g. which filtered rows were charted. */
+	notes?: string[];
 }
 
 export interface ColumnVisualBuildResult {
@@ -867,6 +869,7 @@ export async function buildColumnVisualReport(
 			sha256Full,
 			disclaimer: reportDisclaimer('general'),
 			pageSize: request.pageSize,
+			notes: request.notes,
 			columns: request.columns
 		},
 		{ regular: regularBytes, bold: boldBytes },

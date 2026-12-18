@@ -1494,6 +1494,8 @@ export interface ColumnVisualPdfInput {
 	disclaimer?: { full: string; short: string };
 	/** Print the small "Generated with Cesvu" credit in every footer. Omitted = on. */
 	branding?: boolean;
+	/** Short paragraphs under the title (e.g. which rows were charted). Omitted = none. */
+	notes?: string[];
 }
 
 /** Charts packed per page — "most compact design possible" per requirement. */
@@ -1536,6 +1538,13 @@ export async function buildColumnVisualPdf(
 	let cursor = newPage();
 	await drawReportHeader(doc, cursor, input.header, input.title, regular, contentWidth);
 	drawTitle(cursor, input.title, bold, contentWidth);
+	for (const note of input.notes ?? []) {
+		for (const line of wrapText(note, regular, BODY_SIZE, contentWidth)) {
+			drawTextLine(cursor.page, line, cursor.left, cursor.y - BODY_SIZE, BODY_SIZE, regular, rgb(0.2, 0.2, 0.2));
+			cursor.y -= BODY_SIZE + 3;
+		}
+		cursor.y -= 3;
+	}
 	drawDisclaimerBlock(cursor, regular, contentWidth, input.disclaimer?.full);
 
 	const embeddedImages = await Promise.all(
@@ -1632,6 +1641,7 @@ function sanitizeVisualInput(
 			fileName: s(input.fileName),
 			generatedAtDisplay: s(input.generatedAtDisplay),
 			disclaimer: input.disclaimer ? { full: s(input.disclaimer.full), short: s(input.disclaimer.short) } : undefined,
+			notes: input.notes?.map(s),
 			columns: input.columns.map((c) => ({ ...c, title: s(c.title), statSummary: s(c.statSummary) }))
 		},
 		replacedCount

@@ -110,6 +110,7 @@
 	import type { CsvIndex, RowBlock } from '$lib/parsers/csv-index.js';
 	import { resolveNoteJump } from '$lib/parsers/note-jump.js';
 	import { filterCsvFile } from '$lib/parsers/csv-file-filter.js';
+import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 	import { AsyncRowFilter } from '$lib/pipeline/async-row-filter.svelte.js';
 	import { ASYNC_FILTER_MIN_ROWS, ENTER_TO_SEARCH_MIN_ROWS, MAX_FILTER_RESULT_ROWS } from '$lib/pipeline/filter-async.js';
 
@@ -1152,10 +1153,10 @@
 		});
 		if (!buf || !capped) return;
 		const ctl = new AbortController();
-		void buildCsvIndex(buf, {
+		void getCsvIndex(buf, {
 			signal: ctl.signal,
-			onProgress: (done, total) => {
-				if (!ctl.signal.aborted) indexProgress = total === 0 ? 1 : done / total;
+			onProgress: (fraction) => {
+				if (!ctl.signal.aborted) indexProgress = fraction;
 			}
 		}).then((ix) => {
 			if (ix && !ctl.signal.aborted) fileIndex = ix;
