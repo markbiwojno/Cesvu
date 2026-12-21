@@ -21,7 +21,7 @@
 	import CopyRowsButton from '$lib/components/viewer/CopyRowsButton.svelte';
 	import { createMultiSelect } from '$lib/components/viewer/multi-select.svelte.js';
 	import { selectionToTsv } from '$lib/components/viewer/multi-select-text.js';
-	import { rangeContains, pinCellOf, rangeNoteAt, rangeRowUnion } from '$lib/stores/note-range.js';
+	import { rangeContains, pinCellOf, rangeNoteAt, rangeRowUnion, type RangeAnchor } from '$lib/stores/note-range.js';
 	import { rowRunsActiveFilter } from '$lib/pipeline/filter.js';
 	import ClauseSplitter from '$lib/components/lenses/ClauseSplitter.svelte';
 	import ClauseHighlighter from '$lib/components/lenses/ClauseHighlighter.svelte';
@@ -1041,11 +1041,27 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 			if (rn) onPinClick(rn.id);
 		}
 	}
-	/** Notes-pane click on a multi-cell note: load its cells as this grid's selection. */
+	/** Multi-cell note being flashed (same ring/fade as a single-cell note's scroll-to highlight). */
+	let rangeFlash = $state.raw<RangeAnchor | null>(null);
+	let rangeFlashTimer: ReturnType<typeof setTimeout> | null = null;
+	function flashRange(r: RangeAnchor) {
+		rangeFlash = null;
+		if (rangeFlashTimer) clearTimeout(rangeFlashTimer);
+		requestAnimationFrame(() => {
+			rangeFlash = r;
+			rangeFlashTimer = setTimeout(() => { rangeFlash = null; rangeFlashTimer = null; }, 1400);
+		});
+	}
+	function inRangeFlash(col: string, orig: number): boolean {
+		return rangeFlash !== null && rangeContains(rangeFlash, '', col, orig);
+	}
+	/** Notes-pane click on a multi-cell note: flash its cells and show just the rows it touches. */
 	$effect(() => {
 		const r = workspace.selectRange;
 		if (!r || r.sheet !== '') return;
-		multi.setFromRange(r, (csvData?.columns ?? []));
+		// Same look as a single-cell note: amber ring + fade on every covered cell, no blue selection.
+		multi.clear();
+		flashRange(r);
 		// Always show just the rows this note touches (any column).
 		const runs = rangeRowUnion(r);
 		if (runs.length) workspace.setActiveFilter(rowRunsActiveFilter(runs));
@@ -1095,13 +1111,6 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 		return base;
 	}
 	const rangeNotes = $derived(notesStore.notes.filter((n) => n.anchor.kind === 'range'));
-	/** True when the cell is covered by a multi-cell note (drawn with an amber underline). */
-	function inRangeNote(col: string, orig: number): boolean {
-		for (const n of rangeNotes) {
-			if (n.anchor.kind === 'range' && rangeContains(n.anchor, '', col, orig)) return true;
-		}
-		return false;
-	}
 	$effect(() => {
 		if (!multi.active) return;
 		const onKey = (e: KeyboardEvent) => {
@@ -3266,7 +3275,7 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 									{@const cellNotes = cellNoteCounts.get(`${col}\0${rowOrigIdx}`) ?? 0}
 									{@const isHighlightedCell = highlightKey === `${col}\0${absIdx}`}
 									<td
-										class="px-3 py-1.5 text-gray-700 dark:text-gray-300 whitespace-nowrap {selectedColumn === col ? 'bg-blue-50 dark:bg-blue-950/20' : ''} {isHighlightedCell ? 'cell-highlight' : ''} {multi.has(col, rowOrigIdx) ? 'multi-sel' : ''} {rangeNotes.length > 0 && inRangeNote(col, rowOrigIdx) ? 'range-note-cell' : ''} relative"
+										class="px-3 py-1.5 text-gray-700 dark:text-gray-300 whitespace-nowrap {selectedColumn === col ? 'bg-blue-50 dark:bg-blue-950/20' : ''} {isHighlightedCell ? 'cell-highlight' : ''} {multi.has(col, rowOrigIdx) ? 'multi-sel' : ''} {rangeFlash !== null && inRangeFlash(col, rowOrigIdx) ? 'cell-highlight' : ''} relative"
 										onclick={(e) => { e.stopPropagation(); onCellClick(e, col, absIdx, rowOrigIdx, row as Record<string, unknown>); }}
 										onmousedown={(e) => { if (e.shiftKey) e.preventDefault(); }}
 										oncontextmenu={(e) => openMenu(e, cellMenuTarget(col, absIdx, rowOrigIdx, row as Record<string, unknown>))}
@@ -3291,7 +3300,7 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 											{@const rn = rangeNoteAt(notesStore.notes, '', col, rowOrigIdx)}
 										{#if rn}
 											<span
-												class="cell-note-pin cell-note-pin--range"
+												class="cell-note-pin"
 												role="button"
 												tabindex="0"
 												title="Multi-cell note #{rn.num} covers this cell"

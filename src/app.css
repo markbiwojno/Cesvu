@@ -142,20 +142,6 @@ tr.csv-row td.multi-sel {
 	background-color: #1e40af;
 	box-shadow: inset 0 0 0 1px #3b82f6;
 }
-/* Cell covered by a multi-cell note: amber underline. */
-tr.csv-row td.range-note-cell {
-	border-bottom: 2px solid #f59e0b;
-}
-
-/* Small note-number badge on the covered cells of a multi-cell note (the first cell keeps the full pin). */
-td.relative .cell-note-pin.cell-note-pin--range {
-	min-width: 12px;
-	height: 12px;
-	font-size: 8px;
-	background: #fde68a;
-	opacity: 0.85;
-}
-
 tr.selected-row td.selected-rownum,
 tr.selected-row td.selected-rownum:hover {
 	position: sticky;
