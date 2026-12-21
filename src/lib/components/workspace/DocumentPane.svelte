@@ -1055,7 +1055,35 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 		const a = multi.anchor;
 		if (!a) return;
 		const r = selectionToTsv(a, (csvData?.columns ?? []), sortedRows as unknown as Record<string, unknown>[], multiOrig);
+		if (multi.rowMode) {
+			const n = r.text ? r.text.split('\n').length : 0;
+			void copyText(r.text, r.truncated ? 'Copied the first ' + n.toLocaleString() + ' rows (copy limit)' : 'Copied ' + n.toLocaleString() + ' rows');
+			return;
+		}
 		void copyText(r.text, r.truncated ? 'Copied the first ' + r.cells.toLocaleString() + ' cells (copy limit)' : 'Copied ' + r.cells.toLocaleString() + ' cells');
+	}
+	/** Click on a row number: plain = select the row (and start a range), Shift = extend, Ctrl/Cmd = add/remove. */
+	function onRowNumClick(e: MouseEvent, absIdx: number, orig: number, row: Record<string, unknown>) {
+		e.stopPropagation();
+		const ref = { absIdx, orig };
+		const origAt = (i: number) => {
+			const r = sortedRows[i] as Record<string, unknown> | undefined;
+			return r ? multiOrig(r, i) : undefined;
+		};
+		if (e.shiftKey && multi.extendRows(ref, (csvData?.columns ?? []), origAt, '')) return;
+		if (e.ctrlKey || e.metaKey) {
+			multi.toggleRow(ref, (csvData?.columns ?? []), '');
+			return;
+		}
+		multi.setRowAnchor(ref);
+		selectRow(absIdx, row);
+	}
+	/** Right-click on a row number inside a row selection: offer Copy/Clear for the whole selection. */
+	function rowMenuMulti(orig: number): Partial<MenuTarget> {
+		if (multi.rowMode && multi.anchor && multi.hasRow(orig)) {
+			return { multi: { range: multi.anchor, count: multi.count, copy: copyMulti, clear: () => multi.clear() } };
+		}
+		return {};
 	}
 	/** Context-menu target for a cell; carries the multi-selection when the click is inside it. */
 	function cellMenuTarget(col: string, absIdx: number, orig: number, row: Record<string, unknown>, extra: Partial<MenuTarget> = {}): MenuTarget {
@@ -1083,8 +1111,8 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 				copyMulti();
 			}
 		};
-		window.addEventListener('keydown', onKey);
-		return () => window.removeEventListener('keydown', onKey);
+		window.addEventListener('keydown', onKey, true);
+		return () => window.removeEventListener('keydown', onKey, true);
 	});
 	// Clear the multi-selection when the table's rows or columns change underneath it.
 	$effect(() => {
@@ -3222,12 +3250,15 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 								: absIdx}
 							<tr
 								data-rowidx={absIdx}
-								class="border-b border-gray-100 dark:border-slate-900 hover:bg-gray-50 dark:hover:bg-slate-900/60 transition-colors cursor-pointer group csv-row {rowOrigIdx === selectedRowKey ? 'selected-row' : ''}"
+								class="border-b border-gray-100 dark:border-slate-900 hover:bg-gray-50 dark:hover:bg-slate-900/60 transition-colors cursor-pointer group csv-row {rowOrigIdx === selectedRowKey || multi.hasRow(rowOrigIdx) ? 'selected-row' : ''}"
 								onclick={() => selectRow(absIdx, row as Record<string, unknown>)}
 							>
 								<td
-									class="px-2 py-1.5 text-center text-gray-400 dark:text-gray-700 border-r border-gray-100 dark:border-slate-900 select-none group-hover:text-gray-600 dark:group-hover:text-gray-500 tabular-nums {rowOrigIdx === selectedRowKey ? 'selected-rownum' : ''}"
-									oncontextmenu={(e) => openMenu(e, { kind: 'row', rowIndex: absIdx, rowData: row as Record<string, unknown>, columns: csvData.columns })}
+									class="px-2 py-1.5 text-center text-gray-400 dark:text-gray-700 border-r border-gray-100 dark:border-slate-900 select-none group-hover:text-gray-600 dark:group-hover:text-gray-500 tabular-nums {rowOrigIdx === selectedRowKey || multi.hasRow(rowOrigIdx) ? 'selected-rownum' : ''}"
+									onclick={(e) => onRowNumClick(e, absIdx, rowOrigIdx, row as Record<string, unknown>)}
+									onmousedown={(e) => { if (e.shiftKey) e.preventDefault(); }}
+									title="Click to select the row. Shift+click another row number to select every row between. Ctrl+click adds or removes a row."
+									oncontextmenu={(e) => openMenu(e, { kind: 'row', ...rowMenuMulti(rowOrigIdx), rowIndex: absIdx, rowData: row as Record<string, unknown>, columns: csvData.columns })}
 								>
 									{rowOrigIdx + 1}
 								</td>
@@ -3287,7 +3318,7 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 
 			{#if multi.active}
 				<div class="flex-shrink-0 flex items-center justify-center gap-3 px-4 py-1.5 bg-blue-50 dark:bg-blue-950/40 border-t border-blue-200 dark:border-blue-900/60 text-xs text-blue-800 dark:text-blue-300" role="status">
-					<span><strong class="tabular-nums">{multi.count.toLocaleString()}</strong> cells selected</span>
+					<span>{#if multi.rowMode}<strong class="tabular-nums">{multi.rowCount.toLocaleString()}</strong> {multi.rowCount === 1 ? 'row' : 'rows'} selected{:else}<strong class="tabular-nums">{multi.count.toLocaleString()}</strong> cells selected{/if}</span>
 					<button type="button" onclick={copyMulti} class="px-2 py-0.5 rounded border border-blue-400 dark:border-blue-700 bg-white dark:bg-slate-900 hover:bg-blue-100 dark:hover:bg-slate-800">Copy</button>
 					<button type="button" onclick={() => multi.clear()} class="px-2 py-0.5 rounded border border-blue-400 dark:border-blue-700 bg-white dark:bg-slate-900 hover:bg-blue-100 dark:hover:bg-slate-800">Clear (Esc)</button>
 				</div>

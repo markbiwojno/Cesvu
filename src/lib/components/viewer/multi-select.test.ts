@@ -93,3 +93,46 @@ describe('multi-select from a note', () => {
 		expect(out.cells).toBe(3);
 	});
 });
+
+describe('multi-select by row number', () => {
+	it('click a row number then shift+click another selects every row between, all columns', () => {
+		const ms = createMultiSelect();
+		ms.setRowAnchor({ absIdx: 0, orig: 3 });
+		expect(ms.active).toBe(false);
+		expect(ms.extendRows({ absIdx: 2, orig: 1 }, columns, origAt, '')).toBe(true);
+		expect(ms.rowMode).toBe(true);
+		expect(ms.rowCount).toBe(3);
+		expect(ms.count).toBe(9);
+		expect(ms.hasRow(2)).toBe(true);
+		expect(ms.hasRow(0)).toBe(false);
+		const out = selectionToTsv(ms.anchor!, columns, rows, (r, i) => (r.__rowIdx__ as number) ?? i);
+		expect(out.text.split('\n')).toHaveLength(3);
+	});
+
+	it('works in reverse and starts from the last clicked cell when there is no row anchor', () => {
+		const ms = createMultiSelect();
+		ms.setAnchor({ col: 'B', absIdx: 3, orig: 0 });
+		expect(ms.extendRows({ absIdx: 1, orig: 2 }, columns, origAt, '')).toBe(true);
+		expect(ms.rowCount).toBe(3);
+	});
+
+	it('with no anchor, shift+click just becomes the anchor', () => {
+		const ms = createMultiSelect();
+		expect(ms.extendRows({ absIdx: 1, orig: 2 }, columns, origAt, '')).toBe(false);
+		expect(ms.active).toBe(false);
+	});
+
+	it('ctrl+click adds and removes separate rows', () => {
+		const ms = createMultiSelect();
+		ms.setRowAnchor({ absIdx: 0, orig: 3 });
+		ms.toggleRow({ absIdx: 3, orig: 0 }, columns, '');
+		expect(ms.rowCount).toBe(2);
+		expect(ms.hasRow(3)).toBe(true);
+		expect(ms.hasRow(0)).toBe(true);
+		expect(ms.hasRow(1)).toBe(false);
+		ms.toggleRow({ absIdx: 0, orig: 3 }, columns, '');
+		expect(ms.rowCount).toBe(1);
+		ms.clear();
+		expect(ms.rowMode).toBe(false);
+	});
+});

@@ -156,7 +156,8 @@ td.relative .cell-note-pin.cell-note-pin--range {
 	opacity: 0.85;
 }
 
-tr.selected-row td.selected-rownum {
+tr.selected-row td.selected-rownum,
+tr.selected-row td.selected-rownum:hover {
 	position: sticky;
 	left: 0;
 	z-index: 2;
@@ -165,7 +166,8 @@ tr.selected-row td.selected-rownum {
 	font-weight: 600;
 	box-shadow: none;
 }
-.dark tr.selected-row td.selected-rownum {
+.dark tr.selected-row td.selected-rownum,
+tr.selected-row td.selected-rownum:hover {
 	background-color: #facc15;
 	color: #422006;
 }
