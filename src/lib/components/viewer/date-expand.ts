@@ -48,17 +48,16 @@ export function toggleExpanded(
 }
 
 /**
- * What the right-click menu should COPY for a row: the full date-time for the expanded cell when
- * it is in this row, so Copy / Copy row match the screen. Undefined when nothing is expanded here.
+ * What the right-click menu should COPY for a row: the full date-time of EVERY date cell in it that
+ * hides a time, expanded on screen or not, so Copy / Copy row never lose the time. Undefined when
+ * the row has none.
  */
 export function copyOverridesFor(
-	expanded: ExpandedCell | null,
 	fullValues: Record<string, string>[] | undefined,
 	row: number
 ): Record<string, string> | undefined {
-	if (expanded === null || expanded.row !== row) return undefined;
-	const full = fullValueFor(fullValues, row, expanded.col);
-	return full === undefined ? undefined : { [expanded.col]: full };
+	const full = fullValues?.[row];
+	return full && Object.keys(full).length > 0 ? full : undefined;
 }
 
 /** The expanded state after a single click on a cell: any other cell collapses it. */

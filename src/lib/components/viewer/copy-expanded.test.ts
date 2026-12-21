@@ -26,20 +26,17 @@ const fullValues = [undefined as unknown as Record<string, string>, { When: '07/
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 describe('copyOverridesFor', () => {
-	it('returns the full value only for the expanded cell, in its own row', () => {
-		expect(copyOverridesFor({ row: 1, col: 'When' }, fullValues, 1)).toEqual({ When: '07/01/2027 04:00:00' });
+	it('returns the row\'s full date-times whether or not the cell is expanded', () => {
+		expect(copyOverridesFor(fullValues, 1)).toEqual({ When: '07/01/2027 04:00:00' });
 	});
-	it('returns nothing when nothing is expanded, or a different row is', () => {
-		expect(copyOverridesFor(null, fullValues, 1)).toBeUndefined();
-		expect(copyOverridesFor({ row: 1, col: 'When' }, fullValues, 2)).toBeUndefined();
-	});
-	it('returns nothing when the expanded cell has no full value', () => {
-		expect(copyOverridesFor({ row: 1, col: 'Name' }, fullValues, 1)).toBeUndefined();
-		expect(copyOverridesFor({ row: 1, col: 'When' }, undefined, 1)).toBeUndefined();
+	it('returns nothing for a row with no hidden times, or no full values at all', () => {
+		expect(copyOverridesFor(fullValues, 0)).toBeUndefined();
+		expect(copyOverridesFor(fullValues, 5)).toBeUndefined();
+		expect(copyOverridesFor(undefined, 1)).toBeUndefined();
 	});
 });
 
-describe('Copy and Copy row with an expanded date cell', () => {
+describe('Copy and Copy row with a date cell that hides its time', () => {
 	beforeEach(() => {
 		written.length = 0;
 	});

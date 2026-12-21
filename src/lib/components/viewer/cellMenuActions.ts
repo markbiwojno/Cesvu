@@ -20,6 +20,7 @@ import { workspace } from '$lib/stores/workspace.svelte.js';
 import { notesStore } from '$lib/stores/notesStore.svelte.js';
 import type { Filter } from '$lib/pipeline/filter.js';
 import type { RangeAnchor } from '$lib/stores/note-range.js';
+import { isGridText, tsvToHtml } from './multi-select-text.js';
 
 /**
  * What the user right-clicked. `kind` drives which menu items are enabled.
@@ -52,6 +53,10 @@ export interface MenuTarget {
 		range: RangeAnchor;
 		count: number;
 		copy: () => void;
+		/** Copy as plain text only (no HTML table). Offered for a single column of cells. */
+		copyPlain?: () => void;
+		/** True for a one-column cell selection (not a row selection). */
+		singleColumn?: boolean;
 		clear: () => void;
 	};
 }
@@ -76,10 +81,32 @@ export function addRangeNote(range: RangeAnchor): void {
  * execCommand('copy') fallback for older / insecure-context browsers. Shows a
  * toast on success. Returns true on success.
  */
-export async function copyText(text: string, toastMessage = 'Copied'): Promise<boolean> {
+export async function copyText(text: string, toastMessage = 'Copied', plainOnly = false): Promise<boolean> {
 	let ok = false;
+	// A grid (several lines / tab-separated cells) also goes out as an HTML table so spreadsheet apps
+	// paste one value per cell instead of guessing a separator (e.g. splitting on spaces). Plain-text
+	// targets still read text/plain, which is unchanged.
 	try {
-		if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+		if (
+			!plainOnly &&
+			isGridText(text) &&
+			typeof navigator !== 'undefined' &&
+			navigator.clipboard?.write &&
+			typeof ClipboardItem !== 'undefined'
+		) {
+			await navigator.clipboard.write([
+				new ClipboardItem({
+					'text/plain': new Blob([text], { type: 'text/plain' }),
+					'text/html': new Blob([tsvToHtml(text)], { type: 'text/html' })
+				})
+			]);
+			ok = true;
+		}
+	} catch {
+		ok = false;
+	}
+	try {
+		if (!ok && typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
 			await navigator.clipboard.writeText(text);
 			ok = true;
 		}

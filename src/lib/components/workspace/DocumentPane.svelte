@@ -1101,16 +1101,16 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 			void scrollRowIntoView(visualIdx, col, clamped);
 		});
 	});
-	function copyMulti() {
+	function copyMulti(plainOnly = false) {
 		const a = multi.anchor;
 		if (!a) return;
 		const r = selectionToTsv(a, (csvData?.columns ?? []), sortedRows as unknown as Record<string, unknown>[], multiOrig);
 		if (multi.rowMode) {
 			const n = r.text ? r.text.split('\n').length : 0;
-			void copyText(r.text, r.truncated ? 'Copied the first ' + n.toLocaleString() + ' rows (copy limit)' : 'Copied ' + n.toLocaleString() + ' rows');
+			void copyText(r.text, r.truncated ? 'Copied the first ' + n.toLocaleString() + ' rows (copy limit)' : 'Copied ' + n.toLocaleString() + ' rows', plainOnly);
 			return;
 		}
-		void copyText(r.text, r.truncated ? 'Copied the first ' + r.cells.toLocaleString() + ' cells (copy limit)' : 'Copied ' + r.cells.toLocaleString() + ' cells');
+		void copyText(r.text, r.truncated ? 'Copied the first ' + r.cells.toLocaleString() + ' cells (copy limit)' : 'Copied ' + r.cells.toLocaleString() + ' cells', plainOnly);
 	}
 	/** Click on a row number: plain = select the row (and start a range), Shift = extend, Ctrl/Cmd = add/remove. */
 	function onRowNumClick(e: MouseEvent, absIdx: number, orig: number, row: Record<string, unknown>) {
@@ -1131,7 +1131,7 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 	/** Right-click on a row number inside a row selection: offer Copy/Clear for the whole selection. */
 	function rowMenuMulti(orig: number): Partial<MenuTarget> {
 		if (multi.rowMode && multi.anchor && multi.hasRow(orig)) {
-			return { multi: { range: multi.anchor, count: multi.count, copy: copyMulti, clear: () => multi.clear() } };
+			return { multi: { range: multi.anchor, count: multi.count, copy: () => copyMulti(), copyPlain: () => copyMulti(true), singleColumn: !multi.rowMode && multi.anchor.cols.length === 1, clear: () => multi.clear() } };
 		}
 		return {};
 	}
@@ -1139,7 +1139,7 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 	function cellMenuTarget(col: string, absIdx: number, orig: number, row: Record<string, unknown>, extra: Partial<MenuTarget> = {}): MenuTarget {
 		const base: MenuTarget = { kind: 'cell', column: col, value: row[col], rowIndex: absIdx, rowData: row, columns: (csvData?.columns ?? []), ...extra };
 		if (multi.active && multi.anchor && multi.has(col, orig)) {
-			return { ...base, multi: { range: multi.anchor, count: multi.count, copy: copyMulti, clear: () => multi.clear() } };
+			return { ...base, multi: { range: multi.anchor, count: multi.count, copy: () => copyMulti(), copyPlain: () => copyMulti(true), singleColumn: !multi.rowMode && multi.anchor.cols.length === 1, clear: () => multi.clear() } };
 		}
 		if (multi.active) multi.clear();
 		return base;
@@ -3362,7 +3362,7 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 			{#if multi.active}
 				<div class="flex-shrink-0 flex items-center justify-center gap-3 px-4 py-1.5 bg-blue-50 dark:bg-blue-950/40 border-t border-blue-200 dark:border-blue-900/60 text-xs text-blue-800 dark:text-blue-300" role="status">
 					<span>{#if multi.rowMode}<strong class="tabular-nums">{multi.rowCount.toLocaleString()}</strong> {multi.rowCount === 1 ? 'row' : 'rows'} selected{:else}<strong class="tabular-nums">{multi.count.toLocaleString()}</strong> cells selected{/if}</span>
-					<button type="button" onclick={copyMulti} class="px-2 py-0.5 rounded border border-blue-400 dark:border-blue-700 bg-white dark:bg-slate-900 hover:bg-blue-100 dark:hover:bg-slate-800">Copy</button>
+					<button type="button" onclick={() => copyMulti()} class="px-2 py-0.5 rounded border border-blue-400 dark:border-blue-700 bg-white dark:bg-slate-900 hover:bg-blue-100 dark:hover:bg-slate-800">Copy</button>
 					<button type="button" onclick={() => multi.clear()} class="px-2 py-0.5 rounded border border-blue-400 dark:border-blue-700 bg-white dark:bg-slate-900 hover:bg-blue-100 dark:hover:bg-slate-800">Clear (Esc)</button>
 				</div>
 			{/if}

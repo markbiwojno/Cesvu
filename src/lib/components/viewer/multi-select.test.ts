@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { createMultiSelect } from './multi-select.svelte.js';
-import { selectionToTsv } from './multi-select-text.js';
+import { selectionToTsv, tsvToHtml, isGridText } from './multi-select-text.js';
 
 const columns = ['A', 'B', 'C'];
 // display order is reversed vs original order, to prove selection is keyed by original index
@@ -134,5 +134,46 @@ describe('multi-select by row number', () => {
 		expect(ms.rowCount).toBe(1);
 		ms.clear();
 		expect(ms.rowMode).toBe(false);
+	});
+});
+
+const TABLE = '<table cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse">';
+const TD = '<td style="padding:0;white-space:nowrap">';
+
+describe('clipboard HTML table', () => {
+	it('has no whitespace between tags and no wrapper markup', () => {
+		const h = tsvToHtml('a\tb\nc\td');
+		expect(h).not.toMatch(/>\s+</);
+		expect(h).not.toMatch(/<(html|head|style|meta|p|br)/);
+	});
+	it('puts one value in each td, one tr per line, and escapes markup', () => {
+		expect(tsvToHtml('624 North Shirk Rd\nA & B\t<x>')).toBe(
+			TABLE + '<tr>' + TD + '624 North Shirk Rd</td></tr><tr>' + TD + 'A &amp; B</td>' + TD + '&lt;x&gt;</td></tr></table>'
+		);
+	});
+	it('keeps blank cells', () => {
+		expect(tsvToHtml('a\t\tc')).toBe(TABLE + '<tr>' + TD + 'a</td>' + TD + '</td>' + TD + 'c</td></tr></table>');
+	});
+	it('only treats a tab-less multi-line column as an HTML grid', () => {
+		expect(isGridText('624 North Shirk Rd')).toBe(false);
+		expect(isGridText('a\nb')).toBe(true);
+		expect(isGridText('a\tb')).toBe(false);
+		expect(isGridText('a\tb\nc\td')).toBe(false);
+	});
+});
+
+describe('selectionToTsv with full date-times', () => {
+	it('uses the full text by original row index, and leaves other cells alone', () => {
+		const sel = {
+			kind: 'range',
+			sheet: '',
+			cols: [
+				{ column: 'A', runs: [[0, 3]] },
+				{ column: 'B', runs: [[0, 3]] }
+			]
+		} as Parameters<typeof selectionToTsv>[0];
+		const full: (Record<string, string> | undefined)[] = [{ B: '03/19/2028 20:08:02' }, undefined, undefined, { A: 'full-a3' }];
+		const r = selectionToTsv(sel, columns, rows, (row) => row.__rowIdx__ as number, full);
+		expect(r.text.split('\n')).toEqual(['full-a3\tb3', 'a2\tb2', 'a1\tb 1', 'a0\t03/19/2028 20:08:02']);
 	});
 });

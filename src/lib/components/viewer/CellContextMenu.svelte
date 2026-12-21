@@ -61,7 +61,12 @@
 	const multiGroups = $derived<Item[][]>(
 		multi
 			? [
-					[{ label: `Copy ${multi.count.toLocaleString()} cells`, enabled: true, run: () => multi.copy() }],
+					[
+						{ label: `Copy ${multi.count.toLocaleString()} cells`, enabled: true, run: () => multi.copy() },
+						...(multi.singleColumn && multi.copyPlain
+							? [{ label: `Copy ${multi.count.toLocaleString()} cells unformatted`, enabled: true, run: () => multi.copyPlain?.() }]
+							: [])
+					],
 					[
 						{
 							label:
