@@ -30,7 +30,7 @@ import { tick, untrack } from 'svelte';
 	import { copyText, type MenuTarget } from './cellMenuActions.js';
 	import { createMultiSelect } from '$lib/components/viewer/multi-select.svelte.js';
 	import { selectionToTsv } from '$lib/components/viewer/multi-select-text.js';
-	import { rangeContains, pinCellOf, rangeNoteAt, rangeRowUnion, type RangeAnchor } from '$lib/stores/note-range.js';
+	import { rangeContains, rangeFirstCell, pinCellOf, rangeNoteAt, rangeRowUnion, type RangeAnchor } from '$lib/stores/note-range.js';
 	import { rowRunsActiveFilter } from '$lib/pipeline/filter.js';
 
 	import type { ColumnProfile } from '$lib/types.js';
@@ -184,7 +184,41 @@ import { evaluate as evalFilterTree, describeFilter } from '$lib/pipeline/filter
 		// Always show just the rows this note touches (any column).
 		const runs = rangeRowUnion(r);
 		if (runs.length) workspace.setActiveFilter(rowRunsActiveFilter(runs));
+		const first = rangeFirstCell(r);
+		if (first) armRangeSelect(first);
 		workspace.clearSelectRange();
+	});
+	/** First covered cell of a just-clicked multi-cell note, waiting for the filtered rows to land. */
+	let pendingRangeSelect = $state.raw<{ column: string; row: number } | null>(null);
+	let pendingRangeTimer: ReturnType<typeof setTimeout> | null = null;
+	function armRangeSelect(first: { column: string; row: number }) {
+		pendingRangeSelect = first;
+		if (pendingRangeTimer) clearTimeout(pendingRangeTimer);
+		pendingRangeTimer = setTimeout(() => { pendingRangeSelect = null; pendingRangeTimer = null; }, 4000);
+	}
+	/** Select the note's first covered cell (same as a single-cell note jump): Row Details, the row
+	 *  highlight and the Row box all follow it, and the row is scrolled into view. */
+	$effect(() => {
+		const want = pendingRangeSelect;
+		if (!want) return;
+		const visualIdx = sortedRows.findIndex((r) => (r as Record<string, unknown>).__rowIdx__ === want.row);
+		if (visualIdx === -1) return; // re-runs when the filtered rows arrive
+		const row = sortedRows[visualIdx] as Record<string, unknown>;
+		const col = want.column;
+		const clamped = Math.min(
+			Math.max(0, visualIdx - OVERSCAN),
+			Math.max(0, totalBuffered - RENDER_SIZE)
+		);
+		untrack(() => {
+			pendingRangeSelect = null;
+			if (pendingRangeTimer) { clearTimeout(pendingRangeTimer); pendingRangeTimer = null; }
+			selectCell(col, visualIdx, row[col], row);
+			programmaticWindowStart = clamped;
+			windowStart = clamped;
+			lockedScrollTop = rowIndexToScrollTop(visualIdx);
+			scrollLockUntil = performance.now() + SCROLL_LOCK_MS;
+			void scrollRowIntoView(visualIdx, col, clamped);
+		});
 	});
 	function copyMulti() {
 		const a = multi.anchor;
