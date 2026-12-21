@@ -33,6 +33,9 @@ import type { DocumentAnnotation, PdfPinPosition } from '$lib/schema.js';
 import { getDocument, updateDocument } from '$lib/stores/contract-store.svelte.js';
 import { newId } from '$lib/utils/id.js';
 import { DEFAULT_AUTHOR } from '$lib/stores/note-default-author.js';
+import { rangeContains, rangesIntersect, subtractRange, type RangeAnchor } from '$lib/stores/note-range.js';
+
+export type { RangeAnchor } from '$lib/stores/note-range.js';
 
 
 /** Cell-anchor payload. `rowIndex = -1` means the whole column. */
@@ -40,7 +43,7 @@ export type CellAnchor = { kind: 'cell'; sheet: string; column: string; rowIndex
 /** Prose-anchor payload. `offset` is a character offset into the document text. */
 export type ProseAnchor = { kind: 'prose'; offset: number; pdf?: PdfPinPosition };
 /** Discriminated union over both kinds. */
-export type NoteAnchor = ProseAnchor | CellAnchor;
+export type NoteAnchor = ProseAnchor | CellAnchor | RangeAnchor;
 
 /** A note as used by the UI. The structured `anchor` carries the location
  *  (prose offset or cell coordinate) regardless of which surface rendered
@@ -122,6 +125,9 @@ function toAnnotation(n: Note): DocumentAnnotation {
 	let anchorId: string;
 	if (n.anchor.kind === 'prose') {
 		anchorId = String(n.anchor.offset);
+	} else if (n.anchor.kind === 'range') {
+		// Opaque legacy id for old readers; the structured `anchor` carries the real data.
+		anchorId = `range://${encodeURIComponent(n.anchor.sheet)}/${n.anchor.cols.length}`;
 	} else {
 		const { sheet, column, rowIndex } = n.anchor;
 		anchorId = `cell://${encodeURIComponent(sheet)}/${encodeURIComponent(column)}/${rowIndex}`;
@@ -391,6 +397,51 @@ function notesForColumn(sheet: string, column: string): Note[] {
 	);
 }
 
+/** Add ONE note covering many cells (multi-select). Body starts empty. */
+function addNoteForRange(range: RangeAnchor, body = ''): Note {
+	const note: Note = {
+		id: newId('note'),
+		anchor: range,
+		author: getStoredAuthorName(),
+		body,
+		createdAt: Date.now()
+	};
+	insertSorted(note);
+	persist();
+	return note;
+}
+
+/** Notes (single-cell or range) that touch at least one selected cell. */
+function notesTouchingRange(sel: RangeAnchor): Note[] {
+	return notes.filter((n) => {
+		const a = n.anchor;
+		if (a.kind === 'range') return rangesIntersect(a, sel);
+		if (a.kind !== 'cell' || a.rowIndex < 0) return false;
+		return rangeContains(sel, a.sheet, a.column, a.rowIndex);
+	});
+}
+
+/**
+ * REPLACE the annotation on every selected cell with ONE new note: the selected cells are taken
+ * out of any note that covers them (single-cell notes on them are deleted, range notes are
+ * shrunk or split, emptied ones removed), then a single range note is added for the selection.
+ * Notes keep their ids/bodies for the cells outside the selection.
+ */
+function replaceNotesForRange(sel: RangeAnchor, body = ''): Note {
+	const next: Note[] = [];
+	for (const n of notes) {
+		const a = n.anchor;
+		if (a.kind === 'range') {
+			const rest = subtractRange(a, sel);
+			if (rest) next.push(rest === a ? n : { ...n, anchor: rest });
+		} else if (a.kind === 'cell' && a.rowIndex >= 0 && rangeContains(sel, a.sheet, a.column, a.rowIndex)) {
+			continue;
+		} else next.push(n);
+	}
+	notes = next;
+	return addNoteForRange(sel, body);
+}
+
 /** Replace a note's body (edit). No-op if the id is unknown. */
 function updateNote(id: string, body: string) {
 	notes = notes.map((n) => (n.id === id ? { ...n, body } : n));
@@ -432,6 +483,9 @@ export const notesStore = {
 	bindDocument,
 	addNote,
 	addNoteForCell,
+	addNoteForRange,
+	replaceNotesForRange,
+	notesTouchingRange,
 	notesForCell,
 	notesForColumn,
 	updateNote,

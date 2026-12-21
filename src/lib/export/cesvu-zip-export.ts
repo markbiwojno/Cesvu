@@ -129,6 +129,11 @@ const NoteAnchorSchema = z.union([
 		sheet: z.string(),
 		column: z.string(),
 		rowIndex: z.number()
+	}),
+	z.object({
+		kind: z.literal('range'),
+		sheet: z.string(),
+		cols: z.array(z.object({ column: z.string(), runs: z.array(z.tuple([z.number(), z.number()])) }))
 	})
 ]);
 

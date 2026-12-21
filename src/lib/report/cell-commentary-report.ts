@@ -13,7 +13,8 @@
  * before handing off to the Worker purely for the PDF draw/save step.
  */
 
-import type { Note, CellAnchor } from '$lib/stores/notesStore.svelte.js';
+import type { Note, CellAnchor, RangeAnchor } from '$lib/stores/notesStore.svelte.js';
+import { describeRange, rangeFirstCell } from '$lib/stores/note-range.js';
 import type { Sheet } from '$lib/data/workbook.js';
 import type { ReportTableSection, ReportLine, CommentBlock } from './pdf-writer.js';
 import { DEFAULT_AUTHOR } from '$lib/stores/note-default-author.js';
@@ -64,11 +65,26 @@ export function buildCellCommentaryRows(
 	const sheetByName = new Map(sheets.map((s) => [s.name, s]));
 
 	const cellNotes = notes.filter(
-		(n): n is Note & { anchor: CellAnchor } =>
-			n.anchor.kind === 'cell' && (sheetFilter === null || n.anchor.sheet === sheetFilter)
+		(n): n is Note & { anchor: CellAnchor | RangeAnchor } =>
+			(n.anchor.kind === 'cell' || n.anchor.kind === 'range') && (sheetFilter === null || n.anchor.sheet === sheetFilter)
 	);
 
 	const rows: CellCommentaryRow[] = cellNotes.map((n) => {
+		if (n.anchor.kind === 'range') {
+			// ONE row per multi-cell note: the columns, the first row, and the range as the cell text.
+			const first = rangeFirstCell(n.anchor);
+			const firstRow = first ? first.row : 0;
+			return {
+				sheet: n.anchor.sheet,
+				column: n.anchor.cols.map((c) => c.column).join(', '),
+				rowIndex: firstRow,
+				rowNumber: firstRow + 1,
+				cellContent: describeRange(n.anchor),
+				noteBody: n.body,
+				author: n.author,
+				createdAt: n.createdAt
+			};
+		}
 		const { sheet, column, rowIndex } = n.anchor;
 		const isColumnLevel = rowIndex === -1;
 		const sourceSheet = sheetByName.get(sheet);
@@ -128,7 +144,7 @@ function sheetPositions(sheets: Sheet[]) {
 export function sheetsWithCellNotes(notes: Note[]): string[] {
 	const names = new Set<string>();
 	for (const n of notes) {
-		if (n.anchor.kind === 'cell') names.add(n.anchor.sheet);
+		if (n.anchor.kind === 'cell' || n.anchor.kind === 'range') names.add(n.anchor.sheet);
 	}
 	return [...names];
 }

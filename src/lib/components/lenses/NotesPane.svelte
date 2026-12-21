@@ -28,6 +28,7 @@
 	 */
 	import { workspace } from '$lib/stores/workspace.svelte.js';
 	import { notesStore, type Note } from '$lib/stores/notesStore.svelte.js';
+	import { describeRange } from '$lib/stores/note-range.js';
 
 	/**
 	 * True when the active file is a PDF — the only file type where the
@@ -86,7 +87,7 @@
 	 *   cell:  "Sheet1 · LicenseNo · row 42" (column-tinted chip)
 	 *   column-level (rowIndex = -1): "Sheet1 · LicenseNo" (the whole column)
 	 */
-	function anchorChip(note: Note): { kind: 'prose' | 'cell'; text: string; column: string | null } {
+	function anchorChip(note: Note): { kind: 'prose' | 'cell' | 'range'; text: string; column: string | null } {
 		if (note.anchor.kind === 'cell') {
 			const col = note.anchor.column;
 			const row = note.anchor.rowIndex;
@@ -98,6 +99,10 @@
 						: `${note.anchor.sheet || '(no sheet)'} · ${col} · row ${row + 1}`,
 				column: col
 			};
+		}
+		if (note.anchor.kind === 'range') {
+			const first = note.anchor.cols[0]?.column ?? null;
+			return { kind: 'range', text: `${note.anchor.sheet || '(no sheet)'} · ${describeRange(note.anchor)}`, column: first };
 		}
 		// prose — produce a short text excerpt. The contract viewer's pin
 		// rendering already knows the surrounding text; here we just show
@@ -121,6 +126,10 @@
 				note.anchor.column,
 				note.anchor.rowIndex
 			);
+		} else if (note.anchor.kind === 'range') {
+			// The viewer selects every covered cell AND filters to the rows the note touches, so the
+			// first covered row is already at the top - no scroll request (it would clear the filter).
+			workspace.requestSelectRange(note.anchor);
 		} else {
 			workspace.requestScrollToNote(note.id);
 		}
@@ -244,7 +253,7 @@
 					     changes per anchor kind. Click the bubble (above) to jump to the
 					     matching location. -->
 				<div class="flex items-center gap-1.5 text-[10px] min-w-0">
-						{#if chip.kind === 'cell'}
+						{#if chip.kind === 'cell' || chip.kind === 'range'}
 							<!-- Cell-anchored: "Sheet · column · row N" with the column name
 							     tinted (sky-300, matching the column-badge color used in the
 							     table viewers' profile badges). `min-w-0 max-w-full` lets the
@@ -252,11 +261,21 @@
 							     column name (e.g. a header-less CSV) instead of running off. -->
 							<span
 								class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded
-									bg-sky-100 dark:bg-sky-950/60 border border-sky-300 dark:border-sky-900 text-sky-700 dark:text-sky-300
+									{chip.kind === 'range' ? 'bg-violet-100 dark:bg-violet-950/60 border border-violet-300 dark:border-violet-900 text-violet-700 dark:text-violet-300' : 'bg-sky-100 dark:bg-sky-950/60 border border-sky-300 dark:border-sky-900 text-sky-700 dark:text-sky-300'}
 									font-mono tabular-nums min-w-0 max-w-full"
-								title={chip.text}
+								title={chip.kind === 'range' ? `Note on multiple cells — ${chip.text}` : chip.text}
 							>
-								<span class="text-sky-600 dark:text-sky-500 flex-shrink-0">▦</span>
+								{#if chip.kind === 'range'}
+									<!-- Multi-cell icon: a 2×2 grid of small cells -->
+									<svg class="flex-shrink-0 text-violet-600 dark:text-violet-400" width="11" height="11" viewBox="0 0 12 12" fill="currentColor" aria-label="Note on multiple cells" role="img">
+										<rect x="0.5" y="0.5" width="4.5" height="4.5" rx="0.8" />
+										<rect x="7" y="0.5" width="4.5" height="4.5" rx="0.8" />
+										<rect x="0.5" y="7" width="4.5" height="4.5" rx="0.8" />
+										<rect x="7" y="7" width="4.5" height="4.5" rx="0.8" />
+									</svg>
+								{:else}
+									<span class="text-sky-600 dark:text-sky-500 flex-shrink-0">▦</span>
+								{/if}
 								<span class="truncate">{chip.text}</span>
 							</span>
 						{:else}

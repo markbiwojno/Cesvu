@@ -17,8 +17,12 @@
 	import PdfViewer from '$lib/components/viewer/PdfViewer.svelte';
 
 	import CellContextMenu from '$lib/components/viewer/CellContextMenu.svelte';
-	import type { MenuTarget } from '$lib/components/viewer/cellMenuActions.js';
+	import { copyText, type MenuTarget } from '$lib/components/viewer/cellMenuActions.js';
 	import CopyRowsButton from '$lib/components/viewer/CopyRowsButton.svelte';
+	import { createMultiSelect } from '$lib/components/viewer/multi-select.svelte.js';
+	import { selectionToTsv } from '$lib/components/viewer/multi-select-text.js';
+	import { rangeContains, pinCellOf, rangeNoteAt, rangeRowUnion } from '$lib/stores/note-range.js';
+	import { rowRunsActiveFilter } from '$lib/pipeline/filter.js';
 	import ClauseSplitter from '$lib/components/lenses/ClauseSplitter.svelte';
 	import ClauseHighlighter from '$lib/components/lenses/ClauseHighlighter.svelte';
 	import DocumentHighlighter from '$lib/components/lenses/DocumentHighlighter.svelte';
@@ -105,7 +109,7 @@
 
 	import type { FilterLeaf, FilterOp } from '$lib/pipeline/filter.js';
 	import { countMatches, describeFilter, FILTER_DEBOUNCE_MS } from '$lib/pipeline/filter.js';
-	import { compileFilter, requiredRawNeedle } from '$lib/pipeline/filter-fast.js';
+	import { compileFilter, requiredRawNeedle, requiredRowRuns } from '$lib/pipeline/filter-fast.js';
 	import { buildCsvIndex, readRowBlock, readRowRange, nextWindow, LOAD_MORE_ROWS, ROW_BLOCK_HALF } from '$lib/parsers/csv-index.js';
 	import type { CsvIndex, RowBlock } from '$lib/parsers/csv-index.js';
 	import { resolveNoteJump } from '$lib/parsers/note-jump.js';
@@ -465,6 +469,7 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 			return c ? [c] : [];
 		}
 		if ('or' in tree) return []; // OR not representable in the AND-only bar
+		if ((tree as FilterLeaf).op === 'rows') return []; // row-set filter: shown read-only
 		const c = leafToCondition(tree as FilterLeaf, false);
 		return c ? [c] : [];
 	}
@@ -1013,6 +1018,81 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 		menu = null;
 	}
 
+	// ============================================================
+	// Multi-cell selection (click + Shift+click) — see viewer/multi-select.svelte.ts
+	// ============================================================
+	const multi = createMultiSelect();
+	function multiOrig(row: Record<string, unknown>, position: number): number {
+		return typeof row.__rowIdx__ === 'number' ? row.__rowIdx__ : position;
+	}
+	function onCellClick(e: MouseEvent, col: string, absIdx: number, orig: number, row: Record<string, unknown>) {
+		const ref = { col, absIdx, orig };
+		const origAt = (i: number) => {
+			const r = sortedRows[i] as Record<string, unknown> | undefined;
+			return r ? multiOrig(r, i) : undefined;
+		};
+		if (e.shiftKey && multi.extend(ref, (csvData?.columns ?? []), origAt, '')) return;
+		multi.setAnchor(ref);
+		selectCell(col, absIdx, row[col], row);
+		// A plain click on a cell covered by a multi-cell note opens that note. A cell that has its own
+		// single-cell note keeps that pin as the way in.
+		if (!cellNoteFirstId.has(`${col}\0${orig}`)) {
+			const rn = rangeNoteAt(notesStore.notes, '', col, orig);
+			if (rn) onPinClick(rn.id);
+		}
+	}
+	/** Notes-pane click on a multi-cell note: load its cells as this grid's selection. */
+	$effect(() => {
+		const r = workspace.selectRange;
+		if (!r || r.sheet !== '') return;
+		multi.setFromRange(r, (csvData?.columns ?? []));
+		// Always show just the rows this note touches (any column).
+		const runs = rangeRowUnion(r);
+		if (runs.length) workspace.setActiveFilter(rowRunsActiveFilter(runs));
+		workspace.clearSelectRange();
+	});
+	function copyMulti() {
+		const a = multi.anchor;
+		if (!a) return;
+		const r = selectionToTsv(a, (csvData?.columns ?? []), sortedRows as unknown as Record<string, unknown>[], multiOrig);
+		void copyText(r.text, r.truncated ? 'Copied the first ' + r.cells.toLocaleString() + ' cells (copy limit)' : 'Copied ' + r.cells.toLocaleString() + ' cells');
+	}
+	/** Context-menu target for a cell; carries the multi-selection when the click is inside it. */
+	function cellMenuTarget(col: string, absIdx: number, orig: number, row: Record<string, unknown>, extra: Partial<MenuTarget> = {}): MenuTarget {
+		const base: MenuTarget = { kind: 'cell', column: col, value: row[col], rowIndex: absIdx, rowData: row, columns: (csvData?.columns ?? []), ...extra };
+		if (multi.active && multi.anchor && multi.has(col, orig)) {
+			return { ...base, multi: { range: multi.anchor, count: multi.count, copy: copyMulti, clear: () => multi.clear() } };
+		}
+		if (multi.active) multi.clear();
+		return base;
+	}
+	const rangeNotes = $derived(notesStore.notes.filter((n) => n.anchor.kind === 'range'));
+	/** True when the cell is covered by a multi-cell note (drawn with an amber underline). */
+	function inRangeNote(col: string, orig: number): boolean {
+		for (const n of rangeNotes) {
+			if (n.anchor.kind === 'range' && rangeContains(n.anchor, '', col, orig)) return true;
+		}
+		return false;
+	}
+	$effect(() => {
+		if (!multi.active) return;
+		const onKey = (e: KeyboardEvent) => {
+			if (e.key === 'Escape') multi.clear();
+			else if ((e.key === 'c' || e.key === 'C') && (e.ctrlKey || e.metaKey) && !(window.getSelection()?.toString())) {
+				e.preventDefault();
+				copyMulti();
+			}
+		};
+		window.addEventListener('keydown', onKey);
+		return () => window.removeEventListener('keydown', onKey);
+	});
+	// Clear the multi-selection when the table's rows or columns change underneath it.
+	$effect(() => {
+		void (csvData?.columns ?? []);
+		untrack(() => multi.clear());
+	});
+
+
 
 	// ============================================================
 	// Text selection handler
@@ -1193,6 +1273,7 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 					signal,
 					maxResults: MAX_FILTER_RESULT_ROWS,
 					requiredText: requiredRawNeedle(tree, ix.delimiter),
+					rowRuns: requiredRowRuns(tree),
 					onProgress: (done, total) => onProgress(total === 0 ? 1 : done / total)
 				})
 			);
@@ -1420,9 +1501,9 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 	const cellNoteCounts = $derived.by<Map<string, number>>(() => {
 		const out = new Map<string, number>();
 		for (const n of notesStore.notes) {
-			if (n.anchor.kind !== 'cell') continue;
-			if (n.anchor.rowIndex < 0) continue; // column-level notes render in the header
-			const key = `${n.anchor.column}\0${n.anchor.rowIndex}`;
+			const pc = pinCellOf(n.anchor);
+			if (!pc) continue;
+			const key = `${pc.column}\0${pc.row}`;
 			out.set(key, (out.get(key) ?? 0) + 1);
 		}
 		return out;
@@ -1452,9 +1533,9 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 	const cellNoteFirstId = $derived.by<Map<string, string>>(() => {
 		const out = new Map<string, string>();
 		for (const n of notesStore.notes) {
-			if (n.anchor.kind !== 'cell') continue;
-			if (n.anchor.rowIndex < 0) continue;
-			const key = `${n.anchor.column}\0${n.anchor.rowIndex}`;
+			const pc = pinCellOf(n.anchor);
+			if (!pc) continue;
+			const key = `${pc.column}\0${pc.row}`;
 			if (!out.has(key)) out.set(key, n.id); // first wins
 		}
 		return out;
@@ -1485,9 +1566,9 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 	const cellNotePaneNumber = $derived.by<Map<string, number>>(() => {
 		const out = new Map<string, number>();
 		notesStore.notes.forEach((n, i) => {
-			if (n.anchor.kind !== 'cell') return;
-			if (n.anchor.rowIndex < 0) return;
-			const key = `${n.anchor.column}\0${n.anchor.rowIndex}`;
+			const pc = pinCellOf(n.anchor);
+			if (!pc) return;
+			const key = `${pc.column}\0${pc.row}`;
 			if (!out.has(key)) out.set(key, i + 1); // first wins
 		});
 		return out;
@@ -3154,9 +3235,10 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 									{@const cellNotes = cellNoteCounts.get(`${col}\0${rowOrigIdx}`) ?? 0}
 									{@const isHighlightedCell = highlightKey === `${col}\0${absIdx}`}
 									<td
-										class="px-3 py-1.5 text-gray-700 dark:text-gray-300 whitespace-nowrap {selectedColumn === col ? 'bg-blue-50 dark:bg-blue-950/20' : ''} {isHighlightedCell ? 'cell-highlight' : ''} relative"
-										onclick={(e) => { e.stopPropagation(); selectCell(col, absIdx, (row as Record<string, unknown>)[col], row as Record<string, unknown>); }}
-										oncontextmenu={(e) => openMenu(e, { kind: 'cell', column: col, value: (row as Record<string, unknown>)[col], rowIndex: absIdx, rowData: row as Record<string, unknown>, columns: csvData.columns })}
+										class="px-3 py-1.5 text-gray-700 dark:text-gray-300 whitespace-nowrap {selectedColumn === col ? 'bg-blue-50 dark:bg-blue-950/20' : ''} {isHighlightedCell ? 'cell-highlight' : ''} {multi.has(col, rowOrigIdx) ? 'multi-sel' : ''} {rangeNotes.length > 0 && inRangeNote(col, rowOrigIdx) ? 'range-note-cell' : ''} relative"
+										onclick={(e) => { e.stopPropagation(); onCellClick(e, col, absIdx, rowOrigIdx, row as Record<string, unknown>); }}
+										onmousedown={(e) => { if (e.shiftKey) e.preventDefault(); }}
+										oncontextmenu={(e) => openMenu(e, cellMenuTarget(col, absIdx, rowOrigIdx, row as Record<string, unknown>))}
 									>
 										{(row as Record<string, unknown>)[col] ?? ''}
 										{#if showCellPins && cellNotes > 0}
@@ -3174,6 +3256,20 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 												>{cellPaneNum}</span>
 											{/if}
 										{/if}
+										{#if showCellPins && cellNotes === 0 && rangeNotes.length > 0}
+											{@const rn = rangeNoteAt(notesStore.notes, '', col, rowOrigIdx)}
+										{#if rn}
+											<span
+												class="cell-note-pin cell-note-pin--range"
+												role="button"
+												tabindex="0"
+												title="Multi-cell note #{rn.num} covers this cell"
+												aria-label="Open multi-cell note {rn.num}"
+												onclick={(e) => { e.stopPropagation(); onPinClick(rn.id); }}
+												onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPinClick(rn.id); } }}
+											>{rn.num}</span>
+										{/if}
+										{/if}
 									</td>
 								{/each}
 							</tr>
@@ -3188,6 +3284,14 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 					</tbody>
 				</table>
 			</div>
+
+			{#if multi.active}
+				<div class="flex-shrink-0 flex items-center justify-center gap-3 px-4 py-1.5 bg-blue-50 dark:bg-blue-950/40 border-t border-blue-200 dark:border-blue-900/60 text-xs text-blue-800 dark:text-blue-300" role="status">
+					<span><strong class="tabular-nums">{multi.count.toLocaleString()}</strong> cells selected</span>
+					<button type="button" onclick={copyMulti} class="px-2 py-0.5 rounded border border-blue-400 dark:border-blue-700 bg-white dark:bg-slate-900 hover:bg-blue-100 dark:hover:bg-slate-800">Copy</button>
+					<button type="button" onclick={() => multi.clear()} class="px-2 py-0.5 rounded border border-blue-400 dark:border-blue-700 bg-white dark:bg-slate-900 hover:bg-blue-100 dark:hover:bg-slate-800">Clear (Esc)</button>
+				</div>
+			{/if}
 
 			<!-- Load more rows — a fixed footer (always present while rows remain) so the scroll container's
 			     geometry never changes when the user reaches the end of the loaded rows. -->

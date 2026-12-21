@@ -8,7 +8,7 @@
  * value matcher (numbers, Excel date serials, dates) only runs when the query itself looks like a
  * number or a date — otherwise it can never match anything the string test missed.
  */
-import { evaluate } from './filter.js';
+import { evaluate, parseRowRuns } from './filter.js';
 import type { Filter, FilterLeaf, LeafMatchFn } from './filter.js';
 import { parseCellDate } from './valueMatch.js';
 
@@ -108,6 +108,23 @@ export function compileFilter(filter: Filter, opts: CompileOptions = {}): RowPre
 		}
 	}
 	return (row) => evaluate(leaf, row, opts.matchFn);
+}
+
+/**
+ * Original-row ranges outside of which NO row can match (a row-set leaf, alone or inside an AND),
+ * or null. Lets a big-file filter skip whole pieces of the file unparsed.
+ */
+export function requiredRowRuns(filter: Filter): [number, number][] | null {
+	if ('and' in filter) {
+		for (const f of filter.and) {
+			const r = requiredRowRuns(f);
+			if (r) return r;
+		}
+		return null;
+	}
+	if ('or' in filter || 'not' in filter) return null;
+	const leaf = filter as FilterLeaf;
+	return leaf.op === 'rows' ? parseRowRuns(leaf.value) : null;
 }
 
 /**

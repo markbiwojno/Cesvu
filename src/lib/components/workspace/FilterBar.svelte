@@ -274,6 +274,7 @@
 			return c ? [c] : [];
 		}
 		if ('or' in tree) return []; // OR not representable
+		if ((tree as FilterLeaf).op === 'rows') return []; // row-set filter: shown read-only
 		const c = leafToCondition(tree as FilterLeaf, false);
 		return c ? [c] : [];
 	}

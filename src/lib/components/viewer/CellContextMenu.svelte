@@ -26,8 +26,10 @@
 		excludeValue,
 		showDuplicates,
 		addCellNote,
+		addRangeNote,
 		analyzeColumn
 	} from './cellMenuActions.js';
+	import { notesStore } from '$lib/stores/notesStore.svelte.js';
 
 
 	interface Props {
@@ -53,7 +55,28 @@
 		enabled: boolean;
 		run: () => void;
 	};
-	const groups = $derived<Item[][]>([
+	// Multi-cell selection: a reduced menu (no row / filter / analyze actions). Notes already on the
+	// selected cells are REPLACED by the one new note, so the label says so when there are any.
+	const multi = $derived(target.multi ?? null);
+	const multiGroups = $derived<Item[][]>(
+		multi
+			? [
+					[{ label: `Copy ${multi.count.toLocaleString()} cells`, enabled: true, run: () => multi.copy() }],
+					[
+						{
+							label:
+								notesStore.notesTouchingRange(multi.range).length > 0
+									? `Replace note on ${multi.count.toLocaleString()} cells`
+									: `Add note to ${multi.count.toLocaleString()} cells`,
+							enabled: true,
+							run: () => addRangeNote(multi.range)
+						}
+					],
+					[{ label: 'Clear selection', enabled: true, run: () => multi.clear() }]
+				]
+			: []
+	);
+	const singleGroups = $derived<Item[][]>([
 		// Group 1 — Copy
 		[
 			{ label: 'Copy', enabled: true, run: () => copyPrimary(target) },
@@ -82,6 +105,7 @@
 			{ label: 'Analyze this column', enabled: isCell || isColumn, run: () => analyzeColumn(target) }
 		]
 	]);
+	const groups = $derived<Item[][]>(multi ? multiGroups : singleGroups);
 
 
 

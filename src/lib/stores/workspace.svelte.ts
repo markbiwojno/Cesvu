@@ -852,6 +852,18 @@ function setReportLogo(logo: { name: string; bytes: Uint8Array; format: 'png' | 
 	}
 	function getScrollToCell() { return scrollToCell; }
 
+	/**
+	 * PUSH: ask the active table viewer to load a multi-cell note's range as its multi-selection
+	 * (all covered cells highlighted). Consumed + cleared by the viewer whose sheet matches.
+	 */
+	let selectRange = $state.raw<import('$lib/stores/note-range.js').RangeAnchor | null>(null);
+	function requestSelectRange(a: import('$lib/stores/note-range.js').RangeAnchor) {
+		selectRange = a;
+	}
+	function clearSelectRange() {
+		selectRange = null;
+	}
+
 	/** Row Details pane ▲/▼: asks the active table viewer to move the selected row by `delta`. */
 	// Row Details pane fold state. Lives here (not in the pane) because switching to Notes unmounts
 	// ChatPane and the pane with it; it is also remembered across reloads.
@@ -1176,6 +1188,7 @@ export const workspace = {
 	get scrollToNoteId() { return scrollToNoteId; },
 	get focusNoteId() { return focusNoteId; },
 	get scrollToCell() { return scrollToCell; },
+	get selectRange() { return selectRange; },
 	get rowStep() { return rowStep; },
 	get rowDetailsCollapsed() { return rowDetailsCollapsed; },
 
@@ -1208,6 +1221,8 @@ export const workspace = {
 	clearFocusNote,
 	requestScrollToCell,
 	clearScrollToCell,
+	requestSelectRange,
+	clearSelectRange,
 	requestRowStep,
 	setRowDetailsCollapsed,
 	clearRowStep,

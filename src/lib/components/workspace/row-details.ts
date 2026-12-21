@@ -19,12 +19,15 @@ export interface RowEntry {
 	empty: boolean;
 }
 
+import { runsContain } from '$lib/stores/note-range.js';
+
 export interface NoteLike {
 	id: string;
 	body: string;
 	anchor:
 		| { kind: 'prose'; offset: number }
-		| { kind: 'cell'; sheet: string; column: string; rowIndex: number };
+		| { kind: 'cell'; sheet: string; column: string; rowIndex: number }
+		| { kind: 'range'; sheet: string; cols: { column: string; runs: [number, number][] }[] };
 }
 
 export function stringifyValue(v: unknown): string {
@@ -112,12 +115,16 @@ export function notesForRow(
 	const out = new Map<string, { id: string; body: string; number: number }[]>();
 	if (typeof rowIdx !== 'number') return out;
 	notes.forEach((n, i) => {
-		if (n.anchor.kind !== 'cell') return;
-		if (n.anchor.rowIndex !== rowIdx) return;
+		if (n.anchor.kind === 'prose') return;
 		if (sheet !== undefined && n.anchor.sheet !== sheet) return;
-		const list = out.get(n.anchor.column) ?? [];
-		list.push({ id: n.id, body: n.body, number: i + 1 });
-		out.set(n.anchor.column, list);
+		const cols = n.anchor.kind === 'cell'
+			? (n.anchor.rowIndex === rowIdx ? [n.anchor.column] : [])
+			: n.anchor.cols.filter((c) => runsContain(c.runs, rowIdx)).map((c) => c.column);
+		for (const column of cols) {
+			const list = out.get(column) ?? [];
+			list.push({ id: n.id, body: n.body, number: i + 1 });
+			out.set(column, list);
+		}
 	});
 	return out;
 }

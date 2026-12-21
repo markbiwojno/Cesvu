@@ -19,6 +19,7 @@
 import { workspace } from '$lib/stores/workspace.svelte.js';
 import { notesStore } from '$lib/stores/notesStore.svelte.js';
 import type { Filter } from '$lib/pipeline/filter.js';
+import type { RangeAnchor } from '$lib/stores/note-range.js';
 
 /**
  * What the user right-clicked. `kind` drives which menu items are enabled.
@@ -43,6 +44,27 @@ export interface MenuTarget {
 	 * other action (filter, note, context) keeps using the shown value.
 	 */
 	copyOverrides?: Record<string, string>;
+	/**
+	 * Set when the right-click landed inside a multi-cell selection. The menu then shows only the
+	 * actions that make sense for many cells (Copy, Add/replace note, Clear selection).
+	 */
+	multi?: {
+		range: RangeAnchor;
+		count: number;
+		copy: () => void;
+		clear: () => void;
+	};
+}
+
+/**
+ * One note for every selected cell. Any note already on those cells is REPLACED: single-cell notes
+ * on them are removed and range notes lose just the selected cells (see notesStore.replaceNotesForRange).
+ */
+export function addRangeNote(range: RangeAnchor): void {
+	const note = notesStore.replaceNotesForRange(range);
+	workspace.setNotesMode(true);
+	if (workspace.openPane?.kind !== 'notes') workspace.openNotesPane();
+	workspace.requestFocusNote(note.id);
 }
 
 /**

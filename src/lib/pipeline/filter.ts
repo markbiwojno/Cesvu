@@ -45,6 +45,7 @@ export type FilterOp =
 	| 'regex'      // regex match
 	| 'in'         // value in list
 	| 'isEmpty'    // null / empty string
+	| 'rows'       // row-set: value = ["a-b", ...] original row ranges, tested against __rowIdx__
 	| 'outside';   // numeric value <= lo OR >= hi (two-sided fence);
 	               // value is the [lo, hi] tuple as a string[]. Used by
 	               // the dashboard's "Show outliers" call to filter
@@ -86,6 +87,45 @@ export type LeafMatchFn = (
 	query: string,
 	op: 'eq' | 'contains' | 'startsWith' | 'endsWith'
 ) => boolean;
+
+/** Original-row ranges ("a-b", inclusive, 0-based) -> numbers. Cached per value array. */
+const rowRunCache = new WeakMap<object, [number, number][]>();
+export function parseRowRuns(value: unknown): [number, number][] {
+	if (!Array.isArray(value)) return [];
+	const hit = rowRunCache.get(value);
+	if (hit) return hit;
+	const runs: [number, number][] = [];
+	for (const s of value) {
+		const m = /^(\d+)-(\d+)$/.exec(String(s));
+		if (m) runs.push([Number(m[1]), Number(m[2])]);
+	}
+	rowRunCache.set(value, runs);
+	return runs;
+}
+
+function rowInRuns(runs: readonly [number, number][], row: number): boolean {
+	let lo = 0;
+	let hi = runs.length - 1;
+	while (lo <= hi) {
+		const mid = (lo + hi) >> 1;
+		if (row < runs[mid][0]) hi = mid - 1;
+		else if (row > runs[mid][1]) lo = mid + 1;
+		else return true;
+	}
+	return false;
+}
+
+/** Filter that keeps exactly the rows whose original index falls in `runs` (sorted, merged). */
+export function rowRunsActiveFilter(runs: readonly [number, number][]): {
+	pattern: string;
+	matchCount: number;
+	filterTree: Filter;
+} {
+	let n = 0;
+	for (const [a, b] of runs) n += b - a + 1;
+	const filterTree: Filter = { column: '__rowIdx__', op: 'rows', value: runs.map(([a, b]) => a + '-' + b) };
+	return { pattern: describeFilter(filterTree), matchCount: n, filterTree };
+}
 
 export function evaluate(
 	filter: Filter,
@@ -167,6 +207,10 @@ function toDate(v: string): Date | null {
 
 
 function matchLeaf(leaf: FilterLeaf, row: Record<string, unknown>, matchFn?: LeafMatchFn): boolean {
+	if (leaf.op === 'rows') {
+		const idx = row.__rowIdx__;
+		return typeof idx === 'number' && rowInRuns(parseRowRuns(leaf.value), idx);
+	}
 	// '_any_' is the "All columns" sentinel. Test the leaf against every column of the row:
 	// a positive op matches if ANY column matches; 'neq' means "no column equals it", so it
 	// needs EVERY column to differ (negated conditions from the UI arrive as { not: leaf },
@@ -926,6 +970,11 @@ export function describeFilter(filter: Filter): string {
 		case 'regex':      return `${col} matches /${leaf.value}/`;
 		case 'in':         return `${col} in [${(leaf.value as string[]).join(', ')}]`;
 		case 'isEmpty':    return `${col} is empty`;
+		case 'rows': {
+			let n = 0;
+			for (const [a, b] of parseRowRuns(leaf.value)) n += b - a + 1;
+			return `the ${n.toLocaleString()} rows of a multi-cell note`;
+		}
 		case 'outside': {
 			const v = Array.isArray(leaf.value) ? leaf.value : [String(leaf.value ?? '')];
 			return `${col} outside [${v.join(', ')}]`;

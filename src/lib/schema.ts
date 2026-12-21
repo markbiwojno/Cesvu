@@ -125,7 +125,8 @@ export interface DocumentAnnotation {
 	 */
 	anchor?:
 		| { kind: 'prose'; offset: number; pdf?: PdfPinPosition }
-		| { kind: 'cell'; sheet: string; column: string; rowIndex: number };
+		| { kind: 'cell'; sheet: string; column: string; rowIndex: number }
+		| { kind: 'range'; sheet: string; cols: { column: string; runs: [number, number][] }[] };
 	/**
 	 * (v4.1, additive/optional — no schema version bump) Which lens the note's
 	 * pin was originally dropped in: 'contract' (ClauseHighlighter's exact

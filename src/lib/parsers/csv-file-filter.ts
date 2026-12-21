@@ -18,6 +18,8 @@ export interface FileFilterOptions {
 	 * `requiredRawNeedle`). Pieces without it are skipped unparsed - they cannot hold a match.
 	 */
 	requiredText?: string | null;
+	/** Original-row ranges (sorted) outside which nothing can match; other pieces are skipped unparsed. */
+	rowRuns?: readonly [number, number][] | null;
 }
 
 export interface FileFilterResult {
@@ -35,7 +37,8 @@ export async function filterCsvFile(
 	predicate: (row: Record<string, unknown>) => boolean,
 	options: FileFilterOptions = {}
 ): Promise<FileFilterResult | null> {
-	const { signal, maxResults = 200_000, pieceBytes = 1024 * 1024, onProgress, requiredText = null } = options;
+	const { signal, maxResults = 200_000, pieceBytes = 1024 * 1024, onProgress, requiredText = null, rowRuns = null } = options;
+	let ri = 0;
 	const bytes = new Uint8Array(buffer);
 	const Papa = await loadPapa();
 	const cps = index.checkpoints;
@@ -51,9 +54,16 @@ export async function filterCsvFile(
 		while (j < cps.length && cps[j] - from < pieceBytes) j++;
 		const to = j < cps.length ? cps[j] : bytes.length;
 		const firstRow = k * index.step;
+		const lastRow = Math.min(j * index.step, index.totalRows) - 1;
+		let outsideRuns = false;
+		if (rowRuns) {
+			while (ri < rowRuns.length && rowRuns[ri][1] < firstRow) ri++;
+			outsideRuns = ri >= rowRuns.length || rowRuns[ri][0] > lastRow;
+		}
 		const skip =
-			requiredText !== null &&
-			!new TextDecoder('utf-8').decode(bytes.subarray(from, to)).toLowerCase().includes(requiredText);
+			outsideRuns ||
+			(requiredText !== null &&
+			!new TextDecoder('utf-8').decode(bytes.subarray(from, to)).toLowerCase().includes(requiredText));
 		if (skip) {
 			scanned += Math.min(j * index.step, index.totalRows) - firstRow;
 		} else {
