@@ -326,10 +326,7 @@
 				{/if}
 				{#if noteCellCount > 0}
 					<button type="button" onclick={flashCellNotes} class="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-amber-500 bg-amber-300 hover:bg-amber-400 dark:border-amber-500 dark:bg-amber-500 dark:hover:bg-amber-400 transition-colors" title={`Cell notes (${noteCellCount})`} aria-label={`Cell notes (${noteCellCount})`}>
-						<span class="grid grid-cols-2 gap-[2px]" aria-hidden="true">
-							<span class="h-[5px] w-[5px] rounded-[1px] bg-amber-900/70"></span><span class="h-[5px] w-[5px] rounded-[1px] bg-amber-900/70"></span>
-							<span class="h-[5px] w-[5px] rounded-[1px] bg-amber-900/70"></span><span class="h-[5px] w-[5px] rounded-[1px] bg-amber-900/70"></span>
-						</span>
+						<span class="block h-[17px] w-[17px]" aria-hidden="true" style="border-right: 1px solid rgba(69,26,3,0.28); border-bottom: 1px solid rgba(69,26,3,0.28); background-image: linear-gradient(to right, rgba(69,26,3,0.28) 1px, transparent 1px), linear-gradient(to bottom, rgba(69,26,3,0.28) 1px, transparent 1px); background-size: 4px 4px;"></span>
 					</button>
 				{/if}
 				<button
