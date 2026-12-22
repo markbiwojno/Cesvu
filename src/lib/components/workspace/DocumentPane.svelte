@@ -1,4 +1,4 @@
-﻿<script lang="ts">
+<script lang="ts">
 	import { untrack, tick } from 'svelte';
 	import { fileRowNumber, selectedFileRowIdx } from './row-number';
 	import { workspace } from '$lib/stores/workspace.svelte.js';
@@ -22,6 +22,7 @@
 	import { createMultiSelect } from '$lib/components/viewer/multi-select.svelte.js';
 	import { selectionToTsv } from '$lib/components/viewer/multi-select-text.js';
 	import { columnToText, COLUMN_COPY_MAX_ROWS } from '$lib/components/viewer/column-copy.js';
+	import { planCellPins, type CellPin } from '$lib/components/viewer/pin-stack.js';
 	import { rangeContains, rangeFirstCell, pinCellOf, rangeNoteAt, rangeRowUnion, rowNoteAt, rowAnchorContains, rowAnchorCount, buildRowAnchor, type RangeAnchor, type RowAnchor } from '$lib/stores/note-range.js';
 	import { rowRunsActiveFilter } from '$lib/pipeline/filter.js';
 	import ClauseSplitter from '$lib/components/lenses/ClauseSplitter.svelte';
@@ -1037,7 +1038,7 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 		selectCell(col, absIdx, row[col], row);
 		// A plain click on a cell covered by a multi-cell note opens that note. A cell that has its own
 		// single-cell note keeps that pin as the way in.
-		if (!cellNoteFirstId.has(`${col}\0${orig}`)) {
+		if (!cellPinLists.has(`${col}\0${orig}`)) {
 			const rn = rangeNoteAt(notesStore.notes, '', col, orig);
 			if (rn) onPinClick(rn.id);
 		}
@@ -1655,28 +1656,6 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 		return out;
 	});
 
-	/**
-	 * First-note-id map for the pin click. The pin shows the note's NUMBER
-	 * (matching the NotesPane's bubble index, 1-based) — so cell A's pin
-	 * might say "1", cell B's pin "2", etc., in the same order the user
-	 * sees them in the right pane. We store the FIRST note's id per cell
-	 * (and per column for column-level notes); the pin click focuses that
-	 * first one. If a cell holds 2+ notes, the title attribute shows
-	 * "3 notes" but the badge shows the first note's number — keeps the
-	 * "1, 2, 3" ordering visual consistent.
-	 *
-	 * This mirrors the same `cellNoteFirstId` derivation in SpreadsheetViewer.
-	 */
-	const cellNoteFirstId = $derived.by<Map<string, string>>(() => {
-		const out = new Map<string, string>();
-		for (const n of notesStore.notes) {
-			const pc = pinCellOf(n.anchor);
-			if (!pc) continue;
-			const key = `${pc.column}\0${pc.row}`;
-			if (!out.has(key)) out.set(key, n.id); // first wins
-		}
-		return out;
-	});
 	const columnNoteFirstId = $derived.by<Map<string, string>>(() => {
 		const out = new Map<string, string>();
 		for (const n of notesStore.notes) {
@@ -1687,26 +1666,15 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 		return out;
 	});
 
-	/**
-	 * Per-cell "pane number" — the 1-based index this cell's FIRST note has
-	 * in the NotesPane bubble list. Drives the pin label so the cell's amber
-	 * disc shows "1" when the first note is at position 1 in the right pane,
-	 * "2" when it's at position 2, etc. — matching the bubble ordering.
-	 *
-	 * Why the first note's number (and not the count): with 3 notes sharing
-	 * a cell, we used to show "3" (the count). The user wants the pins to
-	 * follow the same 1, 2, 3, … ordering as the NotesPane so they can
-	 * visually map pin → bubble without counting. If a cell has 2+ notes, we
-	 * show the first's pane number in the badge and append "+" in the title
-	 * so the user knows there are more.
-	 */
-	const cellNotePaneNumber = $derived.by<Map<string, number>>(() => {
-		const out = new Map<string, number>();
+	const cellPinLists = $derived.by<Map<string, CellPin[]>>(() => {
+		const out = new Map<string, CellPin[]>();
 		notesStore.notes.forEach((n, i) => {
 			const pc = pinCellOf(n.anchor);
 			if (!pc) return;
 			const key = `${pc.column}\0${pc.row}`;
-			if (!out.has(key)) out.set(key, i + 1); // first wins
+			const list = out.get(key);
+			if (list) list.push({ id: n.id, num: i + 1 });
+			else out.set(key, [{ id: n.id, num: i + 1 }]);
 		});
 		return out;
 	});
@@ -3395,19 +3363,10 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 									>
 										{(row as Record<string, unknown>)[col] ?? ''}
 										{#if showCellPins && cellNotes > 0}
-											{@const cellFirstId = cellNoteFirstId.get(`${col}\0${rowOrigIdx}`)}
-											{@const cellPaneNum = cellNotePaneNumber.get(`${col}\0${rowOrigIdx}`)}
-											{#if cellFirstId && cellPaneNum !== undefined}
-												<span
-													class="cell-note-pin"
-													role="button"
-													tabindex="0"
-													title="{cellNotes} note{cellNotes === 1 ? '' : 's'} on {col} · row {rowOrigIdx + 1} (note #{cellPaneNum} in pane)"
-													aria-label="Open note{cellNotes === 1 ? '' : 's'} on {col} row {rowOrigIdx + 1} (note {cellPaneNum} in pane)"
-													onclick={(e) => { e.stopPropagation(); onPinClick(cellFirstId); }}
-													onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPinClick(cellFirstId); } }}
-												>{cellPaneNum}</span>
-											{/if}
+											{@const planned = planCellPins(cellPinLists.get(`${col}\0${rowOrigIdx}`) ?? [])}
+{#each planned as pp (pp.left)}
+<span class="cell-note-pin {pp.kind === 'more' ? 'cell-note-pin--more' : ''}" style="left: {pp.left}px;" role="button" tabindex="0" title="{cellNotes} note{cellNotes === 1 ? '' : 's'} on {col} · row {rowOrigIdx + 1} — {pp.title}" aria-label="Open {pp.kind === 'more' ? 'more notes' : 'note '+pp.label} on {col} row {rowOrigIdx + 1}" onclick={(e) => { e.stopPropagation(); onPinClick(pp.id); }} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPinClick(pp.id); } }}>{pp.label}</span>
+{/each}
 										{/if}
 										{#if showCellPins && cellNotes === 0 && rangeNotes.length > 0}
 											{@const rn = rangeNoteAt(notesStore.notes, '', col, rowOrigIdx)}
@@ -3648,6 +3607,10 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 		transform: translateX(50%);
 	}
 
+	:global(.cell-note-pin--more) {
+		background: #f59e0b;
+		font-size: 8.5px;
+	}
 	:global(.cell-note-pin--column) {
 		min-width: 16px;
 		height: 16px;

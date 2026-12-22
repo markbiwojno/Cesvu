@@ -1,4 +1,4 @@
-﻿<script lang="ts">
+<script lang="ts">
 	/**
 	 * SpreadsheetViewer.svelte — viewer for the NON-streaming workbook path
 	 * (parseCsv / parseExcel → workspace.setWorkbook).
@@ -56,6 +56,7 @@ import { evaluate as evalFilterTree, describeFilter } from '$lib/pipeline/filter
 		wheelAction,
 		horizontalDeltaPx
 	} from './spreadsheet-scroll.js';
+	import { planCellPins, type CellPin } from './pin-stack.js';
 	import { scrollLock } from '$lib/stores/scrollLock.svelte.js';
 	import { fileRowNumber, selectedSheetRowIdx } from '$lib/components/workspace/row-number.js';
 
@@ -156,7 +157,7 @@ import { evaluate as evalFilterTree, describeFilter } from '$lib/pipeline/filter
 		selectCell(col, absIdx, row[col], row);
 		// A plain click on a cell covered by a multi-cell note opens that note. A cell that has its own
 		// single-cell note keeps that pin as the way in.
-		if (!cellNoteFirstId.has(`${col}\0${orig}`)) {
+		if (!cellPinLists.has(`${col}\0${orig}`)) {
 			const rn = rangeNoteAt(notesStore.notes, (sheet?.name ?? ''), col, orig);
 			if (rn) onPinClick(rn.id);
 		}
@@ -827,23 +828,6 @@ import { evaluate as evalFilterTree, describeFilter } from '$lib/pipeline/filter
 		return out;
 	});
 
-	/**
-	 * First-note-id map. The pin shows the COUNT; clicking it needs a specific
-	 * id to focus. We store the first note's id per cell and per column. If
-	 * the cell has multiple notes, the pin click takes the user to note #1
-	 * and they click the others in the bubble list to switch.
-	 */
-	const cellNoteFirstId = $derived.by<Map<string, string>>(() => {
-		const out = new Map<string, string>();
-		const sheetName = sheet?.name ?? '';
-		for (const n of notesStore.notes) {
-			const pc = pinCellOf(n.anchor, sheetName);
-			if (!pc) continue;
-			const key = `${pc.column}\0${pc.row}`;
-			if (!out.has(key)) out.set(key, n.id);
-		}
-		return out;
-	});
 	const columnNoteFirstId = $derived.by<Map<string, string>>(() => {
 		const out = new Map<string, string>();
 		const sheetName = sheet?.name ?? '';
@@ -856,28 +840,16 @@ import { evaluate as evalFilterTree, describeFilter } from '$lib/pipeline/filter
 		return out;
 	});
 
-	/**
-	 * Per-cell "pane number" — the 1-based index this cell's FIRST note has
-	 * in the NotesPane bubble list. The NotesPane numbers EVERY bubble by its
-	 * GLOBAL position in notesStore.notes (i + 1), across all sheets and both
-	 * anchor kinds. The pin MUST use that same global index so a note that
-	 * shows "2" in the pane also shows "2" on its pin.
-	 *
-	 * A previous version counted a SEPARATE per-sheet index here, which made the
-	 * pins disagree with the pane: a note that was #2 in the pane (because an
-	 * earlier note lives on another sheet, or sorts ahead of it) showed "1" on
-	 * its pin. We now mirror DocumentPane exactly — use the global enumeration
-	 * index — and just filter to THIS sheet so we only emit pins for cells that
-	 * are actually on screen.
-	 */
-	const cellNotePaneNumber = $derived.by<Map<string, number>>(() => {
-		const out = new Map<string, number>();
+	const cellPinLists = $derived.by<Map<string, CellPin[]>>(() => {
+		const out = new Map<string, CellPin[]>();
 		const sheetName = sheet?.name ?? '';
 		notesStore.notes.forEach((n, i) => {
 			const pc = pinCellOf(n.anchor, sheetName);
 			if (!pc) return;
 			const key = `${pc.column}\0${pc.row}`;
-			if (!out.has(key)) out.set(key, i + 1); // global index → matches NotesPane bubble number
+			const list = out.get(key);
+			if (list) list.push({ id: n.id, num: i + 1 });
+			else out.set(key, [{ id: n.id, num: i + 1 }]);
 		});
 		return out;
 	});
@@ -1324,20 +1296,10 @@ import { evaluate as evalFilterTree, describeFilter } from '$lib/pipeline/filter
 									>
 										{cellText((row as Record<string, unknown>)[col], cellFull, cellExpanded)}
 										{#if showCellPins && cellNotes > 0}
-											{@const cellFirstId = cellNoteFirstId.get(`${col}\0${rowOrigIdx}`)}
-											{@const cellPaneNum = cellNotePaneNumber.get(`${col}\0${rowOrigIdx}`)}
-
-											{#if cellFirstId && cellPaneNum !== undefined}
-												<span
-													class="cell-note-pin"
-													role="button"
-													tabindex="0"
-													title="{cellNotes} note{cellNotes === 1 ? '' : 's'} on {col} · row {rowOrigIdx + 1} (note #{cellPaneNum} in pane for this sheet)"
-													aria-label="Open note{cellNotes === 1 ? '' : 's'} on {col} row {rowOrigIdx + 1} (note {cellPaneNum} in pane)"
-													onclick={(e) => { e.stopPropagation(); onPinClick(cellFirstId); }}
-													onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPinClick(cellFirstId); } }}
-												>{cellPaneNum}</span>
-											{/if}
+											{@const planned = planCellPins(cellPinLists.get(`${col}\0${rowOrigIdx}`) ?? [])}
+{#each planned as pp (pp.left)}
+<span class="cell-note-pin {pp.kind === 'more' ? 'cell-note-pin--more' : ''}" style="left: {pp.left}px;" role="button" tabindex="0" title="{cellNotes} note{cellNotes === 1 ? '' : 's'} on {col} · row {rowOrigIdx + 1} — {pp.title}" aria-label="Open {pp.kind === 'more' ? 'more notes' : 'note '+pp.label} on {col} row {rowOrigIdx + 1}" onclick={(e) => { e.stopPropagation(); onPinClick(pp.id); }} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPinClick(pp.id); } }}>{pp.label}</span>
+{/each}
 										{/if}
 										{#if showCellPins && cellNotes === 0 && rangeNotes.length > 0}
 											{@const rn = rangeNoteAt(notesStore.notes, (sheet?.name ?? ''), col, rowOrigIdx)}
@@ -1451,6 +1413,11 @@ import { evaluate as evalFilterTree, describeFilter } from '$lib/pipeline/filter
 		transform: translateX(50%);
 	}
 
+
+	.cell-note-pin--more {
+		background: #f59e0b;
+		font-size: 8.5px;
+	}
 
 	/* When the pin sits inline in a column header (next to the column name),
 	   it's a 16px disc — slightly larger than the cell version since the
