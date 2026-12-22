@@ -20,7 +20,6 @@
 		filterEntries,
 		selectionCopyText,
 		notesForRow,
-	rowNotesFor,
 		SEARCH_THRESHOLD,
 		type RowEntry
 	} from './row-details.js';
@@ -77,9 +76,6 @@
 	const notesByColumn = $derived(
 		notesForRow(notesStore.notes, origIdx, isExcel ? sheet?.name : undefined)
 	);
-
-	// Whole-row notes (made from the row number) on this row.
-	const rowNotes = $derived(rowNotesFor(notesStore.notes, origIdx, isExcel ? sheet?.name : undefined));
 
 	// Held in the store so it survives switching to Notes and back (which unmounts this pane).
 	const collapsed = $derived(workspace.rowDetailsCollapsed);
@@ -311,15 +307,6 @@
 					Details
 				</button>
 				<span class="hidden @md:inline text-[10px] text-gray-400 dark:text-gray-600">{entries.length} cols</span>
-				{#if rowNotes.length > 0}
-					<button
-						type="button"
-						onclick={() => openNote(rowNotes[0].id)}
-						class="text-[11px] px-2 py-0.5 rounded-md border border-amber-400 bg-amber-50 text-amber-800 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-300 hover:border-amber-500 transition-colors"
-						title={rowNotes[0].body || 'Open the note on this row'}
-						aria-label="Open the note on this row"
-					>Row note #{rowNotes[0].number}{rowNotes.length > 1 ? ` +${rowNotes.length - 1}` : ''}</button>
-				{/if}
 				<div class="flex items-center gap-1">
 					<button type="button" onclick={() => step(-1)} class="flex h-6 w-6 items-center justify-center rounded-md text-[11px] border border-gray-300 dark:border-slate-700 text-gray-600 dark:text-gray-300 hover:border-gray-400 hover:text-gray-900 dark:hover:border-slate-500 dark:hover:text-white transition-colors" aria-label="Previous row" title="Previous row (↑)">▲</button>
 					<button type="button" onclick={() => step(1)} class="flex h-6 w-6 items-center justify-center rounded-md text-[11px] border border-gray-300 dark:border-slate-700 text-gray-600 dark:text-gray-300 hover:border-gray-400 hover:text-gray-900 dark:hover:border-slate-500 dark:hover:text-white transition-colors" aria-label="Next row" title="Next row (↓)">▼</button>
