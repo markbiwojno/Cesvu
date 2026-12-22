@@ -876,6 +876,18 @@ function setReportLogo(logo: { name: string; bytes: Uint8Array; format: 'png' | 
 		selectRows = null;
 	}
 
+	/**
+	 * PUSH: ask the active table viewer to briefly flash a row/range anchor WITHOUT filtering or
+	 * changing the selection (Row Details header note squares). Consumed + cleared by the matching viewer.
+	 */
+	let flashNote = $state.raw<import('$lib/stores/note-range.js').RowAnchor | import('$lib/stores/note-range.js').RangeAnchor | null>(null);
+	function requestFlashNote(a: import('$lib/stores/note-range.js').RowAnchor | import('$lib/stores/note-range.js').RangeAnchor) {
+		flashNote = a;
+	}
+	function clearFlashNote() {
+		flashNote = null;
+	}
+
 	/** Row Details pane ▲/▼: asks the active table viewer to move the selected row by `delta`. */
 	// Row Details pane fold state. Lives here (not in the pane) because switching to Notes unmounts
 	// ChatPane and the pane with it; it is also remembered across reloads.
@@ -1202,6 +1214,7 @@ export const workspace = {
 	get scrollToCell() { return scrollToCell; },
 	get selectRange() { return selectRange; },
 	get selectRows() { return selectRows; },
+	get flashNote() { return flashNote; },
 	get rowStep() { return rowStep; },
 	get rowDetailsCollapsed() { return rowDetailsCollapsed; },
 
@@ -1238,6 +1251,8 @@ export const workspace = {
 	clearSelectRange,
 	requestSelectRows,
 	clearSelectRows,
+	requestFlashNote,
+	clearFlashNote,
 	requestRowStep,
 	setRowDetailsCollapsed,
 	clearRowStep,

@@ -1157,6 +1157,14 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 		}
 		workspace.clearSelectRows();
 	});
+	/** Row Details header square click: flash the row / cells of a note without filtering or selecting. */
+	$effect(() => {
+		const f = workspace.flashNote;
+		if (!f || f.sheet !== '') return;
+		if (f.kind === 'row') flashRows(f);
+		else flashRange(f);
+		workspace.clearFlashNote();
+	});
 	function copyMulti(plainOnly = false) {
 		const a = multi.anchor;
 		if (!a) return;

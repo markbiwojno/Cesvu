@@ -276,6 +276,14 @@ import { evaluate as evalFilterTree, describeFilter } from '$lib/pipeline/filter
 		}
 		workspace.clearSelectRows();
 	});
+	/** Row Details header square click: flash the row / cells of a note without filtering or selecting. */
+	$effect(() => {
+		const f = workspace.flashNote;
+		if (!f || f.sheet !== (sheet?.name ?? '')) return;
+		if (f.kind === 'row') flashRows(f);
+		else flashRange(f);
+		workspace.clearFlashNote();
+	});
 	function copyMulti(plainOnly = false) {
 		const a = multi.anchor;
 		if (!a) return;

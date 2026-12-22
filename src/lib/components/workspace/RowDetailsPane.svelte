@@ -10,6 +10,7 @@
 	import { tick, type Snippet } from 'svelte';
 	import { workspace } from '$lib/stores/workspace.svelte.js';
 	import { notesStore } from '$lib/stores/notesStore.svelte.js';
+	import { runsFromIndices } from '$lib/stores/note-range.js';
 	import { fullValueFor } from '$lib/components/viewer/date-expand.js';
 	import { fileRowNumber } from './row-number.js';
 	import { copyText } from '$lib/components/viewer/cellMenuActions.js';
@@ -20,6 +21,7 @@
 		filterEntries,
 		selectionCopyText,
 		notesForRow,
+	rowNotesFor,
 		SEARCH_THRESHOLD,
 		type RowEntry
 	} from './row-details.js';
@@ -76,6 +78,11 @@
 	const notesByColumn = $derived(
 		notesForRow(notesStore.notes, origIdx, isExcel ? sheet?.name : undefined)
 	);
+
+	// Whole-row notes (made from the row number) on this row.
+	const rowNotes = $derived(rowNotesFor(notesStore.notes, origIdx, isExcel ? sheet?.name : undefined));
+	// Number of cells in this row that carry a note.
+	const noteCellCount = $derived(notesByColumn.size);
 
 	// Held in the store so it survives switching to Notes and back (which unmounts this pane).
 	const collapsed = $derived(workspace.rowDetailsCollapsed);
@@ -246,6 +253,25 @@
 		}, 1200);
 	}
 
+	/** Header squares: flash the row / noted cells in the grid and scroll the row into view. */
+	function flashRowNote() {
+		if (origIdx === null) return;
+		const sheetName = isExcel ? (sheet?.name ?? '') : '';
+		workspace.requestFlashNote({ kind: 'row', sheet: sheetName, runs: runsFromIndices([origIdx]) });
+		const col = columns[0];
+		if (col) workspace.requestScrollToCell(sheetName, col, origIdx);
+	}
+	function flashCellNotes() {
+		if (origIdx === null || notesByColumn.size === 0) return;
+		const sheetName = isExcel ? (sheet?.name ?? '') : '';
+		const runs = runsFromIndices([origIdx]);
+		const cols = [...notesByColumn.keys()].map((column) => ({ column, runs }));
+		workspace.requestFlashNote({ kind: 'range', sheet: sheetName, cols });
+		const first = cols[0]?.column;
+		if (first) workspace.requestScrollToCell(sheetName, first, origIdx);
+		if (first) listEl?.querySelector('[data-col="' + first.replace(/(["\\])/g, '\\$1') + '"]')?.scrollIntoView({ block: 'nearest' });
+	}
+
 	function openNote(id: string) {
 		if (workspace.openPane?.kind !== 'notes') workspace.openNotesPane();
 		workspace.requestFocusNote(id);
@@ -295,6 +321,17 @@
 				<div class="min-w-0 max-w-full">{@render chip()}</div>
 			{/if}
 			<div class="ml-auto flex items-center gap-1.5">
+				{#if rowNotes.length > 0}
+					<button type="button" onclick={flashRowNote} class="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-amber-500 bg-amber-300 hover:bg-amber-400 dark:border-amber-500 dark:bg-amber-500 dark:hover:bg-amber-400 transition-colors" title={rowNotes.length > 1 ? `Row notes (${rowNotes.length})` : 'Row note'} aria-label={rowNotes.length > 1 ? `Row notes (${rowNotes.length})` : 'Row note'}></button>
+				{/if}
+				{#if noteCellCount > 0}
+					<button type="button" onclick={flashCellNotes} class="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-amber-500 bg-amber-300 hover:bg-amber-400 dark:border-amber-500 dark:bg-amber-500 dark:hover:bg-amber-400 transition-colors" title={`Cell notes (${noteCellCount})`} aria-label={`Cell notes (${noteCellCount})`}>
+						<span class="grid grid-cols-2 gap-[2px]" aria-hidden="true">
+							<span class="h-[5px] w-[5px] rounded-[1px] bg-amber-900/70"></span><span class="h-[5px] w-[5px] rounded-[1px] bg-amber-900/70"></span>
+							<span class="h-[5px] w-[5px] rounded-[1px] bg-amber-900/70"></span><span class="h-[5px] w-[5px] rounded-[1px] bg-amber-900/70"></span>
+						</span>
+					</button>
+				{/if}
 				<button
 					type="button"
 					onclick={() => workspace.setRowDetailsCollapsed(!collapsed)}
