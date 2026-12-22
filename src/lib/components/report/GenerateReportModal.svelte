@@ -91,8 +91,13 @@
 	buildCellCommentaryBlockSection,
 	type CellCommentaryLayout,
 	type CellCommentaryOrder,
-		sheetsWithCellNotes
+		sheetsWithCellNotes,
+		commentaryRowsNeeded,
+		countUnprintedRowNoteRows,
+		ROW_NOTE_ROW_CAP,
+		type RowSource
 	} from '$lib/report/cell-commentary-report.js';
+	import { loadCsvCommentaryRows } from '$lib/report/commentary-csv-rows.js';
 	import type { DuplicationDetail } from '$lib/report/duplication-report.js';
 	import type { OutlierSensitivity, OutlierReportDetail } from '$lib/report/outlier-report.js';
 import { MAX_OUTLIER_PAIRS } from '$lib/report/pair-outliers.js';
@@ -435,7 +440,7 @@ import { MAX_OUTLIER_PAIRS } from '$lib/report/pair-outliers.js';
 	// Only cell-anchored notes qualify (prose notes have no sheet/column/row
 	// to report). Column-level notes (rowIndex === -1) are included per
 	// requirement. Sheet picker: 'all' or one specific sheet name.
-	const cellNotes = $derived(notesStore.notes.filter((n) => n.anchor.kind === 'cell'));
+	const cellNotes = $derived(notesStore.notes.filter((n) => n.anchor.kind === 'cell' || n.anchor.kind === 'range' || n.anchor.kind === 'row'));
 	const hasCellNotes = $derived(cellNotes.length > 0);
 	const cellNoteSheets = $derived(sheetsWithCellNotes(cellNotes));
 	let cellCommentarySheetFilter = $state<string>('all');
@@ -447,8 +452,20 @@ import { MAX_OUTLIER_PAIRS } from '$lib/report/pair-outliers.js';
 
 	const cellCommentaryPreviewCount = $derived.by(() => {
 		const filter = cellCommentarySheetFilter === 'all' ? null : cellCommentarySheetFilter;
-		return cellNotes.filter((n) => filter === null || (n.anchor.kind === 'cell' && n.anchor.sheet === filter)).length;
+		const inScope = cellNotes.filter((n) => filter === null || (n.anchor.kind !== 'prose' && 'sheet' in n.anchor && n.anchor.sheet === filter));
+		// A whole-row note prints one block per row, so count its rows (up to the report's cap), not 1.
+		let rowNoteRows = 0;
+		let rowNotes = 0;
+		for (const n of inScope) {
+			if (n.anchor.kind !== 'row') continue;
+			rowNotes++;
+			for (const r of n.anchor.runs) rowNoteRows += r[1] - r[0] + 1;
+		}
+		return inScope.length - rowNotes + Math.min(rowNoteRows, ROW_NOTE_ROW_CAP);
 	});
+	const cellCommentaryUnprinted = $derived(
+		countUnprintedRowNoteRows(cellNotes, cellCommentarySheetFilter === 'all' ? null : cellCommentarySheetFilter)
+	);
 
 	// ── Data Duplication Report state ────────────────────────────────────
 	// Key columns are selected via checkboxes (at least one required).
@@ -938,10 +955,27 @@ import { MAX_OUTLIER_PAIRS } from '$lib/report/pair-outliers.js';
 		progressTotal = 0;
 		try {
 			const filter = cellCommentarySheetFilter === 'all' ? null : cellCommentarySheetFilter;
+			// A CSV's notes point at ORIGINAL file rows, but only part of a big file is loaded in the
+			// viewer, so read exactly the rows the report needs from the file itself.
+			let rowSource: RowSource | undefined;
+			if (file.type === 'csv') {
+				const headers = workbook?.sheets[0]?.headers ?? [];
+				const needed = commentaryRowsNeeded(cellNotes, filter);
+				if (needed.length > 0 && headers.length > 0) {
+					const ix = await getCsvIndex(file.rawContent, {
+						onProgress: (f) => {
+							progressTotal = 100;
+							progressProcessed = Math.round(f * 100);
+						}
+					});
+					if (ix) rowSource = await loadCsvCommentaryRows(file.rawContent, ix, headers, needed);
+				}
+			}
+			const sheets = workbook?.sheets ?? [];
 			const section =
 				cellCommentaryLayout === 'context'
-					? buildCellCommentaryBlockSection(buildCellCommentaryBlocks(cellNotes, workbook?.sheets ?? [], filter, cellCommentaryOrder))
-					: buildCellCommentarySection(buildCellCommentaryRows(cellNotes, workbook?.sheets ?? [], filter, cellCommentaryOrder));
+					? buildCellCommentaryBlockSection(buildCellCommentaryBlocks(cellNotes, sheets, filter, cellCommentaryOrder, { rowSource }))
+					: buildCellCommentarySection(buildCellCommentaryRows(cellNotes, sheets, filter, cellCommentaryOrder, { rowSource }));
 
 			const handle = generateCellCommentaryReport(
 				{
@@ -1691,7 +1725,7 @@ import { MAX_OUTLIER_PAIRS } from '$lib/report/pair-outliers.js';
 					<ReportOption
 						kind="cell-commentary"
 						title="Cell Commentary Report"
-						description="Every cell-anchored note you've left: note content, cell content and row number, newest first."
+						description="Every cell, multi-cell and whole-row note you've left, with the row it sits on and the note, newest first."
 						onselect={() => { reportType = 'cell-commentary'; phase = 'cell-commentary-options'; }}
 					/>
 				{:else}
@@ -1911,6 +1945,12 @@ import { MAX_OUTLIER_PAIRS } from '$lib/report/pair-outliers.js';
 				{cellCommentaryPreviewCount.toLocaleString()} note{cellCommentaryPreviewCount === 1 ? '' : 's'}
 				will be included, {cellCommentaryOrder === 'row' ? 'by row, lowest first' : 'newest first'}.
 			</p>
+			{#if cellCommentaryUnprinted > 0}
+				<p class="text-xs text-amber-700 dark:text-amber-400">
+					Whole-row notes cover {cellCommentaryUnprinted.toLocaleString()} more row{cellCommentaryUnprinted === 1 ? '' : 's'} than the report prints
+					(at most {ROW_NOTE_ROW_CAP.toLocaleString()}); the report will say so at the end.
+				</p>
+			{/if}
 
 			<fieldset class="space-y-2">
 				<legend class="text-xs font-medium text-gray-700 dark:text-gray-300">Order</legend>

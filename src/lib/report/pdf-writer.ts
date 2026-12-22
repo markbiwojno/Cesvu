@@ -114,6 +114,8 @@ export interface CommentBlock {
 	values: string[];
 	/** Indexes into headers/values that are filled yellow. */
 	highlighted: number[];
+	/** Indexes filled a pale yellow (a whole-row note); cells in highlighted stay full yellow on top. */
+	tinted?: number[];
 	comments: BlockComment[];
 }
 
@@ -278,6 +280,7 @@ function sanitizeInput(
 				headers: sArr(b.headers),
 				values: sArr(b.values),
 				highlighted: b.highlighted,
+					tinted: b.tinted,
 				comments: b.comments.map((c) => ({ label: s(c.label), text: s(c.text), by: c.by !== undefined ? s(c.by) : undefined }))
 			})),
 			columns: sArr(section.columns),
@@ -1254,6 +1257,8 @@ export async function buildReportPdf(
 	const BAND_HEADER_SIZE = 7.5;
 	const BLOCK_YELLOW = rgb(1, 0.92, 0.3);
 	const BLOCK_YELLOW_EDGE = rgb(0.72, 0.55, 0);
+	const BLOCK_TINT = rgb(1, 0.97, 0.78);
+	const BLOCK_TINT_EDGE = rgb(0.9, 0.82, 0.5);
 	const COMMENT_FILL = rgb(0.8, 0.87, 0.95);
 	const COMMENT_BAR = rgb(0.15, 0.35, 0.65);
 	const AUTHOR_RED = rgb(0.753, 0, 0); // #C00000: clearly red, still readable on the blue bar and in print
@@ -1335,14 +1340,15 @@ export async function buildReportPdf(
 				}
 				const top = cursor.y - b.headerH;
 				const hi = block.highlighted.includes(c);
+					const tint = !hi && (block.tinted?.includes(c) ?? false);
 				cursor.page.drawRectangle({
 					x,
 					y: top - b.valueH,
 					width: w,
 					height: b.valueH,
-					color: hi ? BLOCK_YELLOW : rgb(1, 1, 1),
-					borderColor: hi ? BLOCK_YELLOW_EDGE : rgb(0.82, 0.82, 0.82),
-					borderWidth: hi ? 1 : 0.4
+					color: hi ? BLOCK_YELLOW : tint ? BLOCK_TINT : rgb(1, 1, 1),
+					borderColor: hi ? BLOCK_YELLOW_EDGE : tint ? BLOCK_TINT_EDGE : rgb(0.82, 0.82, 0.82),
+					borderWidth: hi ? 1 : tint ? 0.6 : 0.4
 				});
 				let vy = top - pad - BODY_SIZE;
 				for (const ln of b.valueLines[k]) {

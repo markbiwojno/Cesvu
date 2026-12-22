@@ -13,7 +13,7 @@
  * before handing off to the Worker purely for the PDF draw/save step.
  */
 
-import type { Note, CellAnchor, RangeAnchor } from '$lib/stores/notesStore.svelte.js';
+import type { Note } from '$lib/stores/notesStore.svelte.js';
 import { describeRange, rangeFirstCell } from '$lib/stores/note-range.js';
 import type { Sheet } from '$lib/data/workbook.js';
 import type { ReportTableSection, ReportLine, CommentBlock } from './pdf-writer.js';
@@ -44,64 +44,150 @@ export interface CellCommentaryRow {
 	noteBody: string;
 	author: string;
 	createdAt: number;
+	/** Which kind of note this came from. Absent = a plain cell note. 'notice' is a closing remark, not a note. */
+	kind?: 'cell' | 'range' | 'row' | 'notice';
+	/** The columns the note covers on this row (cell: its column; range: its columns). Absent for row notes. */
+	highlightColumns?: string[];
+}
+
+/** Looks up one row's values by sheet name and ORIGINAL row index (the one notes are anchored to). */
+export type RowSource = (sheet: string, rowIndex: number) => Record<string, unknown> | undefined;
+
+export interface CommentaryOptions {
+	/** Where row values come from. Default: the sheets' own row arrays (right for Excel). */
+	rowSource?: RowSource;
+}
+
+/** The most rows a report prints for whole-row notes in total; the rest are summarised in one closing line. */
+export const ROW_NOTE_ROW_CAP = 500;
+
+/** A CSV's notes carry the sheet name '' while the report's single sheet has a name of its own. */
+function resolveSheet(sheets: Sheet[], name: string): Sheet | undefined {
+	return sheets.find((s) => s.name === name) ?? (name === '' && sheets.length === 1 ? sheets[0] : undefined);
+}
+
+function defaultRowSource(sheets: Sheet[]): RowSource {
+	return (sheet, rowIndex) => resolveSheet(sheets, sheet)?.rows[rowIndex];
+}
+
+function text(v: unknown): string | null {
+	return v === null || v === undefined ? null : String(v);
+}
+
+function inSheet(n: Note, sheetFilter: string | null): boolean {
+	const a = n.anchor;
+	if (a.kind !== 'cell' && a.kind !== 'range' && a.kind !== 'row') return false;
+	return sheetFilter === null || a.sheet === sheetFilter;
+}
+
+/** Row-note rows to print: every row of each row note, up to the cap; `truncated` counts the rest. */
+function planRowNotes(notes: Note[], sheetFilter: string | null): { items: { note: Note; sheet: string; rows: number[] }[]; truncated: number } {
+	const items: { note: Note; sheet: string; rows: number[] }[] = [];
+	let budget = ROW_NOTE_ROW_CAP;
+	let truncated = 0;
+	for (const n of notes) {
+		if (n.anchor.kind !== 'row' || !inSheet(n, sheetFilter)) continue;
+		const rows: number[] = [];
+		for (const [from, to] of n.anchor.runs) {
+			for (let r = from; r <= to; r++) {
+				if (budget > 0) {
+					rows.push(r);
+					budget--;
+				} else truncated++;
+			}
+		}
+		items.push({ note: n, sheet: n.anchor.sheet, rows });
+	}
+	return { items, truncated };
+}
+
+/** How many whole-row-note rows the report cannot print (over the cap). For the options dialog. */
+export function countUnprintedRowNoteRows(notes: Note[], sheetFilter: string | null): number {
+	return planRowNotes(notes, sheetFilter).truncated;
+}
+
+/** Every original row index the report will read, so a CSV can fetch just those rows from the file. */
+export function commentaryRowsNeeded(notes: Note[], sheetFilter: string | null): number[] {
+	const out = new Set<number>();
+	for (const n of notes) {
+		if (!inSheet(n, sheetFilter)) continue;
+		if (n.anchor.kind === 'cell') {
+			if (n.anchor.rowIndex >= 0) out.add(n.anchor.rowIndex);
+		} else if (n.anchor.kind === 'range') {
+			const first = rangeFirstCell(n.anchor);
+			if (first) out.add(first.row);
+		}
+	}
+	for (const it of planRowNotes(notes, sheetFilter).items) for (const r of it.rows) out.add(r);
+	return [...out].sort((a, b) => a - b);
 }
 
 /**
- * Build one {@link CellCommentaryRow} per cell-anchored note, optionally
- * restricted to a single sheet, sorted NEWEST FIRST (createdAt descending)
- * per the product requirement — independent of notesStore's internal
- * position-based ordering (which sorts by anchor, not creation time).
+ * Build one {@link CellCommentaryRow} per cell note and per multi-cell note, and one per ROW of each
+ * whole-row note (up to {@link ROW_NOTE_ROW_CAP}), optionally restricted to a single sheet.
  *
- * Column-level notes (anchor.rowIndex === -1) are INCLUDED, with
- * `rowNumber: null` and `cellContent: null` — the PDF renders these as
- * "(whole column)" / "—" rather than being dropped.
+ * Column-level notes (anchor.rowIndex === -1) are INCLUDED, with `rowNumber: null` and
+ * `cellContent: null` — the PDF renders these as "(whole column)" / "—".
  */
 export function buildCellCommentaryRows(
 	notes: Note[],
 	sheets: Sheet[],
 	sheetFilter: string | null,
-	order: CellCommentaryOrder = 'newest'
+	order: CellCommentaryOrder = 'newest',
+	options: CommentaryOptions = {}
 ): CellCommentaryRow[] {
-	const sheetByName = new Map(sheets.map((s) => [s.name, s]));
+	const rowSource = options.rowSource ?? defaultRowSource(sheets);
+	const rows: CellCommentaryRow[] = [];
 
-	const cellNotes = notes.filter(
-		(n): n is Note & { anchor: CellAnchor | RangeAnchor } =>
-			(n.anchor.kind === 'cell' || n.anchor.kind === 'range') && (sheetFilter === null || n.anchor.sheet === sheetFilter)
-	);
-
-	const rows: CellCommentaryRow[] = cellNotes.map((n) => {
+	for (const n of notes) {
+		if (!inSheet(n, sheetFilter)) continue;
+		const base = { noteBody: n.body, author: n.author, createdAt: n.createdAt };
 		if (n.anchor.kind === 'range') {
 			// ONE row per multi-cell note: the columns, the first row, and the range as the cell text.
 			const first = rangeFirstCell(n.anchor);
 			const firstRow = first ? first.row : 0;
-			return {
+			rows.push({
+				...base,
 				sheet: n.anchor.sheet,
 				column: n.anchor.cols.map((c) => c.column).join(', '),
 				rowIndex: firstRow,
 				rowNumber: firstRow + 1,
 				cellContent: describeRange(n.anchor),
-				noteBody: n.body,
-				author: n.author,
-				createdAt: n.createdAt
-			};
+				kind: 'range',
+				highlightColumns: n.anchor.cols.map((c) => c.column)
+			});
+		} else if (n.anchor.kind === 'cell') {
+			const { sheet, column, rowIndex } = n.anchor;
+			const isColumnLevel = rowIndex === -1;
+			rows.push({
+				...base,
+				sheet,
+				column,
+				rowIndex,
+				rowNumber: isColumnLevel ? null : rowIndex + 1,
+				cellContent: isColumnLevel ? null : text(rowSource(sheet, rowIndex)?.[column]),
+				kind: 'cell',
+				highlightColumns: [column]
+			});
 		}
-		const { sheet, column, rowIndex } = n.anchor;
-		const isColumnLevel = rowIndex === -1;
-		const sourceSheet = sheetByName.get(sheet);
-		const cellContent = isColumnLevel
-			? null
-			: (sourceSheet?.rows[rowIndex]?.[column] ?? null);
-		return {
-			sheet,
-			column,
-			rowIndex,
-			rowNumber: isColumnLevel ? null : rowIndex + 1,
-			cellContent,
-			noteBody: n.body,
-			author: n.author,
-			createdAt: n.createdAt
-		};
-	});
+	}
+
+	const plan = planRowNotes(notes, sheetFilter);
+	for (const it of plan.items) {
+		for (const r of it.rows) {
+			rows.push({
+				sheet: it.sheet,
+				column: '(whole row)',
+				rowIndex: r,
+				rowNumber: r + 1,
+				cellContent: rowSource(it.sheet, r) ? 'Whole row' : null,
+				noteBody: it.note.body,
+				author: it.note.author,
+				createdAt: it.note.createdAt,
+				kind: 'row'
+			});
+		}
+	}
 
 	if (order === 'row') {
 		// Sheet (tab order), then row, then column position, then oldest first. Column-level
@@ -119,10 +205,16 @@ export function buildCellCommentaryRows(
 				a.createdAt - b.createdAt
 			);
 		});
-		return rows;
+	} else {
+		// Newest first.
+		rows.sort((a, b) => b.createdAt - a.createdAt);
 	}
-	// Newest first.
-	rows.sort((a, b) => b.createdAt - a.createdAt);
+
+	if (plan.truncated > 0) {
+		const n = plan.truncated;
+		const msg = `${n.toLocaleString('en-US')} more row${n === 1 ? '' : 's'} covered by whole-row notes ${n === 1 ? 'was' : 'were'} not printed (the report prints at most ${ROW_NOTE_ROW_CAP.toLocaleString('en-US')} such rows).`;
+		rows.push({ sheet: '', column: '', rowIndex: -2, rowNumber: null, cellContent: msg, noteBody: msg, author: '', createdAt: 0, kind: 'notice' });
+	}
 	return rows;
 }
 
@@ -139,12 +231,12 @@ function sheetPositions(sheets: Sheet[]) {
 	};
 }
 
-/** Distinct sheet names that have at least one cell-anchored note — drives
+/** Distinct sheet names that have at least one cell, multi-cell or row note — drives
  *  the report's sheet picker (only sheets worth offering). */
 export function sheetsWithCellNotes(notes: Note[]): string[] {
 	const names = new Set<string>();
 	for (const n of notes) {
-		if (n.anchor.kind === 'cell' || n.anchor.kind === 'range') names.add(n.anchor.sheet);
+		if (n.anchor.kind === 'cell' || n.anchor.kind === 'range' || n.anchor.kind === 'row') names.add(n.anchor.sheet);
 	}
 	return [...names];
 }
@@ -152,6 +244,7 @@ export function sheetsWithCellNotes(notes: Note[]): string[] {
 /** Format one row's cell content for display — "(whole column)" for
  *  column-level notes, "(blank)" for an empty/missing cell value. */
 export function formatCellContent(row: CellCommentaryRow): string {
+	if (row.kind === 'notice') return '';
 	if (row.rowNumber === null) return '(whole column)';
 	// null = the row could not be looked up (another sheet name, or a row past the display
 	// buffer of a large sheet); that is NOT the same as an empty cell, so say so.
@@ -200,26 +293,32 @@ export function formatNoteTime(ms: number): string {
 }
 
 function commentLabel(column: string, r: CellCommentaryRow): string {
-	return `Comment on ${column} - ${formatNoteTime(r.createdAt)}`;
+	const what = r.kind === 'row' ? 'whole row' : column;
+	return `Comment on ${what} - ${formatNoteTime(r.createdAt)}`;
 }
 
 /**
-* Row-context layout: one block per commented row (several notes on one row share a block),
-* newest block first, comments inside a block oldest first. Each block carries the WHOLE row
-* in column order with the commented cell(s) marked, and the comments to put beneath it.
-*
-* Rows that cannot be looked up (unknown sheet, or a row past the sheet's display buffer) get
-* a block that says so; column-level notes get their own blocks at the end.
-*/
+ * Row-context layout: one block per commented row (several notes on one row share a block),
+ * newest block first, comments inside a block oldest first. Each block carries the WHOLE row
+ * in column order with the commented cell(s) in yellow, and the comments to put beneath it.
+ * A whole-row note tints the entire row pale yellow (cells commented on top of it stay yellow);
+ * every row of a whole-row note gets its own block.
+ *
+ * Rows that cannot be looked up (unknown sheet, or a row past the sheet's display buffer) get
+ * a block that says so; column-level notes get their own blocks at the end.
+ */
 export function buildCellCommentaryBlocks(
 	notes: Note[],
 	sheets: Sheet[],
 	sheetFilter: string | null,
-	order: CellCommentaryOrder = 'newest'
+	order: CellCommentaryOrder = 'newest',
+	options: CommentaryOptions = {}
 ): CommentBlock[] {
-	const rows = buildCellCommentaryRows(notes, sheets, sheetFilter, order);
+	const rowSource = options.rowSource ?? defaultRowSource(sheets);
+	const allRows = buildCellCommentaryRows(notes, sheets, sheetFilter, order, options);
+	const notice = allRows.find((r) => r.kind === 'notice');
+	const rows = allRows.filter((r) => r.kind !== 'notice');
 	const pos = sheetPositions(sheets);
-	const sheetByName = new Map(sheets.map((s) => [s.name, s]));
 
 	const groups = new Map<string, CellCommentaryRow[]>();
 	for (const r of rows) {
@@ -253,17 +352,20 @@ export function buildCellCommentaryBlocks(
 					headers: [first.column],
 					values: ['(whole column)'],
 					highlighted: [0],
+					tinted: [],
 					comments
 				}
 			});
 			continue;
 		}
 
-		const sheet = sheetByName.get(first.sheet);
-		const data = sheet?.rows[first.rowIndex];
-		const heading = `${first.sheet} - Row ${first.rowNumber}`;
+		const sheet = resolveSheet(sheets, first.sheet);
+		const data = rowSource(first.sheet, first.rowIndex);
+		const heading = `${sheet?.name ?? first.sheet} - Row ${first.rowNumber}`;
+		const wholeRow = oldestFirst.some((m) => m.kind === 'row');
+		const commentedCols = [...new Set(oldestFirst.flatMap((m) => m.highlightColumns ?? []))];
 		if (!sheet || !data) {
-			const cols = [...new Set(oldestFirst.map((m) => m.column))];
+			const cols = commentedCols.length > 0 ? commentedCols : ['(whole row)'];
 			rowGroups.push({
 				newest,
 				sheet: first.sheet,
@@ -273,7 +375,8 @@ export function buildCellCommentaryBlocks(
 					heading: heading + ' (row not available: it is not in the sheet kept for display)',
 					headers: cols,
 					values: cols.map(() => '(row not available)'),
-					highlighted: cols.map((_, i) => i),
+					highlighted: commentedCols.map((_, i) => i),
+					tinted: wholeRow && commentedCols.length === 0 ? [0] : [],
 					comments
 				}
 			});
@@ -281,19 +384,20 @@ export function buildCellCommentaryBlocks(
 		}
 
 		const headers = [...sheet.headers];
-		const values = headers.map((h) => data[h] ?? '');
+		const values = headers.map((h) => text(data[h]) ?? '');
 		const highlighted: number[] = [];
-		for (const m of oldestFirst) {
-			let idx = headers.indexOf(m.column);
+		for (const col of commentedCols) {
+			let idx = headers.indexOf(col);
 			if (idx === -1) {
-				headers.push(m.column);
-				values.push(m.cellContent ?? '');
+				headers.push(col);
+				values.push(oldestFirst.find((m) => m.column === col)?.cellContent ?? '');
 				idx = headers.length - 1;
 			}
 			if (!highlighted.includes(idx)) highlighted.push(idx);
 		}
 		for (const idx of highlighted) if (values[idx] === '') values[idx] = '(blank)';
-		rowGroups.push({ newest, sheet: first.sheet, rowIndex: first.rowIndex, column: first.column, block: { heading, headers, values, highlighted, comments } });
+		const tinted = wholeRow ? headers.map((_, i) => i).filter((i) => !highlighted.includes(i)) : [];
+		rowGroups.push({ newest, sheet: first.sheet, rowIndex: first.rowIndex, column: first.column, block: { heading, headers, values, highlighted, tinted, comments } });
 	}
 
 	if (order === 'row') {
@@ -306,7 +410,9 @@ export function buildCellCommentaryBlocks(
 		rowGroups.sort(newestFirst);
 		columnBlocks.sort(newestFirst);
 	}
-	return [...rowGroups, ...columnBlocks].map((g) => g.block);
+	const out = [...rowGroups, ...columnBlocks].map((g) => g.block);
+	if (notice) out.push({ heading: 'Not printed', headers: ['Note'], values: [notice.noteBody], highlighted: [], tinted: [], comments: [] });
+	return out;
 }
 
 /** The table section for the row-context layout (the PDF writer draws the blocks). */
