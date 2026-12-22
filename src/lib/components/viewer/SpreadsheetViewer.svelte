@@ -1290,7 +1290,7 @@ import { evaluate as evalFilterTree, describeFilter } from '$lib/pipeline/filter
 										{@const rowNote = rowNoteAt(notesStore.notes, (sheet?.name ?? ''), rowOrigIdx)}
 										{#if rowNote}
 											<span
-												class="cell-note-pin"
+												class="cell-note-pin cell-note-pin--row"
 												role="button"
 												tabindex="0"
 												title="Row note #{rowNote.num} is on this row"
@@ -1426,6 +1426,14 @@ import { evaluate as evalFilterTree, describeFilter } from '$lib/pipeline/filter
 		top: 2px;
 		left: 2px;
 	}
+	/* Row-number pin: bottom-right so it covers less of the row number. */
+	td.relative .cell-note-pin.cell-note-pin--row {
+		top: auto;
+		left: auto;
+		bottom: 2px;
+		right: 2px;
+	}
+
 
 	/* When the pin sits inline in a column header (next to the column name),
 	   it's a 16px disc — slightly larger than the cell version since the

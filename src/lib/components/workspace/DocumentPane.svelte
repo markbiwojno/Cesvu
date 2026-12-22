@@ -3365,7 +3365,7 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 										{@const rowNote = rowNoteAt(notesStore.notes, '', rowOrigIdx)}
 										{#if rowNote}
 											<span
-												class="cell-note-pin"
+												class="cell-note-pin cell-note-pin--row"
 												role="button"
 												tabindex="0"
 												title="Row note #{rowNote.num} is on this row"
@@ -3623,6 +3623,14 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 		top: 2px;
 		left: 2px;
 	}
+	/* Row-number pin: bottom-right so it covers less of the row number. */
+	:global(td.relative .cell-note-pin.cell-note-pin--row) {
+		top: auto;
+		left: auto;
+		bottom: 2px;
+		right: 2px;
+	}
+
 	:global(.cell-note-pin--column) {
 		min-width: 16px;
 		height: 16px;
