@@ -82,9 +82,15 @@ describe('Copy and Copy row with a date cell that hides its time', () => {
 	});
 
 	it('the row header menu copies the whole row with the override', async () => {
-		copyPrimary({ kind: 'row', rowIndex: 1, rowData, columns, copyOverrides: { When: '07/01/2027 04:00:00' } });
+		copyRow({ kind: 'row', rowIndex: 1, rowData, columns, copyOverrides: { When: '07/01/2027 04:00:00' } });
 		await flush();
 		expect(written).toEqual(['Acme\t07/01/2027 04:00:00\t7/2/27']);
+	});
+
+	it('Copy on a row header copies only the displayed row number', async () => {
+		copyPrimary({ kind: 'row', rowIndex: 0, rowNumber: 5, rowData, columns });
+		await flush();
+		expect(written).toEqual(['5']);
 	});
 
 	it('the target keeps the shown value for other actions', () => {

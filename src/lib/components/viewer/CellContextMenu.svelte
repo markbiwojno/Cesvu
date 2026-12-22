@@ -4,7 +4,7 @@
 	 * (DocumentPane CSV table + SpreadsheetViewer .xlsx table).
 	 *
 	 * Items are organized in groups separated by dividers:
-	 *   Group 1 — Copy:    Copy · Copy row (TSV)
+	 *   Group 1 — Copy:    Copy · Copy row (TSV); row header: Copy row · Copy row number
 	 *   Group 2 — Filter:  Filter by this value · Exclude this value ·
 	 *                      Show duplicates of this value (cell-level, no LLM)
 	 *   Group 3 — AI:      Add to AI context · Analyze this column
@@ -83,10 +83,16 @@
 	);
 	const singleGroups = $derived<Item[][]>([
 		// Group 1 — Copy
-		[
-			{ label: 'Copy', enabled: true, run: () => copyPrimary(target) },
-			{ label: 'Copy row', enabled: isCell || isRow, run: () => copyRow(target) }
-		],
+		// Row header: "Copy row" first, then "Copy row number".
+		isRow
+			? [
+					{ label: 'Copy row', enabled: true, run: () => copyRow(target) },
+					{ label: 'Copy row number', enabled: target.rowNumber !== undefined, run: () => copyPrimary(target) }
+				]
+			: [
+					{ label: isColumn ? 'Copy column name' : 'Copy cell', enabled: true, run: () => copyPrimary(target) },
+					{ label: 'Copy row', enabled: isCell, run: () => copyRow(target) }
+				],
 		// Group 2 — Filter. "Show duplicates of this value" is cell-level: it's the
 		// same column == value operation as "Filter by this value" with a duplicates
 		// banner, so it lives here and is enabled only for cells.

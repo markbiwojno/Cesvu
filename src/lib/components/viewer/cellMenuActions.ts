@@ -38,6 +38,8 @@ export interface MenuTarget {
 	rowData?: Record<string, unknown>;
 	/** Column order — needed to serialize a row as TSV in header order. */
 	columns: string[];
+	/** Row header only: the row number as shown on screen (1-based). */
+	rowNumber?: number;
 	sheet?: string;
 	/**
 	 * Text to COPY instead of the row's shown text, by column. Set only for a date cell that is
@@ -156,8 +158,8 @@ export function copyPrimary(t: MenuTarget): void {
 	} else if (t.kind === 'column') {
 		void copyText(t.column ?? '');
 	} else {
-		// row header → copy the whole row (TSV)
-		void copyText(t.rowData ? rowToTSV(t.rowData, t.columns, t.copyOverrides) : '', 'Copied row');
+		// row header → copy just the row number as shown ("Copy row" copies the whole row)
+		if (t.rowNumber !== undefined) void copyText(String(t.rowNumber), 'Copied row number');
 	}
 }
 

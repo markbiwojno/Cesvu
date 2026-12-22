@@ -3301,7 +3301,7 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 									onclick={(e) => onRowNumClick(e, absIdx, rowOrigIdx, row as Record<string, unknown>)}
 									onmousedown={(e) => { if (e.shiftKey) e.preventDefault(); }}
 									title="Click to select the row. Shift+click another row number to select every row between. Ctrl+click adds or removes a row."
-									oncontextmenu={(e) => openMenu(e, { kind: 'row', ...rowMenuMulti(rowOrigIdx), rowIndex: absIdx, rowData: row as Record<string, unknown>, columns: csvData.columns })}
+									oncontextmenu={(e) => openMenu(e, { kind: 'row', ...rowMenuMulti(rowOrigIdx), rowIndex: absIdx, rowNumber: rowOrigIdx + 1, rowData: row as Record<string, unknown>, columns: csvData.columns })}
 								>
 									{rowOrigIdx + 1}
 								</td>
