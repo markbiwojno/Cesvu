@@ -1426,12 +1426,21 @@ import { evaluate as evalFilterTree, describeFilter } from '$lib/pipeline/filter
 		top: 2px;
 		left: 2px;
 	}
-	/* Row-number pin: bottom-right so it covers less of the row number. */
+	/* Row-number pin: centred on the border between the row number and the first cell, so it hides none of the number. */
+	/* Lift a row-number cell that holds a row-note pin above its neighbour so the
+	   pin straddling the border is not painted over by the first data cell. overflow: visible overrides the
+	   .csv-row td clip, which would otherwise cut the pin at the cell edge. */
+	td.relative:has(.cell-note-pin--row) {
+		z-index: 3;
+		overflow: visible;
+	}
+
 	td.relative .cell-note-pin.cell-note-pin--row {
 		top: auto;
 		left: auto;
 		bottom: 2px;
-		right: 2px;
+		right: 0;
+		transform: translateX(50%);
 	}
 
 
