@@ -22,7 +22,8 @@
 	import { createMultiSelect } from '$lib/components/viewer/multi-select.svelte.js';
 	import { selectionToTsv } from '$lib/components/viewer/multi-select-text.js';
 	import { columnToText, COLUMN_COPY_MAX_ROWS } from '$lib/components/viewer/column-copy.js';
-	import { planCellPins, type CellPin } from '$lib/components/viewer/pin-stack.js';
+	import { planCellPins, type CellPin, type PlannedPin } from '$lib/components/viewer/pin-stack.js';
+	import PinOverflow from '$lib/components/viewer/PinOverflow.svelte';
 	import { rangeContains, rangeFirstCell, pinCellOf, rangeNoteAt, rangeRowUnion, rowNoteAt, rowAnchorContains, rowAnchorCount, buildRowAnchor, type RangeAnchor, type RowAnchor } from '$lib/stores/note-range.js';
 	import { rowRunsActiveFilter } from '$lib/pipeline/filter.js';
 	import ClauseSplitter from '$lib/components/lenses/ClauseSplitter.svelte';
@@ -1695,6 +1696,13 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 	 * `workspace.openPane` slot, so opening the Notes popover while the
 	 * analyzer popover is open will swap them (handled by Workspace.svelte).
 	 */
+	/** Open "+N" popover: every note on one cell, anchored to the pin that was clicked. */
+	let pinMenu = $state.raw<{ pins: CellPin[]; anchor: { left: number; top: number; bottom: number } } | null>(null);
+	function openPin(e: Event, pp: PlannedPin) {
+		if (!pp.all) { pinMenu = null; onPinClick(pp.id); return; }
+		const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+		pinMenu = { pins: pp.all, anchor: { left: r.left, top: r.top, bottom: r.bottom } };
+	}
 	function onPinClick(noteId: string) {
 		if (workspace.openPane?.kind !== 'notes') {
 			workspace.openNotesPane();
@@ -2607,6 +2615,10 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 
 <svelte:window onkeydown={handleWindowKeydown} />
 
+{#if pinMenu}
+	<PinOverflow pins={pinMenu.pins} anchor={pinMenu.anchor} onclose={() => (pinMenu = null)} onpick={(id) => { pinMenu = null; onPinClick(id); }} />
+{/if}
+
 <div class="flex flex-col h-full bg-surface dark:bg-slate-950 overflow-hidden relative">
 
 	<!-- PARSE PROGRESS OVERLAY -->
@@ -3365,7 +3377,7 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 										{#if showCellPins && cellNotes > 0}
 											{@const planned = planCellPins(cellPinLists.get(`${col}\0${rowOrigIdx}`) ?? [])}
 {#each planned as pp (pp.left)}
-<span class="cell-note-pin {pp.kind === 'more' ? 'cell-note-pin--more' : ''}" style="left: {pp.left}px;" role="button" tabindex="0" title="{cellNotes} note{cellNotes === 1 ? '' : 's'} on {col} · row {rowOrigIdx + 1} — {pp.title}" aria-label="Open {pp.kind === 'more' ? 'more notes' : 'note '+pp.label} on {col} row {rowOrigIdx + 1}" onclick={(e) => { e.stopPropagation(); onPinClick(pp.id); }} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPinClick(pp.id); } }}>{pp.label}</span>
+<span class="cell-note-pin {pp.kind === 'more' ? 'cell-note-pin--more' : ''}" style="left: {pp.left}px;" role="button" tabindex="0" title="{cellNotes} note{cellNotes === 1 ? '' : 's'} on {col} · row {rowOrigIdx + 1} — {pp.title}" aria-label="Open {pp.kind === 'more' ? 'more notes' : 'note '+pp.label} on {col} row {rowOrigIdx + 1}" onclick={(e) => { e.stopPropagation(); openPin(e, pp); }} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openPin(e, pp); } }}>{pp.label}</span>
 {/each}
 										{/if}
 										{#if showCellPins && cellNotes === 0 && rangeNotes.length > 0}

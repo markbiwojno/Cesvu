@@ -56,7 +56,8 @@ import { evaluate as evalFilterTree, describeFilter } from '$lib/pipeline/filter
 		wheelAction,
 		horizontalDeltaPx
 	} from './spreadsheet-scroll.js';
-	import { planCellPins, type CellPin } from './pin-stack.js';
+	import { planCellPins, type CellPin, type PlannedPin } from './pin-stack.js';
+	import PinOverflow from './PinOverflow.svelte';
 	import { scrollLock } from '$lib/stores/scrollLock.svelte.js';
 	import { fileRowNumber, selectedSheetRowIdx } from '$lib/components/workspace/row-number.js';
 
@@ -1036,6 +1037,13 @@ import { evaluate as evalFilterTree, describeFilter } from '$lib/pipeline/filter
 	 *  and scroll/focus the matching note bubble. Notes is gated by
 	 *  `workspace.openPane` (single slot). Same one-liner pattern the
 	 *  cell-context-menu "Add note" action uses. */
+	/** Open "+N" popover: every note on one cell, anchored to the pin that was clicked. */
+	let pinMenu = $state.raw<{ pins: CellPin[]; anchor: { left: number; top: number; bottom: number } } | null>(null);
+	function openPin(e: Event, pp: PlannedPin) {
+		if (!pp.all) { pinMenu = null; onPinClick(pp.id); return; }
+		const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+		pinMenu = { pins: pp.all, anchor: { left: r.left, top: r.top, bottom: r.bottom } };
+	}
 	function onPinClick(noteId: string) {
 		if (workspace.openPane?.kind !== 'notes') {
 			workspace.openNotesPane();
@@ -1051,6 +1059,10 @@ import { evaluate as evalFilterTree, describeFilter } from '$lib/pipeline/filter
 </script>
 
 <svelte:window onkeydown={handleWindowKeydown} />
+
+{#if pinMenu}
+	<PinOverflow pins={pinMenu.pins} anchor={pinMenu.anchor} onclose={() => (pinMenu = null)} onpick={(id) => { pinMenu = null; onPinClick(id); }} />
+{/if}
 
 <div class="flex flex-col h-full bg-surface dark:bg-slate-950 overflow-hidden">
 	{#if !workbook || !sheet}
@@ -1298,7 +1310,7 @@ import { evaluate as evalFilterTree, describeFilter } from '$lib/pipeline/filter
 										{#if showCellPins && cellNotes > 0}
 											{@const planned = planCellPins(cellPinLists.get(`${col}\0${rowOrigIdx}`) ?? [])}
 {#each planned as pp (pp.left)}
-<span class="cell-note-pin {pp.kind === 'more' ? 'cell-note-pin--more' : ''}" style="left: {pp.left}px;" role="button" tabindex="0" title="{cellNotes} note{cellNotes === 1 ? '' : 's'} on {col} · row {rowOrigIdx + 1} — {pp.title}" aria-label="Open {pp.kind === 'more' ? 'more notes' : 'note '+pp.label} on {col} row {rowOrigIdx + 1}" onclick={(e) => { e.stopPropagation(); onPinClick(pp.id); }} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPinClick(pp.id); } }}>{pp.label}</span>
+<span class="cell-note-pin {pp.kind === 'more' ? 'cell-note-pin--more' : ''}" style="left: {pp.left}px;" role="button" tabindex="0" title="{cellNotes} note{cellNotes === 1 ? '' : 's'} on {col} · row {rowOrigIdx + 1} — {pp.title}" aria-label="Open {pp.kind === 'more' ? 'more notes' : 'note '+pp.label} on {col} row {rowOrigIdx + 1}" onclick={(e) => { e.stopPropagation(); openPin(e, pp); }} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openPin(e, pp); } }}>{pp.label}</span>
 {/each}
 										{/if}
 										{#if showCellPins && cellNotes === 0 && rangeNotes.length > 0}

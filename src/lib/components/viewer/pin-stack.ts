@@ -22,6 +22,8 @@ export interface PlannedPin {
 	/** Horizontal offset (px) from the cell's left padding edge. */
 	left: number;
 	title: string;
+	/** Every note on the cell, in pane order. Only set on the "+N" pin, which opens a popover listing them all. */
+	all?: CellPin[];
 }
 
 export const MAX_PINS_ALL = 3;
@@ -46,7 +48,8 @@ export function planCellPins(pins: CellPin[]): PlannedPin[] {
 			label: `+${hidden.length}`,
 			id: hidden[0].id,
 			left: PIN_START + shown.length * PIN_STEP,
-			title: `${hidden.length} more note${hidden.length === 1 ? '' : 's'}: #${hidden.map((h) => h.num).join(', #')}`
+			title: `${hidden.length} more note${hidden.length === 1 ? '' : 's'}: #${hidden.map((h) => h.num).join(', #')} (click to list all)`,
+			all: pins
 		});
 	}
 	return out;

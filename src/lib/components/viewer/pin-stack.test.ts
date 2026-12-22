@@ -24,5 +24,8 @@ describe('planCellPins', () => {
 		expect(out.map((p) => p.label)).toEqual(['1', '2', '+3']);
 		expect(out[2]).toMatchObject({ kind: 'more', id: 'id3' });
 		expect(out[2].title).toContain('#3, #4, #5');
+		// The popover lists every note on the cell, not only the hidden ones.
+		expect(out[2].all?.map((p) => p.num)).toEqual([1, 2, 3, 4, 5]);
+		expect(out[0].all).toBeUndefined();
 	});
 });
