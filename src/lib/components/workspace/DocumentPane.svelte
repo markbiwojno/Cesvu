@@ -21,6 +21,7 @@
 	import CopyRowsButton from '$lib/components/viewer/CopyRowsButton.svelte';
 	import { createMultiSelect } from '$lib/components/viewer/multi-select.svelte.js';
 	import { selectionToTsv } from '$lib/components/viewer/multi-select-text.js';
+	import { columnToText, COLUMN_COPY_MAX_ROWS } from '$lib/components/viewer/column-copy.js';
 	import { rangeContains, rangeFirstCell, pinCellOf, rangeNoteAt, rangeRowUnion, type RangeAnchor } from '$lib/stores/note-range.js';
 	import { rowRunsActiveFilter } from '$lib/pipeline/filter.js';
 	import ClauseSplitter from '$lib/components/lenses/ClauseSplitter.svelte';
@@ -1101,6 +1102,28 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 			void scrollRowIntoView(visualIdx, col, clamped);
 		});
 	});
+	/**
+	 * "Copy column" / "Copy filtered column": values only, plain text. Offered only for tables of 250K rows
+	 * or fewer that are fully in memory (a file past the preview limit is not), or for a filter whose
+	 * whole result is held and fits. Anything else shows the items disabled.
+	 */
+	function columnCopyFor(col: string): NonNullable<MenuTarget['columnCopy']> {
+		const filterActive = !!workspace.activeFilter;
+		const loaded = workspace.streamingDone && (!fileCapped || fileIndex !== null);
+		const run = (list: readonly Record<string, unknown>[], what: string) => {
+			const r = columnToText(list, col, multiOrig);
+			void copyText(r.text, 'Copied ' + r.count.toLocaleString() + ' ' + what + (r.count === 1 ? ' value' : ' values'), true);
+		};
+		const all = allRows as unknown as Record<string, unknown>[];
+		const shown = sortedRows as unknown as Record<string, unknown>[];
+		const filterDone = !(useAsync && (asyncFilter.searching || asyncFilter.truncated));
+		return {
+			filterActive,
+			copyAll: loaded && !fileCapped && !blockView && all.length <= COLUMN_COPY_MAX_ROWS ? () => run(all, 'column') : undefined,
+			copyFiltered:
+				filterActive && loaded && filterDone && shown.length <= COLUMN_COPY_MAX_ROWS ? () => run(shown, 'filtered column') : undefined
+		};
+	}
 	function copyMulti(plainOnly = false) {
 		const a = multi.anchor;
 		if (!a) return;
@@ -3244,7 +3267,7 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 									class="px-3 py-2.5 text-left font-semibold whitespace-nowrap cursor-pointer select-none transition-colors
 										{sortState ? 'text-violet-700 bg-violet-100 dark:text-violet-300 dark:bg-violet-950/30' : selectedColumn === col ? 'text-blue-700 bg-blue-100 dark:text-blue-300 dark:bg-blue-950/40' : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100 dark:text-gray-400 dark:hover:text-gray-200 dark:hover:bg-slate-800/60'}"
 									onclick={(e) => { e.stopPropagation(); handleHeaderClick(col); }}
-									oncontextmenu={(e) => openMenu(e, { kind: 'column', column: col, columns: csvData.columns })}
+									oncontextmenu={(e) => openMenu(e, { kind: 'column', column: col, columns: csvData.columns, columnCopy: columnCopyFor(col) })}
 									title="Sort by {col}"
 								>
 

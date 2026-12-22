@@ -30,6 +30,7 @@ import { tick, untrack } from 'svelte';
 	import { copyText, type MenuTarget } from './cellMenuActions.js';
 	import { createMultiSelect } from '$lib/components/viewer/multi-select.svelte.js';
 	import { selectionToTsv } from '$lib/components/viewer/multi-select-text.js';
+	import { columnToText, COLUMN_COPY_MAX_ROWS } from '$lib/components/viewer/column-copy.js';
 	import { rangeContains, rangeFirstCell, pinCellOf, rangeNoteAt, rangeRowUnion, type RangeAnchor } from '$lib/stores/note-range.js';
 	import { rowRunsActiveFilter } from '$lib/pipeline/filter.js';
 
@@ -220,6 +221,28 @@ import { evaluate as evalFilterTree, describeFilter } from '$lib/pipeline/filter
 			void scrollRowIntoView(visualIdx, col, clamped);
 		});
 	});
+	/**
+	 * "Copy column" / "Copy filtered column": values only, plain text. Offered only when every row of the
+	 * sheet is loaded and there are 250K rows or fewer; otherwise the items show disabled.
+	 */
+	function columnCopyFor(col: string): NonNullable<MenuTarget['columnCopy']> {
+		const whole = !!sheet && !(sheet.isSampled && sheet.rowCount > rows.length);
+		const filterActive = !!workspace.activeFilter;
+		const run = (list: readonly Record<string, unknown>[], what: string) => {
+			const r = columnToText(list, col, multiOrig, sheet?.fullValues);
+			void copyText(r.text, 'Copied ' + r.count.toLocaleString() + ' ' + what + (r.count === 1 ? ' value' : ' values'), true);
+		};
+		const all = rows as unknown as Record<string, unknown>[];
+		const shown = sortedRows as unknown as Record<string, unknown>[];
+		return {
+			filterActive,
+			copyAll: whole && rows.length <= COLUMN_COPY_MAX_ROWS ? () => run(all, 'column') : undefined,
+			copyFiltered:
+				filterActive && whole && !(useAsync && asyncFilter.searching) && shown.length <= COLUMN_COPY_MAX_ROWS
+					? () => run(shown, 'filtered column')
+					: undefined
+		};
+	}
 	function copyMulti(plainOnly = false) {
 		const a = multi.anchor;
 		if (!a) return;
@@ -1147,7 +1170,7 @@ import { evaluate as evalFilterTree, describeFilter } from '$lib/pipeline/filter
 								<th
 									class="px-3 py-2 text-left font-semibold whitespace-nowrap select-none transition-colors
 										{sortState ? 'text-violet-700 bg-violet-100 dark:text-violet-300 dark:bg-violet-950/30' : selectedColumn === col ? 'text-blue-700 bg-blue-100 dark:text-blue-300 dark:bg-blue-950/40' : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100 dark:text-gray-400 dark:hover:text-gray-200 dark:hover:bg-slate-800/60'}"
-									oncontextmenu={(e) => openMenu(e, { kind: 'column', column: col, columns, sheet: sheet?.name })}
+									oncontextmenu={(e) => openMenu(e, { kind: 'column', column: col, columns, sheet: sheet?.name, columnCopy: columnCopyFor(col) })}
 								>
 
 									<div class="flex flex-col gap-1">
@@ -1226,7 +1249,7 @@ import { evaluate as evalFilterTree, describeFilter } from '$lib/pipeline/filter
 									onclick={(e) => onRowNumClick(e, absIdx, rowOrigIdx, row as Record<string, unknown>)}
 									onmousedown={(e) => { if (e.shiftKey) e.preventDefault(); }}
 									title="Click to select the row. Shift+click another row number to select every row between. Ctrl+click adds or removes a row."
-									oncontextmenu={(e) => openMenu(e, { kind: 'row', ...rowMenuMulti(rowOrigIdx), rowIndex: absIdx, rowNumber: rowOrigIdx + 1, rowData: row as Record<string, unknown>, columns, sheet: sheet?.name, copyOverrides: copyOverridesFor(expandedCell, sheet?.fullValues, rowOrigIdx) })}
+									oncontextmenu={(e) => openMenu(e, { kind: 'row', ...rowMenuMulti(rowOrigIdx), rowIndex: absIdx, rowNumber: rowOrigIdx + 1, rowData: row as Record<string, unknown>, columns, sheet: sheet?.name, copyOverrides: copyOverridesFor(sheet?.fullValues, rowOrigIdx) })}
 								>
 									{rowOrigIdx + 1}
 								</td>

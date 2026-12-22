@@ -48,6 +48,16 @@ export interface MenuTarget {
 	 */
 	copyOverrides?: Record<string, string>;
 	/**
+	 * Column header only. Whole-column copy is offered for tables of 250K rows or fewer that are fully
+	 * in memory; a callback left undefined means that item is shown disabled.
+	 */
+	columnCopy?: {
+		/** True while a filter is on: the menu then also offers "Copy filtered column". */
+		filterActive: boolean;
+		copyFiltered?: () => void;
+		copyAll?: () => void;
+	};
+	/**
 	 * Set when the right-click landed inside a multi-cell selection. The menu then shows only the
 	 * actions that make sense for many cells (Copy, Add/replace note, Clear selection).
 	 */

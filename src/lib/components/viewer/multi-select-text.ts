@@ -7,7 +7,7 @@ import { runsContain, type RangeAnchor } from '$lib/stores/note-range.js';
 /** Hard cap so a whole-column selection can't build a multi-hundred-MB string. */
 export const MAX_COPY_CELLS = 200_000;
 
-function clean(v: unknown): string {
+export function clean(v: unknown): string {
 	if (v === null || v === undefined) return '';
 	const s = v instanceof Date ? (Number.isNaN(v.getTime()) ? '' : v.toISOString()) : String(v);
 	// Keep one cell on one line / one tab stop so the pasted grid stays aligned.
