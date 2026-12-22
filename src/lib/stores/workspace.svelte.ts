@@ -864,6 +864,18 @@ function setReportLogo(logo: { name: string; bytes: Uint8Array; format: 'png' | 
 		selectRange = null;
 	}
 
+	/**
+	 * PUSH: ask the active table viewer to jump to a whole-row note (Notes pane click): flash its rows,
+	 * show just those rows and select the first one. Consumed + cleared by the viewer whose sheet matches.
+	 */
+	let selectRows = $state.raw<import('$lib/stores/note-range.js').RowAnchor | null>(null);
+	function requestSelectRows(a: import('$lib/stores/note-range.js').RowAnchor) {
+		selectRows = a;
+	}
+	function clearSelectRows() {
+		selectRows = null;
+	}
+
 	/** Row Details pane ▲/▼: asks the active table viewer to move the selected row by `delta`. */
 	// Row Details pane fold state. Lives here (not in the pane) because switching to Notes unmounts
 	// ChatPane and the pane with it; it is also remembered across reloads.
@@ -1189,6 +1201,7 @@ export const workspace = {
 	get focusNoteId() { return focusNoteId; },
 	get scrollToCell() { return scrollToCell; },
 	get selectRange() { return selectRange; },
+	get selectRows() { return selectRows; },
 	get rowStep() { return rowStep; },
 	get rowDetailsCollapsed() { return rowDetailsCollapsed; },
 
@@ -1223,6 +1236,8 @@ export const workspace = {
 	clearScrollToCell,
 	requestSelectRange,
 	clearSelectRange,
+	requestSelectRows,
+	clearSelectRows,
 	requestRowStep,
 	setRowDetailsCollapsed,
 	clearRowStep,

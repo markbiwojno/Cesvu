@@ -33,9 +33,18 @@ import type { DocumentAnnotation, PdfPinPosition } from '$lib/schema.js';
 import { getDocument, updateDocument } from '$lib/stores/contract-store.svelte.js';
 import { newId } from '$lib/utils/id.js';
 import { DEFAULT_AUTHOR } from '$lib/stores/note-default-author.js';
-import { rangeContains, rangesIntersect, subtractRange, type RangeAnchor } from '$lib/stores/note-range.js';
+import {
+	rangeContains,
+	rangesIntersect,
+	subtractRange,
+	rowAnchorContains,
+	rowAnchorsIntersect,
+	subtractRowAnchor,
+	type RangeAnchor,
+	type RowAnchor
+} from '$lib/stores/note-range.js';
 
-export type { RangeAnchor } from '$lib/stores/note-range.js';
+export type { RangeAnchor, RowAnchor } from '$lib/stores/note-range.js';
 
 
 /** Cell-anchor payload. `rowIndex = -1` means the whole column. */
@@ -43,7 +52,7 @@ export type CellAnchor = { kind: 'cell'; sheet: string; column: string; rowIndex
 /** Prose-anchor payload. `offset` is a character offset into the document text. */
 export type ProseAnchor = { kind: 'prose'; offset: number; pdf?: PdfPinPosition };
 /** Discriminated union over both kinds. */
-export type NoteAnchor = ProseAnchor | CellAnchor | RangeAnchor;
+export type NoteAnchor = ProseAnchor | CellAnchor | RangeAnchor | RowAnchor;
 
 /** A note as used by the UI. The structured `anchor` carries the location
  *  (prose offset or cell coordinate) regardless of which surface rendered
@@ -128,6 +137,8 @@ function toAnnotation(n: Note): DocumentAnnotation {
 	} else if (n.anchor.kind === 'range') {
 		// Opaque legacy id for old readers; the structured `anchor` carries the real data.
 		anchorId = `range://${encodeURIComponent(n.anchor.sheet)}/${n.anchor.cols.length}`;
+	} else if (n.anchor.kind === 'row') {
+		anchorId = `row://${encodeURIComponent(n.anchor.sheet)}/${n.anchor.runs.length}`;
 	} else {
 		const { sheet, column, rowIndex } = n.anchor;
 		anchorId = `cell://${encodeURIComponent(sheet)}/${encodeURIComponent(column)}/${rowIndex}`;
@@ -442,6 +453,43 @@ function replaceNotesForRange(sel: RangeAnchor, body = ''): Note {
 	return addNoteForRange(sel, body);
 }
 
+/**
+ * Add ONE note on whole rows (picked through their row numbers). Cell and multi-cell notes on those
+ * rows are KEPT; only earlier row notes lose the rows now covered (so a row has at most one row note,
+ * like "Replace note" does for cells). Emptied row notes are removed.
+ */
+function addNoteForRows(row: RowAnchor, body = ''): Note {
+	const next: Note[] = [];
+	for (const n of notes) {
+		const a = n.anchor;
+		if (a.kind === 'row') {
+			const rest = subtractRowAnchor(a, row);
+			if (rest) next.push(rest === a ? n : { ...n, anchor: rest });
+		} else next.push(n);
+	}
+	notes = next;
+	const note: Note = {
+		id: newId('note'),
+		anchor: row,
+		author: getStoredAuthorName(),
+		body,
+		createdAt: Date.now()
+	};
+	insertSorted(note);
+	persist();
+	return note;
+}
+
+/** Row notes that cover at least one of the selected rows. */
+function rowNotesTouching(sel: RowAnchor): Note[] {
+	return notes.filter((n) => n.anchor.kind === 'row' && rowAnchorsIntersect(n.anchor, sel));
+}
+
+/** Row notes covering one row of a sheet. */
+function notesForRowIndex(sheet: string, rowIndex: number): Note[] {
+	return notes.filter((n) => n.anchor.kind === 'row' && rowAnchorContains(n.anchor, sheet, rowIndex));
+}
+
 /** Replace a note's body (edit). No-op if the id is unknown. */
 function updateNote(id: string, body: string) {
 	notes = notes.map((n) => (n.id === id ? { ...n, body } : n));
@@ -486,6 +534,9 @@ export const notesStore = {
 	addNoteForRange,
 	replaceNotesForRange,
 	notesTouchingRange,
+	addNoteForRows,
+	rowNotesTouching,
+	notesForRowIndex,
 	notesForCell,
 	notesForColumn,
 	updateNote,

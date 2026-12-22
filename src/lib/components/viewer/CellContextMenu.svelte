@@ -28,8 +28,11 @@
 		showDuplicates,
 		addCellNote,
 		addRangeNote,
+		addRowNote,
+		rowAnchorOf,
 		analyzeColumn
 	} from './cellMenuActions.js';
+	import { rowAnchorCount } from '$lib/stores/note-range.js';
 	import { notesStore } from '$lib/stores/notesStore.svelte.js';
 
 
@@ -59,6 +62,13 @@
 	// Multi-cell selection: a reduced menu (no row / filter / analyze actions). Notes already on the
 	// selected cells are REPLACED by the one new note, so the label says so when there are any.
 	const multi = $derived(target.multi ?? null);
+	/** "12 rows" for a whole-row selection, "30 cells" otherwise. */
+	function multiTarget(m: NonNullable<MenuTarget['multi']>): string {
+		return m.rows ? `${rowAnchorCount(m.rows).toLocaleString()} rows` : `${m.count.toLocaleString()} cells`;
+	}
+	// Row header: one note on the row. Cell notes on it stay.
+	const rowAnchor = $derived(rowAnchorOf(target));
+	const rowHasNote = $derived(!!rowAnchor && notesStore.rowNotesTouching(rowAnchor).length > 0);
 	const multiGroups = $derived<Item[][]>(
 		multi
 			? [
@@ -71,11 +81,11 @@
 					[
 						{
 							label:
-								notesStore.notesTouchingRange(multi.range).length > 0
-									? `Replace note on ${multi.count.toLocaleString()} cells`
-									: `Add note to ${multi.count.toLocaleString()} cells`,
+								(multi.rows ? notesStore.rowNotesTouching(multi.rows) : notesStore.notesTouchingRange(multi.range)).length > 0
+									? `Replace note on ${multiTarget(multi)}`
+									: `Add note to ${multiTarget(multi)}`,
 							enabled: true,
-							run: () => addRangeNote(multi.range)
+							run: () => (multi.rows ? addRowNote(multi.rows) : addRangeNote(multi.range))
 						}
 					],
 					[{ label: 'Clear selection', enabled: true, run: () => multi.clear() }]
@@ -113,9 +123,15 @@
 		// Group 3 — Notes. Pin a free-text note to the right-clicked cell or
 		// column. The same NotesPane bubble list as the contract view; the
 		// only difference is the anchor (cell coordinate vs char offset).
-		[
-			{ label: 'Add note', enabled: isCell || isColumn, run: () => addCellNote(target) }
-		],
+		isRow
+			? [
+					{
+						label: rowHasNote ? 'Replace note on row' : 'Add note to row',
+						enabled: !!rowAnchor,
+						run: () => rowAnchor && addRowNote(rowAnchor)
+					}
+				]
+			: [{ label: 'Add note', enabled: isCell || isColumn, run: () => addCellNote(target) }],
 		// Group 4 — Analyze. Opens the AnalyzerPopover (lazy DashboardPane
 		// in popover form) scoped to the right-clicked column. For cells,
 		// the analyzer still opens against that cell's column. The popover

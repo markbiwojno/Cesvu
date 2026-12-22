@@ -14,6 +14,11 @@ export interface RangeCol {
 	runs: RowRun[];
 }
 export type RangeAnchor = { kind: 'range'; sheet: string; cols: RangeCol[] };
+/**
+ * ONE note on whole rows, picked through their row numbers. It has no column list, so it stays on the
+ * row whatever the columns are. Rows are ORIGINAL row indexes (`__rowIdx__`), like every other anchor.
+ */
+export type RowAnchor = { kind: 'row'; sheet: string; runs: RowRun[] };
 
 /** Sort + dedupe row indexes and compress consecutive ones into runs. */
 export function runsFromIndices(indices: readonly number[]): RowRun[] {
@@ -100,13 +105,65 @@ export function pinCellOf(
 	anchor:
 		| { kind: 'prose' }
 		| { kind: 'cell'; sheet: string; column: string; rowIndex: number }
-		| RangeAnchor,
+		| RangeAnchor
+		| RowAnchor,
 	sheet?: string
 ): { column: string; row: number } | null {
 	if (anchor.kind === 'prose') return null;
 	if (sheet !== undefined && anchor.sheet !== sheet) return null;
 	if (anchor.kind === 'cell') return anchor.rowIndex < 0 ? null : { column: anchor.column, row: anchor.rowIndex };
+	// A row note's pin is drawn on the row number, not on a cell.
+	if (anchor.kind === 'row') return null;
 	return rangeFirstCell(anchor);
+}
+
+/** Build a row anchor from original row indexes. */
+export function buildRowAnchor(sheet: string, rows: readonly number[]): RowAnchor {
+	return { kind: 'row', sheet, runs: runsFromIndices(rows) };
+}
+
+export function rowAnchorCount(a: RowAnchor): number {
+	return runsCount(a.runs);
+}
+
+export function rowAnchorContains(a: RowAnchor, sheet: string, row: number): boolean {
+	return a.sheet === sheet && runsContain(a.runs, row);
+}
+
+/** Do the two row anchors share at least one row? */
+export function rowAnchorsIntersect(a: RowAnchor, b: RowAnchor): boolean {
+	if (a.sheet !== b.sheet) return false;
+	return runsCount(subtractRuns(a.runs, b.runs)) < runsCount(a.runs);
+}
+
+/** a minus sel. Returns null when no rows are left. */
+export function subtractRowAnchor(a: RowAnchor, sel: RowAnchor): RowAnchor | null {
+	if (a.sheet !== sel.sheet) return a;
+	const runs = subtractRuns(a.runs, sel.runs);
+	return runs.length ? { kind: 'row', sheet: a.sheet, runs } : null;
+}
+
+/** The first row note (in `notes` order) on this row, with its 1-based pane number. */
+export function rowNoteAt<T extends { id: string; anchor: { kind: string } }>(
+	notes: readonly T[],
+	sheet: string,
+	row: number
+): { id: string; num: number } | null {
+	for (let i = 0; i < notes.length; i++) {
+		const a = notes[i].anchor as unknown as RowAnchor;
+		if (a.kind === 'row' && rowAnchorContains(a, sheet, row)) return { id: notes[i].id, num: i + 1 };
+	}
+	return null;
+}
+
+/** Short human summary, 1-based row numbers, e.g. "rows 23,600-24,500" or "12 rows". */
+export function describeRows(a: RowAnchor): string {
+	const n = runsCount(a.runs);
+	if (a.runs.length === 1) {
+		const [from, to] = a.runs[0];
+		return from === to ? `row ${fmt(from + 1)}` : `rows ${fmt(from + 1)}\u2013${fmt(to + 1)}`;
+	}
+	return `${fmt(n)} rows`;
 }
 
 /** The first range note (in `notes` order) that covers this cell, with its 1-based pane number. */

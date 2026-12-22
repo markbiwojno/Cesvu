@@ -6,9 +6,26 @@ import {
 	filterEntries,
 	selectionCopyText,
 	notesForRow,
+	rowNotesFor,
 	PREVIEW_LIMIT,
 	type NoteLike
 } from './row-details.js';
+
+describe('whole-row notes', () => {
+	const notes: NoteLike[] = [
+		{ id: 'c', body: 'cell', anchor: { kind: 'cell', sheet: 'S', column: 'A', rowIndex: 5 } },
+		{ id: 'r', body: 'row', anchor: { kind: 'row', sheet: 'S', runs: [[4, 6]] } }
+	];
+	it('rowNotesFor lists the row notes on a row with their pane number', () => {
+		expect(rowNotesFor(notes, 5, 'S')).toEqual([{ id: 'r', body: 'row', number: 2 }]);
+		expect(rowNotesFor(notes, 9, 'S')).toEqual([]);
+		expect(rowNotesFor(notes, 5, 'Other')).toEqual([]);
+		expect(rowNotesFor(notes, null)).toEqual([]);
+	});
+	it('notesForRow stays per-column and ignores row notes', () => {
+		expect([...notesForRow(notes, 5, 'S').keys()]).toEqual(['A']);
+	});
+});
 
 describe('rowEntries', () => {
 	it('follows column order and hides __ keys', () => {

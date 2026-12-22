@@ -22,7 +22,7 @@
 	import { createMultiSelect } from '$lib/components/viewer/multi-select.svelte.js';
 	import { selectionToTsv } from '$lib/components/viewer/multi-select-text.js';
 	import { columnToText, COLUMN_COPY_MAX_ROWS } from '$lib/components/viewer/column-copy.js';
-	import { rangeContains, rangeFirstCell, pinCellOf, rangeNoteAt, rangeRowUnion, type RangeAnchor } from '$lib/stores/note-range.js';
+	import { rangeContains, rangeFirstCell, pinCellOf, rangeNoteAt, rangeRowUnion, rowNoteAt, rowAnchorContains, rowAnchorCount, buildRowAnchor, type RangeAnchor, type RowAnchor } from '$lib/stores/note-range.js';
 	import { rowRunsActiveFilter } from '$lib/pipeline/filter.js';
 	import ClauseSplitter from '$lib/components/lenses/ClauseSplitter.svelte';
 	import ClauseHighlighter from '$lib/components/lenses/ClauseHighlighter.svelte';
@@ -1124,6 +1124,39 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 				filterActive && loaded && filterDone && shown.length <= COLUMN_COPY_MAX_ROWS ? () => run(shown, 'filtered column') : undefined
 		};
 	}
+	const hasRowNotes = $derived(notesStore.notes.some((n) => n.anchor.kind === 'row'));
+	/** Whole-row note being flashed (same ring/fade as a cell note's scroll-to highlight). */
+	let rowFlash = $state.raw<RowAnchor | null>(null);
+	let rowFlashTimer: ReturnType<typeof setTimeout> | null = null;
+	function flashRows(r: RowAnchor) {
+		rowFlash = null;
+		if (rowFlashTimer) clearTimeout(rowFlashTimer);
+		requestAnimationFrame(() => {
+			rowFlash = r;
+			rowFlashTimer = setTimeout(() => { rowFlash = null; rowFlashTimer = null; }, 1400);
+		});
+	}
+	function inRowFlash(orig: number): boolean {
+		return rowFlash !== null && rowAnchorContains(rowFlash, '', orig);
+	}
+	/**
+	 * Notes-pane click on a whole-row note. One row: same jump as a cell note (clear a hiding filter,
+	 * scroll, select). Several rows: show just those rows, like a multi-cell note. Either way the rows flash.
+	 */
+	$effect(() => {
+		const r = workspace.selectRows;
+		if (!r || r.sheet !== '' || r.runs.length === 0) return;
+		multi.clear();
+		flashRows(r);
+		const col = ((csvData?.columns ?? []))[0];
+		if (rowAnchorCount(r) > 1) {
+			workspace.setActiveFilter(rowRunsActiveFilter(r.runs));
+			if (col) armRangeSelect({ column: col, row: r.runs[0][0] });
+		} else if (col) {
+			workspace.requestScrollToCell(r.sheet, col, r.runs[0][0]);
+		}
+		workspace.clearSelectRows();
+	});
 	function copyMulti(plainOnly = false) {
 		const a = multi.anchor;
 		if (!a) return;
@@ -1150,11 +1183,13 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 		}
 		multi.setRowAnchor(ref);
 		selectRow(absIdx, row);
+		const rn = rowNoteAt(notesStore.notes, '', orig);
+		if (rn) onPinClick(rn.id);
 	}
 	/** Right-click on a row number inside a row selection: offer Copy/Clear for the whole selection. */
 	function rowMenuMulti(orig: number): Partial<MenuTarget> {
 		if (multi.rowMode && multi.anchor && multi.hasRow(orig)) {
-			return { multi: { range: multi.anchor, count: multi.count, copy: () => copyMulti(), copyPlain: () => copyMulti(true), singleColumn: !multi.rowMode && multi.anchor.cols.length === 1, clear: () => multi.clear() } };
+			return { multi: { range: multi.anchor, count: multi.count, copy: () => copyMulti(), copyPlain: () => copyMulti(true), singleColumn: false, rows: buildRowAnchor('', multi.anchor.cols[0]?.runs.flatMap(([a, b]) => Array.from({ length: b - a + 1 }, (_, k) => a + k)) ?? []), clear: () => multi.clear() } };
 		}
 		return {};
 	}
@@ -3320,19 +3355,32 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 								onclick={() => selectRow(absIdx, row as Record<string, unknown>)}
 							>
 								<td
-									class="px-2 py-1.5 text-center text-gray-400 dark:text-gray-700 border-r border-gray-100 dark:border-slate-900 select-none group-hover:text-gray-600 dark:group-hover:text-gray-500 tabular-nums {rowOrigIdx === selectedRowKey || multi.hasRow(rowOrigIdx) ? 'selected-rownum' : ''}"
+									class="px-2 py-1.5 text-center text-gray-400 dark:text-gray-700 border-r border-gray-100 dark:border-slate-900 select-none group-hover:text-gray-600 dark:group-hover:text-gray-500 tabular-nums relative {rowOrigIdx === selectedRowKey || multi.hasRow(rowOrigIdx) ? 'selected-rownum' : ''} {rowFlash !== null && inRowFlash(rowOrigIdx) ? 'cell-highlight' : ''}"
 									onclick={(e) => onRowNumClick(e, absIdx, rowOrigIdx, row as Record<string, unknown>)}
 									onmousedown={(e) => { if (e.shiftKey) e.preventDefault(); }}
 									title="Click to select the row. Shift+click another row number to select every row between. Ctrl+click adds or removes a row."
 									oncontextmenu={(e) => openMenu(e, { kind: 'row', ...rowMenuMulti(rowOrigIdx), rowIndex: absIdx, rowNumber: rowOrigIdx + 1, rowData: row as Record<string, unknown>, columns: csvData.columns })}
 								>
-									{rowOrigIdx + 1}
+									{#if showCellPins && hasRowNotes}
+										{@const rowNote = rowNoteAt(notesStore.notes, '', rowOrigIdx)}
+										{#if rowNote}
+											<span
+												class="cell-note-pin"
+												role="button"
+												tabindex="0"
+												title="Row note #{rowNote.num} is on this row"
+												aria-label="Open row note {rowNote.num}"
+												onclick={(e) => { e.stopPropagation(); onPinClick(rowNote.id); }}
+												onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPinClick(rowNote.id); } }}
+											>{rowNote.num}</span>
+										{/if}
+									{/if}{rowOrigIdx + 1}
 								</td>
 								{#each csvData.columns as col}
 									{@const cellNotes = cellNoteCounts.get(`${col}\0${rowOrigIdx}`) ?? 0}
 									{@const isHighlightedCell = highlightKey === `${col}\0${absIdx}`}
 									<td
-										class="px-3 py-1.5 text-gray-700 dark:text-gray-300 whitespace-nowrap {selectedColumn === col ? 'bg-blue-50 dark:bg-blue-950/20' : ''} {isHighlightedCell ? 'cell-highlight' : ''} {multi.has(col, rowOrigIdx) ? 'multi-sel' : ''} {rangeFlash !== null && inRangeFlash(col, rowOrigIdx) ? 'cell-highlight' : ''} relative"
+										class="px-3 py-1.5 text-gray-700 dark:text-gray-300 whitespace-nowrap {selectedColumn === col ? 'bg-blue-50 dark:bg-blue-950/20' : ''} {isHighlightedCell ? 'cell-highlight' : ''} {multi.has(col, rowOrigIdx) ? 'multi-sel' : ''} {rangeFlash !== null && inRangeFlash(col, rowOrigIdx) ? 'cell-highlight' : ''} {rowFlash !== null && inRowFlash(rowOrigIdx) ? 'cell-highlight' : ''} relative"
 										onclick={(e) => { e.stopPropagation(); onCellClick(e, col, absIdx, rowOrigIdx, row as Record<string, unknown>); }}
 										onmousedown={(e) => { if (e.shiftKey) e.preventDefault(); }}
 										oncontextmenu={(e) => openMenu(e, cellMenuTarget(col, absIdx, rowOrigIdx, row as Record<string, unknown>))}

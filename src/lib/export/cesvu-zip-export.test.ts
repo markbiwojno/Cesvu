@@ -76,6 +76,21 @@ describe('buildCesvuZip / parseCesvuZip', () => {
 		expect(parsedSource).toEqual(sourceBytes);
 	});
 
+	it('round-trips a whole-row note', () => {
+		const notes = [
+			{
+				id: 'n1',
+				anchorId: 'row://Sheet1/1',
+				anchor: { kind: 'row' as const, sheet: 'Sheet1', runs: [[3, 9]] as [number, number][] },
+				author: 'You',
+				body: 'check these rows',
+				createdAt: 1
+			}
+		];
+		const { manifest: parsed } = parseCesvuZip(buildCesvuZip(sampleManifest({ notes }), null));
+		expect(parsed.notes[0].anchor).toEqual({ kind: 'row', sheet: 'Sheet1', runs: [[3, 9]] });
+	});
+
 	it('writes a real, standard zip containing manifest.json and README.txt', () => {
 		const zip = buildCesvuZip(sampleManifest(), null);
 		const entries = unzipSync(zip);

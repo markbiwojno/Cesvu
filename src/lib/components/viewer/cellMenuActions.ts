@@ -19,7 +19,7 @@
 import { workspace } from '$lib/stores/workspace.svelte.js';
 import { notesStore } from '$lib/stores/notesStore.svelte.js';
 import type { Filter } from '$lib/pipeline/filter.js';
-import type { RangeAnchor } from '$lib/stores/note-range.js';
+import { buildRowAnchor, type RangeAnchor, type RowAnchor } from '$lib/stores/note-range.js';
 import { isGridText, tsvToHtml } from './multi-select-text.js';
 
 /**
@@ -69,6 +69,8 @@ export interface MenuTarget {
 		copyPlain?: () => void;
 		/** True for a one-column cell selection (not a row selection). */
 		singleColumn?: boolean;
+		/** Set for a whole-row selection (row numbers): the note then goes on the rows, not on cells. */
+		rows?: RowAnchor;
 		clear: () => void;
 	};
 }
@@ -82,6 +84,26 @@ export function addRangeNote(range: RangeAnchor): void {
 	workspace.setNotesMode(true);
 	if (workspace.openPane?.kind !== 'notes') workspace.openNotesPane();
 	workspace.requestFocusNote(note.id);
+}
+
+/**
+ * One note on whole rows (picked through their row numbers). Cell and multi-cell notes on those rows
+ * are KEPT; only earlier row notes lose the rows now covered (see notesStore.addNoteForRows).
+ */
+export function addRowNote(rows: RowAnchor): void {
+	const note = notesStore.addNoteForRows(rows);
+	workspace.setNotesMode(true);
+	if (workspace.openPane?.kind !== 'notes') workspace.openNotesPane();
+	workspace.requestFocusNote(note.id);
+}
+
+/** The row anchor for a row-number right-click: the row's stable original index (`__rowIdx__`). */
+export function rowAnchorOf(t: MenuTarget): RowAnchor | null {
+	if (t.kind !== 'row') return null;
+	const stable = (t.rowData as Record<string, unknown> | undefined)?.__rowIdx__;
+	const idx = typeof stable === 'number' ? stable : t.rowNumber !== undefined ? t.rowNumber - 1 : t.rowIndex;
+	if (idx === undefined || idx < 0) return null;
+	return buildRowAnchor(t.sheet ?? '', [idx]);
 }
 
 /**

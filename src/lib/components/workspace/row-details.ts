@@ -27,7 +27,27 @@ export interface NoteLike {
 	anchor:
 		| { kind: 'prose'; offset: number }
 		| { kind: 'cell'; sheet: string; column: string; rowIndex: number }
-		| { kind: 'range'; sheet: string; cols: { column: string; runs: [number, number][] }[] };
+		| { kind: 'range'; sheet: string; cols: { column: string; runs: [number, number][] }[] }
+		| { kind: 'row'; sheet: string; runs: [number, number][] };
+}
+
+/**
+ * Whole-row notes (made from the row number) on one row. Same shape as the values of
+ * {@link notesForRow}; `number` is the 1-based position in the notes list, like the pin shows.
+ */
+export function rowNotesFor(
+	notes: readonly NoteLike[],
+	rowIdx: number | null | undefined,
+	sheet?: string
+): { id: string; body: string; number: number }[] {
+	const out: { id: string; body: string; number: number }[] = [];
+	if (typeof rowIdx !== 'number') return out;
+	notes.forEach((n, i) => {
+		if (n.anchor.kind !== 'row') return;
+		if (sheet !== undefined && n.anchor.sheet !== sheet) return;
+		if (runsContain(n.anchor.runs, rowIdx)) out.push({ id: n.id, body: n.body, number: i + 1 });
+	});
+	return out;
 }
 
 export function stringifyValue(v: unknown): string {
@@ -115,7 +135,7 @@ export function notesForRow(
 	const out = new Map<string, { id: string; body: string; number: number }[]>();
 	if (typeof rowIdx !== 'number') return out;
 	notes.forEach((n, i) => {
-		if (n.anchor.kind === 'prose') return;
+		if (n.anchor.kind === 'prose' || n.anchor.kind === 'row') return;
 		if (sheet !== undefined && n.anchor.sheet !== sheet) return;
 		const cols = n.anchor.kind === 'cell'
 			? (n.anchor.rowIndex === rowIdx ? [n.anchor.column] : [])
