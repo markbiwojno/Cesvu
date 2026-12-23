@@ -28,6 +28,9 @@
 	import { tick } from 'svelte';
 	import { workspace } from '$lib/stores/workspace.svelte.js';
 	import { notesStore } from '$lib/stores/notesStore.svelte.js';
+	import { pinStyle } from '$lib/stores/note-colors.js';
+	import NotePopover from '$lib/components/viewer/NotePopover.svelte';
+	import { popoverNotes, type PopoverNote } from '$lib/components/viewer/note-popover.js';
 
 	interface Props {
 		/** Full document text to display + pin notes over. */
@@ -213,6 +216,24 @@
 		};
 	});
 
+	/** Colour per note id, so a colour change restyles the pins without recomputing positions. */
+	const colorById = $derived(new Map(notesStore.notes.map((n) => [n.id, n.color])));
+
+	/** Right-click a pin: read-only popover with the note's full text (left-click still opens the Notes pane). */
+	let notePop = $state.raw<{ items: PopoverNote[]; more: number; anchor: { left: number; top: number; bottom: number } } | null>(null);
+	function showNotePop(e: MouseEvent, id: string) {
+		e.preventDefault();
+		e.stopPropagation();
+		const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+		const { items, more } = popoverNotes(notesStore.notes, [id]);
+		notePop = items.length ? { items, more, anchor: { left: r.left, top: r.top, bottom: r.bottom } } : null;
+	}
+	function openNoteFromPop(id: string) {
+		notePop = null;
+		if (workspace.openPane?.kind !== 'notes') workspace.openNotesPane();
+		workspace.requestFocusNote(id);
+	}
+
 	/**
 	 * Clicking a pin focuses that note's editor in the Notes pane. For the
 	 * document lens the Notes pane is a popover that is only MOUNTED while
@@ -332,16 +353,16 @@
 			<button
 				type="button"
 				data-note-pin
-				class="note-pin absolute z-30 flex flex-col items-center -translate-x-1/2 -translate-y-full
-					text-amber-400 hover:text-amber-300 transition-colors"
+				class="note-pin absolute z-30 flex flex-col items-center -translate-x-1/2 -translate-y-full"
 				class:pin-flash={flashedNoteId === pin.id}
-				style="left: {pin.x}px; top: {pin.y}px;"
+				style="left: {pin.x}px; top: {pin.y}px; {pinStyle(colorById.get(pin.id))}"
 				title="Note {pin.index} — click to edit in the Notes pane"
 				aria-label="Note {pin.index}"
 				onclick={(e) => onPinClick(e, pin.id)}
+				oncontextmenu={(e) => showNotePop(e, pin.id)}
 			>
 				<span
-					class="leading-none text-[10px] font-bold text-amber-300 bg-slate-950/80 rounded px-1 -mb-0.5"
+					class="leading-none text-[10px] font-bold pin-badge bg-slate-950/80 rounded px-1 -mb-0.5"
 				>{pin.index}</span>
 				<svg
 					class="block drop-shadow-[0_1px_1.5px_rgba(0,0,0,0.7)]"
@@ -352,6 +373,7 @@
 					aria-hidden="true"
 				>
 					<path
+						class="pin-edge"
 						d="M1 1 H17 L9 15 Z"
 						fill="currentColor"
 						stroke="#78350f"
@@ -364,7 +386,25 @@
 	</div>
 </div>
 
+{#if notePop}
+	<NotePopover notes={notePop.items} more={notePop.more} anchor={notePop.anchor} onclose={() => (notePop = null)} onopen={openNoteFromPop} />
+{/if}
+
 <style>
+	.note-pin {
+		color: var(--pin-bg, #fbbf24);
+		transition: filter 0.15s;
+	}
+	.note-pin:hover {
+		filter: brightness(1.15);
+	}
+	.pin-badge {
+		color: var(--pin-bg, #fcd34d);
+	}
+	.pin-edge {
+		stroke: var(--pin-edge, #78350f);
+	}
+
 	/* Plain document reading surface. `pre-wrap` preserves the source whitespace
 	   faithfully (and, crucially, keeps the rendered text node length equal to the
 	   source string length so character-offset anchors stay exact). */
@@ -387,10 +427,10 @@
 	@keyframes pin-pulse {
 		0%,
 		100% {
-			box-shadow: 0 0 0 0 rgba(245, 158, 11, 0);
+			box-shadow: 0 0 0 0 transparent;
 		}
 		30% {
-			box-shadow: 0 0 0 5px rgba(245, 158, 11, 0.55);
+			box-shadow: 0 0 0 5px color-mix(in srgb, currentColor 55%, transparent);
 		}
 	}
 </style>

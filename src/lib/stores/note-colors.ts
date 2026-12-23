@@ -9,13 +9,15 @@ export const NOTE_COLORS: readonly NoteColor[] = ['green', 'red'];
 export interface NotePalette {
 	bg: string;
 	fg: string;
+	/** Dark outline for the prose-lens pin shapes. */
+	edge: string;
 }
 
-export const DEFAULT_PALETTE: NotePalette = { bg: '#fbbf24', fg: '#111827' };
+export const DEFAULT_PALETTE: NotePalette = { bg: '#fbbf24', fg: '#111827', edge: '#78350f' };
 
 const PALETTES: Record<NoteColor, NotePalette> = {
-	green: { bg: '#22c55e', fg: '#ffffff' },
-	red: { bg: '#ef4444', fg: '#ffffff' }
+	green: { bg: '#22c55e', fg: '#ffffff', edge: '#14532d' },
+	red: { bg: '#ef4444', fg: '#ffffff', edge: '#7f1d1d' }
 };
 
 /** Narrow an untrusted value (e.g. from a file) to a NoteColor. */
@@ -31,7 +33,7 @@ export function notePalette(color: NoteColor | undefined): NotePalette {
 export function pinStyle(color: NoteColor | undefined): string {
 	if (!color) return '';
 	const p = PALETTES[color];
-	return `--pin-bg: ${p.bg}; --pin-fg: ${p.fg};`;
+	return `--pin-bg: ${p.bg}; --pin-fg: ${p.fg}; --pin-edge: ${p.edge};`;
 }
 
 /** Colour choices as picker values; yellow is the default (no stored colour). */

@@ -20,6 +20,8 @@ describe('note colour helpers', () => {
 	it('maps green and red to pin CSS variables', () => {
 		expect(pinStyle('green')).toContain('--pin-bg: #22c55e');
 		expect(pinStyle('red')).toContain('--pin-bg: #ef4444');
+	expect(pinStyle('red')).toContain('--pin-edge: #7f1d1d');
+	expect(pinStyle('green')).toContain('--pin-edge: #14532d');
 	});
 
 	it('only accepts known colours from untrusted input', () => {

@@ -26,6 +26,9 @@
 	import ErrorBanner from '$lib/components/common/ErrorBanner.svelte';
 	import { workspace } from '$lib/stores/workspace.svelte.js';
 	import { notesStore } from '$lib/stores/notesStore.svelte.js';
+	import { pinStyle } from '$lib/stores/note-colors.js';
+	import NotePopover from '$lib/components/viewer/NotePopover.svelte';
+	import { popoverNotes, type PopoverNote } from '$lib/components/viewer/note-popover.js';
 	import type { PdfPinPosition } from '$lib/schema.js';
 	import { pagePositionFromClick, pinSpotInSlot } from '$lib/report/pdf-viewer-geometry.js';
 
@@ -389,6 +392,24 @@
 		});
 	}
 
+	/** Colour per note id, so a colour change restyles the pins without recomputing positions. */
+	const colorById = $derived(new Map(notesStore.notes.map((n) => [n.id, n.color])));
+
+	/** Right-click a pin: read-only popover with the note's full text (left-click still opens the Notes pane). */
+	let notePop = $state.raw<{ items: PopoverNote[]; more: number; anchor: { left: number; top: number; bottom: number } } | null>(null);
+	function showNotePop(e: MouseEvent, id: string) {
+		e.preventDefault();
+		e.stopPropagation();
+		const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+		const { items, more } = popoverNotes(notesStore.notes, [id]);
+		notePop = items.length ? { items, more, anchor: { left: r.left, top: r.top, bottom: r.bottom } } : null;
+	}
+	function openNoteFromPop(id: string) {
+		notePop = null;
+		if (workspace.openPane?.kind !== 'notes') workspace.openNotesPane();
+		workspace.requestFocusNote(id);
+	}
+
 	/** Clicking a pin opens the Notes pane (if needed) and focuses its editor. */
 	function onPinClick(e: MouseEvent, id: string) {
 		e.stopPropagation();
@@ -509,25 +530,25 @@
 			<button
 				type="button"
 				data-note-pin
-				class="note-pin absolute z-20 flex {pin.exact ? '' : '-translate-y-1/2'} items-center gap-1
-					text-amber-500 hover:text-amber-400"
+				class="note-pin absolute z-20 flex {pin.exact ? '' : '-translate-y-1/2'} items-center gap-1"
 				class:pin-flash={flashedNoteId === pin.id && !pin.exact}
 				class:pin-flash-exact={flashedNoteId === pin.id && pin.exact}
-				style={pin.exact
+				style={pinStyle(colorById.get(pin.id)) + (pin.exact
 					? `left:${pin.x - 8}px;top:${pin.y - 20}px;`
-					: `left:${pin.x}px;top:${pin.y}px;`}
+					: `left:${pin.x}px;top:${pin.y}px;`)}
 				title={pin.exact
 					? `Note ${pin.index} — click to edit in the Notes pane`
 					: `Note ${pin.index} — click to edit in the Notes pane (approximate position — switch to the Contract lens for the exact position)`}
 				aria-label="Note {pin.index}"
 				onclick={(e) => onPinClick(e, pin.id)}
+				oncontextmenu={(e) => showNotePop(e, pin.id)}
 			>
 				<svg width="16" height="20" viewBox="0 0 16 20" fill="none" aria-hidden="true"
 					class="drop-shadow-[0_1px_2px_rgba(0,0,0,0.5)]">
-					<path d="M8 0 C3.6 0 0 3.6 0 8 C0 13 8 20 8 20 C8 20 16 13 16 8 C16 3.6 12.4 0 8 0 Z"
+					<path class="pin-edge" d="M8 0 C3.6 0 0 3.6 0 8 C0 13 8 20 8 20 C8 20 16 13 16 8 C16 3.6 12.4 0 8 0 Z"
 						fill="currentColor" stroke="#78350f" stroke-width="1" />
 				</svg>
-				<span class="text-[10px] font-bold leading-none text-amber-300 bg-slate-950/80 rounded px-1">
+				<span class="text-[10px] font-bold leading-none pin-badge bg-slate-950/80 rounded px-1">
 					{pin.index}
 				</span>
 			</button>
@@ -536,7 +557,25 @@
 {/if}
 
 
+{#if notePop}
+	<NotePopover notes={notePop.items} more={notePop.more} anchor={notePop.anchor} onclose={() => (notePop = null)} onopen={openNoteFromPop} />
+{/if}
+
 <style>
+	.note-pin {
+		color: var(--pin-bg, #f59e0b);
+		transition: filter 0.15s;
+	}
+	.note-pin:hover {
+		filter: brightness(1.15);
+	}
+	.pin-badge {
+		color: var(--pin-bg, #fcd34d);
+	}
+	.pin-edge {
+		stroke: var(--pin-edge, #78350f);
+	}
+
 	/* The text layer is positioned by pdf.js's stylesheet (injected at runtime by
 	   pdf-render.ts). These are backstops in case that import path changes. */
 	:global(.textLayer) {
@@ -578,22 +617,22 @@
 	@keyframes pin-pulse-exact {
 		0%,
 		100% {
-			filter: drop-shadow(0 0 0 rgba(245, 158, 11, 0));
+			filter: drop-shadow(0 0 0 transparent);
 			transform: scale(1);
 		}
 		30% {
-			filter: drop-shadow(0 0 6px rgba(245, 158, 11, 0.9));
+			filter: drop-shadow(0 0 6px color-mix(in srgb, currentColor 90%, transparent));
 			transform: scale(1.25);
 		}
 	}
 	@keyframes pin-pulse {
 		0%,
 		100% {
-			filter: drop-shadow(0 0 0 rgba(245, 158, 11, 0));
+			filter: drop-shadow(0 0 0 transparent);
 			transform: translateY(-50%) scale(1);
 		}
 		30% {
-			filter: drop-shadow(0 0 6px rgba(245, 158, 11, 0.9));
+			filter: drop-shadow(0 0 6px color-mix(in srgb, currentColor 90%, transparent));
 			transform: translateY(-50%) scale(1.25);
 		}
 	}
