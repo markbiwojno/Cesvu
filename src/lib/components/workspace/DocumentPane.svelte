@@ -23,6 +23,7 @@
 	import { selectionToTsv } from '$lib/components/viewer/multi-select-text.js';
 	import { columnToText, COLUMN_COPY_MAX_ROWS } from '$lib/components/viewer/column-copy.js';
 	import { planCellPins, type CellPin, type PlannedPin } from '$lib/components/viewer/pin-stack.js';
+import { pinStyle, type NoteColor } from '$lib/stores/note-colors.js';
 	import PinOverflow from '$lib/components/viewer/PinOverflow.svelte';
 	import { rangeContains, rangeFirstCell, pinCellOf, rangeNoteAt, rangeRowUnion, rowNoteAt, rowAnchorContains, rowAnchorCount, buildRowAnchor, type RangeAnchor, type RowAnchor } from '$lib/stores/note-range.js';
 	import { rowRunsActiveFilter } from '$lib/pipeline/filter.js';
@@ -1667,6 +1668,13 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 		return out;
 	});
 
+	/** Pin colour per note id (undefined = default yellow). */
+	const colorById = $derived.by<Map<string, NoteColor | undefined>>(() => {
+		const m = new Map<string, NoteColor | undefined>();
+		for (const n of notesStore.notes) m.set(n.id, n.color);
+		return m;
+	});
+
 	const cellPinLists = $derived.by<Map<string, CellPin[]>>(() => {
 		const out = new Map<string, CellPin[]>();
 		notesStore.notes.forEach((n, i) => {
@@ -1674,8 +1682,8 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 			if (!pc) return;
 			const key = `${pc.column}\0${pc.row}`;
 			const list = out.get(key);
-			if (list) list.push({ id: n.id, num: i + 1 });
-			else out.set(key, [{ id: n.id, num: i + 1 }]);
+			if (list) list.push({ id: n.id, num: i + 1, color: n.color });
+			else out.set(key, [{ id: n.id, num: i + 1, color: n.color }]);
 		});
 		return out;
 	});
@@ -3308,7 +3316,7 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 											{@const colPaneNum = columnNotePaneNumber.get(col)}
 											{#if colFirstId && colPaneNum !== undefined}
 												<span
-													class="cell-note-pin cell-note-pin--column"
+													class="cell-note-pin cell-note-pin--column" style={pinStyle(colorById.get(colFirstId))}
 													role="button"
 													tabindex="0"
 													title="{colNotes} column note{colNotes === 1 ? '' : 's'} (note #{colPaneNum} in pane)"
@@ -3353,7 +3361,7 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 										{@const rowNote = rowNoteAt(notesStore.notes, '', rowOrigIdx)}
 										{#if rowNote}
 											<span
-												class="cell-note-pin cell-note-pin--row"
+												class="cell-note-pin cell-note-pin--row" style={pinStyle(colorById.get(rowNote.id))}
 												role="button"
 												tabindex="0"
 												title="Row note #{rowNote.num} is on this row"
@@ -3377,14 +3385,14 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 										{#if showCellPins && cellNotes > 0}
 											{@const planned = planCellPins(cellPinLists.get(`${col}\0${rowOrigIdx}`) ?? [])}
 {#each planned as pp (pp.left)}
-<span class="cell-note-pin {pp.kind === 'more' ? 'cell-note-pin--more' : ''}" style="left: {pp.left}px;" role="button" tabindex="0" title="{cellNotes} note{cellNotes === 1 ? '' : 's'} on {col} · row {rowOrigIdx + 1} — {pp.title}" aria-label="Open {pp.kind === 'more' ? 'more notes' : 'note '+pp.label} on {col} row {rowOrigIdx + 1}" onclick={(e) => { e.stopPropagation(); openPin(e, pp); }} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openPin(e, pp); } }}>{pp.label}</span>
+<span class="cell-note-pin {pp.kind === 'more' ? 'cell-note-pin--more' : ''}" style="left: {pp.left}px; {pp.kind === 'more' ? '' : pinStyle(colorById.get(pp.id))}" role="button" tabindex="0" title="{cellNotes} note{cellNotes === 1 ? '' : 's'} on {col} · row {rowOrigIdx + 1} — {pp.title}" aria-label="Open {pp.kind === 'more' ? 'more notes' : 'note '+pp.label} on {col} row {rowOrigIdx + 1}" onclick={(e) => { e.stopPropagation(); openPin(e, pp); }} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openPin(e, pp); } }}>{pp.label}</span>
 {/each}
 										{/if}
 										{#if showCellPins && cellNotes === 0 && rangeNotes.length > 0}
 											{@const rn = rangeNoteAt(notesStore.notes, '', col, rowOrigIdx)}
 										{#if rn}
 											<span
-												class="cell-note-pin"
+												class="cell-note-pin" style={pinStyle(colorById.get(rn.id))}
 												role="button"
 												tabindex="0"
 												title="Multi-cell note #{rn.num} covers this cell"
@@ -3587,8 +3595,8 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 		height: 14px;
 		padding: 0 3px;
 		border-radius: 9999px;
-		background: #fbbf24; /* amber-400 */
-		color: #111827;      /* gray-900 */
+		background: var(--pin-bg, #fbbf24); /* default amber-400; per-note colour via --pin-bg */
+		color: var(--pin-fg, #111827);
 		font-size: 9px;
 		font-weight: 700;
 		line-height: 1;

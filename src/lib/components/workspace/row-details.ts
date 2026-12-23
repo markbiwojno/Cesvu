@@ -24,6 +24,7 @@ import { runsContain } from '$lib/stores/note-range.js';
 export interface NoteLike {
 	id: string;
 	body: string;
+	color?: 'green' | 'red';
 	anchor:
 		| { kind: 'prose'; offset: number }
 		| { kind: 'cell'; sheet: string; column: string; rowIndex: number }
@@ -131,8 +132,8 @@ export function notesForRow(
 	notes: readonly NoteLike[],
 	rowIdx: number | null | undefined,
 	sheet?: string
-): Map<string, { id: string; body: string; number: number }[]> {
-	const out = new Map<string, { id: string; body: string; number: number }[]>();
+): Map<string, { id: string; body: string; number: number; color?: 'green' | 'red' }[]> {
+	const out = new Map<string, { id: string; body: string; number: number; color?: 'green' | 'red' }[]>();
 	if (typeof rowIdx !== 'number') return out;
 	notes.forEach((n, i) => {
 		if (n.anchor.kind === 'prose' || n.anchor.kind === 'row') return;
@@ -142,7 +143,7 @@ export function notesForRow(
 			: n.anchor.cols.filter((c) => runsContain(c.runs, rowIdx)).map((c) => c.column);
 		for (const column of cols) {
 			const list = out.get(column) ?? [];
-			list.push({ id: n.id, body: n.body, number: i + 1 });
+			list.push({ id: n.id, body: n.body, number: i + 1, color: n.color });
 			out.set(column, list);
 		}
 	});

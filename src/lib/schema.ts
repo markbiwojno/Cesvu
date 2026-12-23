@@ -139,6 +139,8 @@ export interface DocumentAnnotation {
 	 * no positional drift is possible.
 	 */
 	createdInLens?: 'contract' | 'document';
+	/** Pin colour in the CSV/Excel views; absent = default yellow. */
+	color?: 'green' | 'red';
 	/** Plaintext author (self-reported; no auth in v1). */
 	author: string;
 	/** Annotation body. (Will be ciphertext once encryption lands.) */

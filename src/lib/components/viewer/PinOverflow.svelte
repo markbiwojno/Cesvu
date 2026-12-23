@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import type { CellPin } from './pin-stack.js';
+	import { pinStyle } from '$lib/stores/note-colors.js';
 
 	/**
 	 * Popover listing EVERY note on a cell, opened from the "+N" pin. Rendered position: fixed so the
@@ -56,7 +57,7 @@
 			type="button"
 			role="menuitem"
 			class="pin-overflow-chip"
-			style="animation-delay: {i * 20}ms;"
+			style="animation-delay: {i * 20}ms; {pinStyle(p.color)}"
 			title="Open note #{p.num}"
 			aria-label="Open note {p.num}"
 			onclick={(e) => { e.stopPropagation(); onpick(p.id); }}
@@ -86,8 +87,8 @@
 		padding: 0 6px;
 		border: 0;
 		border-radius: 11px;
-		background: #f59e0b;
-		color: #fff;
+		background: var(--pin-bg, #f59e0b);
+		color: var(--pin-fg, #fff);
 		font-size: 11px;
 		font-weight: 600;
 		font-variant-numeric: tabular-nums;
@@ -96,7 +97,7 @@
 	}
 	.pin-overflow-chip:hover,
 	.pin-overflow-chip:focus-visible {
-		background: #d97706;
+		filter: brightness(0.9);
 		outline: 2px solid #1f2937;
 		outline-offset: 1px;
 	}

@@ -32,6 +32,7 @@
 import type { DocumentAnnotation, PdfPinPosition } from '$lib/schema.js';
 import { getDocument, updateDocument } from '$lib/stores/contract-store.svelte.js';
 import { newId } from '$lib/utils/id.js';
+import { parseNoteColor, type NoteColor } from '$lib/stores/note-colors.js';
 import { DEFAULT_AUTHOR } from '$lib/stores/note-default-author.js';
 import {
 	rangeContains,
@@ -77,6 +78,8 @@ export interface Note {
 	body: string;
 	/** ms epoch — creation. */
 	createdAt: number;
+	/** Pin colour in the CSV/Excel views. Undefined = the default yellow. */
+	color?: NoteColor;
 }
 
 /* Default author for v1 (no auth): see note-default-author.ts. */
@@ -150,7 +153,8 @@ function toAnnotation(n: Note): DocumentAnnotation {
 		createdInLens: n.createdInLens,
 		author: n.author,
 		body: n.body,
-		createdAt: n.createdAt
+		createdAt: n.createdAt,
+		...(n.color ? { color: n.color } : {})
 	};
 }
 
@@ -158,8 +162,9 @@ function toAnnotation(n: Note): DocumentAnnotation {
  *  `anchor` field wins; we fall back to the legacy `anchorId` string
  *  for notes written before v1.5. */
 function fromAnnotation(a: DocumentAnnotation): Note {
-	if (a.anchor) return noteFromAnchor(a.id, a.anchor, a);
-	return noteFromAnchorId(a.id, a.anchorId, a);
+	const note = a.anchor ? noteFromAnchor(a.id, a.anchor, a) : noteFromAnchorId(a.id, a.anchorId, a);
+	const color = parseNoteColor(a.color);
+	return color ? { ...note, color } : note;
 }
 
 /** Build a Note from a structured anchor. */
@@ -506,6 +511,16 @@ function updateAuthor(id: string, author: string) {
 	persist();
 }
 
+/** Set (or with undefined, clear back to yellow) a note's pin colour. */
+function setColor(id: string, color: NoteColor | undefined) {
+	notes = notes.map((n) => {
+		if (n.id !== id) return n;
+		const { color: _old, ...rest } = n;
+		return color ? { ...rest, color } : rest;
+	});
+	persist();
+}
+
 /** Delete a note by id. */
 function removeNote(id: string) {
 	notes = notes.filter((n) => n.id !== id);
@@ -541,6 +556,7 @@ export const notesStore = {
 	notesForColumn,
 	updateNote,
 	updateAuthor,
+	setColor,
 	removeNote,
 	clear,
 	getStoredAuthorName,

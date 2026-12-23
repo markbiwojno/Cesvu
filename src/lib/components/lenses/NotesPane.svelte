@@ -29,6 +29,7 @@
 	import { workspace } from '$lib/stores/workspace.svelte.js';
 	import { notesStore, type Note } from '$lib/stores/notesStore.svelte.js';
 	import { describeRange, describeRows } from '$lib/stores/note-range.js';
+	import { notePalette, swatchOptions } from '$lib/stores/note-colors.js';
 
 	/**
 	 * True when the active file is a PDF — the only file type where the
@@ -227,8 +228,8 @@
 					<div class="flex items-center justify-between gap-2">
 						<div class="flex items-center gap-2 min-w-0">
 							<span
-								class="flex-shrink-0 w-5 h-5 rounded-full bg-amber-500/90 text-gray-900 text-[10px]
-									font-bold flex items-center justify-center"
+								class="flex-shrink-0 w-5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center"
+								style="background: {notePalette(note.color).bg}; color: {notePalette(note.color).fg};"
 							>
 								{i + 1}
 							</span>
@@ -244,6 +245,19 @@
 							/>
 							<span class="text-[10px] text-gray-400 dark:text-gray-600 flex-shrink-0">{formatTime(note.createdAt)}</span>
 						</div>
+						<div class="flex items-center gap-1.5 flex-shrink-0">
+							{#if note.anchor.kind !== 'prose'}
+							{#each swatchOptions(note.color) as c (c)}
+								<button
+									type="button"
+									onclick={(e) => { e.stopPropagation(); notesStore.setColor(note.id, c === 'yellow' ? undefined : c); }}
+									aria-label="Colour this note {c}"
+									title="Colour this note {c}"
+									class="note-color-swatch"
+									style="background: {notePalette(c === 'yellow' ? undefined : c).bg};"
+								></button>
+							{/each}
+							{/if}
 						<button
 							onclick={(e) => { e.stopPropagation(); onDelete(note.id); }}
 							class="flex-shrink-0 text-gray-400 hover:text-red-600 dark:text-gray-600 dark:hover:text-red-400 transition-colors text-xs"
@@ -252,6 +266,7 @@
 						>
 							✕
 						</button>
+						</div>
 					</div>
 
 					<!-- Anchor chip (the visual differentiator between prose and cell notes).
@@ -351,3 +366,18 @@
 		</p>
 	</div>
 </div>
+
+<style>
+	.note-color-swatch {
+		width: 12px;
+		height: 12px;
+		border-radius: 2px;
+		border: 0;
+		padding: 0;
+		cursor: pointer;
+		opacity: 0.8;
+	}
+	.note-color-swatch:hover {
+		opacity: 1;
+	}
+</style>

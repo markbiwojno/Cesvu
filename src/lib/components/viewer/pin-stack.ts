@@ -7,8 +7,12 @@
  *  - more than that: the first (MAX_PINS_ALL - 1) get a pin and the rest are
  *    folded into one "+N" pin.
  */
+import type { NoteColor } from '$lib/stores/note-colors.js';
+
 export interface CellPin {
 	id: string;
+	/** Pin colour; undefined = default yellow. */
+	color?: NoteColor;
 	/** 1-based number the note has in the Notes pane. */
 	num: number;
 }
