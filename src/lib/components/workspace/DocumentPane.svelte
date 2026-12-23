@@ -25,6 +25,8 @@
 	import { planCellPins, type CellPin, type PlannedPin } from '$lib/components/viewer/pin-stack.js';
 import { pinStyle, type NoteColor } from '$lib/stores/note-colors.js';
 	import PinOverflow from '$lib/components/viewer/PinOverflow.svelte';
+	import NotePopover from '$lib/components/viewer/NotePopover.svelte';
+	import { popoverNotes, type PopoverNote } from '$lib/components/viewer/note-popover.js';
 	import { rangeContains, rangeFirstCell, pinCellOf, rangeNoteAt, rangeRowUnion, rowNoteAt, rowAnchorContains, rowAnchorCount, buildRowAnchor, type RangeAnchor, type RowAnchor } from '$lib/stores/note-range.js';
 	import { rowRunsActiveFilter } from '$lib/pipeline/filter.js';
 	import ClauseSplitter from '$lib/components/lenses/ClauseSplitter.svelte';
@@ -1706,6 +1708,23 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 	 */
 	/** Open "+N" popover: every note on one cell, anchored to the pin that was clicked. */
 	let pinMenu = $state.raw<{ pins: CellPin[]; anchor: { left: number; top: number; bottom: number } } | null>(null);
+	/** Right-click a pin: read-only popover with the full note text (left-click still opens the Notes pane). */
+	let notePop = $state.raw<{ items: PopoverNote[]; more: number; anchor: { left: number; top: number; bottom: number } } | null>(null);
+	function showNotePop(e: Event, ids: string[]) {
+		e.preventDefault();
+		e.stopPropagation();
+		pinMenu = null;
+		const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+		const { items, more } = popoverNotes(notesStore.notes, ids);
+		notePop = items.length ? { items, more, anchor: { left: r.left, top: r.top, bottom: r.bottom } } : null;
+	}
+	/** Ids of the whole-column notes on a column (header pin). */
+	function columnNoteIdsFor(col: string): string[] {
+		const sn = '';
+		return notesStore.notes
+			.filter((n) => n.anchor.kind === 'cell' && n.anchor.sheet === sn && n.anchor.column === col && n.anchor.rowIndex === -1)
+			.map((n) => n.id);
+	}
 	function openPin(e: Event, pp: PlannedPin) {
 		if (!pp.all) { pinMenu = null; onPinClick(pp.id); return; }
 		const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -2627,6 +2646,10 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 	<PinOverflow pins={pinMenu.pins} anchor={pinMenu.anchor} onclose={() => (pinMenu = null)} onpick={(id) => { pinMenu = null; onPinClick(id); }} />
 {/if}
 
+{#if notePop}
+	<NotePopover notes={notePop.items} more={notePop.more} anchor={notePop.anchor} onclose={() => (notePop = null)} onopen={(id) => { notePop = null; onPinClick(id); }} />
+{/if}
+
 <div class="flex flex-col h-full bg-surface dark:bg-slate-950 overflow-hidden relative">
 
 	<!-- PARSE PROGRESS OVERLAY -->
@@ -3321,7 +3344,7 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 													tabindex="0"
 													title="{colNotes} column note{colNotes === 1 ? '' : 's'} (note #{colPaneNum} in pane)"
 													aria-label="Open column note{colNotes === 1 ? '' : 's'} for {col} (note {colPaneNum} in pane)"
-													onclick={(e) => { e.stopPropagation(); onPinClick(colFirstId); }}
+													onclick={(e) => { e.stopPropagation(); onPinClick(colFirstId); }} oncontextmenu={(e) => showNotePop(e, columnNoteIdsFor(col))}
 													onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPinClick(colFirstId); } }}
 												>{colPaneNum}</span>
 											{/if}
@@ -3366,7 +3389,7 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 												tabindex="0"
 												title="Row note #{rowNote.num} is on this row"
 												aria-label="Open row note {rowNote.num}"
-												onclick={(e) => { e.stopPropagation(); onPinClick(rowNote.id); }}
+												onclick={(e) => { e.stopPropagation(); onPinClick(rowNote.id); }} oncontextmenu={(e) => showNotePop(e, [rowNote.id])}
 												onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPinClick(rowNote.id); } }}
 											>{rowNote.num}</span>
 										{/if}
@@ -3385,7 +3408,7 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 										{#if showCellPins && cellNotes > 0}
 											{@const planned = planCellPins(cellPinLists.get(`${col}\0${rowOrigIdx}`) ?? [])}
 {#each planned as pp (pp.left)}
-<span class="cell-note-pin {pp.kind === 'more' ? 'cell-note-pin--more' : ''}" style="left: {pp.left}px; {pp.kind === 'more' ? '' : pinStyle(colorById.get(pp.id))}" role="button" tabindex="0" title="{cellNotes} note{cellNotes === 1 ? '' : 's'} on {col} · row {rowOrigIdx + 1} — {pp.title}" aria-label="Open {pp.kind === 'more' ? 'more notes' : 'note '+pp.label} on {col} row {rowOrigIdx + 1}" onclick={(e) => { e.stopPropagation(); openPin(e, pp); }} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openPin(e, pp); } }}>{pp.label}</span>
+<span class="cell-note-pin {pp.kind === 'more' ? 'cell-note-pin--more' : ''}" style="left: {pp.left}px; {pp.kind === 'more' ? '' : pinStyle(colorById.get(pp.id))}" role="button" tabindex="0" title="{cellNotes} note{cellNotes === 1 ? '' : 's'} on {col} · row {rowOrigIdx + 1} — {pp.title}" aria-label="Open {pp.kind === 'more' ? 'more notes' : 'note '+pp.label} on {col} row {rowOrigIdx + 1}" onclick={(e) => { e.stopPropagation(); openPin(e, pp); }} oncontextmenu={(e) => showNotePop(e, pp.all ? pp.all.map((x) => x.id) : [pp.id])} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openPin(e, pp); } }}>{pp.label}</span>
 {/each}
 										{/if}
 										{#if showCellPins && cellNotes === 0 && rangeNotes.length > 0}
@@ -3397,7 +3420,7 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 												tabindex="0"
 												title="Multi-cell note #{rn.num} covers this cell"
 												aria-label="Open multi-cell note {rn.num}"
-												onclick={(e) => { e.stopPropagation(); onPinClick(rn.id); }}
+												onclick={(e) => { e.stopPropagation(); onPinClick(rn.id); }} oncontextmenu={(e) => showNotePop(e, [rn.id])}
 												onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPinClick(rn.id); } }}
 											>{rn.num}</span>
 										{/if}
