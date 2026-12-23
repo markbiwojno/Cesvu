@@ -247,16 +247,22 @@
 						</div>
 						<div class="flex items-center gap-1.5 flex-shrink-0">
 							{#if note.anchor.kind !== 'prose'}
-							{#each swatchOptions(note.color) as c (c)}
-								<button
-									type="button"
-									onclick={(e) => { e.stopPropagation(); notesStore.setColor(note.id, c === 'yellow' ? undefined : c); }}
-									aria-label="Colour this note {c}"
-									title="Colour this note {c}"
-									class="note-color-swatch"
-									style="background: {notePalette(c === 'yellow' ? undefined : c).bg};"
-								></button>
-							{/each}
+								<!-- Swatches stay hidden until the "Color" label is hovered (or focus is inside the group). -->
+								<div class="note-color-group" role="presentation" onclick={(e) => e.stopPropagation()}>
+									<span class="note-color-label" title="Change this note's colour">Color</span>
+									<span class="note-color-swatches">
+										{#each swatchOptions(note.color) as c, slot (slot)}
+											<button
+												type="button"
+												onclick={(e) => { e.stopPropagation(); notesStore.setColor(note.id, c === 'yellow' ? undefined : c); }}
+												aria-label="Colour this note {c}"
+												title="Colour this note {c}"
+												class="note-color-swatch"
+												style="background: {notePalette(c === 'yellow' ? undefined : c).bg};"
+											></button>
+										{/each}
+									</span>
+								</div>
 							{/if}
 						<button
 							onclick={(e) => { e.stopPropagation(); onDelete(note.id); }}
@@ -368,6 +374,43 @@
 </div>
 
 <style>
+	/* The "Color" label and the swatches share ONE grid cell, so the swatches replace the word on
+	   hover instead of overlapping neighbouring header content (the timestamp). Swatches are only
+	   transparent (not pointer-inert) while hidden, so a press and release that straddle the hover
+	   reveal still land on the same button; the label ignores the pointer. */
+	.note-color-group {
+		display: inline-grid;
+		align-items: center;
+		justify-items: center;
+		min-width: 32px;
+	}
+	.note-color-label,
+	.note-color-swatches {
+		grid-area: 1 / 1;
+		transition: opacity 120ms ease-out;
+	}
+	.note-color-label {
+		font-size: 10px;
+		color: #9ca3af;
+		cursor: default;
+		user-select: none;
+		pointer-events: none;
+	}
+	:global(.dark) .note-color-label { color: #4b5563; }
+	.note-color-swatches {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		opacity: 0;
+	}
+	.note-color-group:hover .note-color-label,
+	.note-color-group:focus-within .note-color-label {
+		opacity: 0;
+	}
+	.note-color-group:hover .note-color-swatches,
+	.note-color-group:focus-within .note-color-swatches {
+		opacity: 1;
+	}
 	.note-color-swatch {
 		width: 12px;
 		height: 12px;
@@ -379,5 +422,14 @@
 	}
 	.note-color-swatch:hover {
 		opacity: 1;
+	}
+	/* Touch screens have no hover to reveal the swatches, so keep hidden ones inert there. */
+	@media (hover: none) {
+		.note-color-swatches { pointer-events: none; }
+		.note-color-group:focus-within .note-color-swatches { pointer-events: auto; }
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.note-color-label,
+		.note-color-swatches { transition: none; }
 	}
 </style>

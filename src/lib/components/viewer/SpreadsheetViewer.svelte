@@ -1051,10 +1051,10 @@ import { pinStyle, type NoteColor } from '$lib/stores/note-colors.js';
 	let pinMenu = $state.raw<{ pins: CellPin[]; anchor: { left: number; top: number; bottom: number } } | null>(null);
 	/** Right-click a pin: read-only popover with the full note text (left-click still opens the Notes pane). */
 	let notePop = $state.raw<{ items: PopoverNote[]; more: number; anchor: { left: number; top: number; bottom: number } } | null>(null);
-	function showNotePop(e: Event, ids: string[]) {
+	function showNotePop(e: Event, ids: string[], keepMenu = false) {
 		e.preventDefault();
 		e.stopPropagation();
-		pinMenu = null;
+		if (!keepMenu) pinMenu = null;
 		const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
 		const { items, more } = popoverNotes(notesStore.notes, ids);
 		notePop = items.length ? { items, more, anchor: { left: r.left, top: r.top, bottom: r.bottom } } : null;
@@ -1088,11 +1088,11 @@ import { pinStyle, type NoteColor } from '$lib/stores/note-colors.js';
 <svelte:window onkeydown={handleWindowKeydown} />
 
 {#if pinMenu}
-	<PinOverflow pins={pinMenu.pins} anchor={pinMenu.anchor} onclose={() => (pinMenu = null)} onpick={(id) => { pinMenu = null; onPinClick(id); }} />
+	<PinOverflow pins={pinMenu.pins} anchor={pinMenu.anchor} onclose={() => (pinMenu = null)} oncontext={(e, id) => showNotePop(e, [id], true)} onpick={(id) => { pinMenu = null; onPinClick(id); }} />
 {/if}
 
 {#if notePop}
-	<NotePopover notes={notePop.items} more={notePop.more} anchor={notePop.anchor} onclose={() => (notePop = null)} onopen={(id) => { notePop = null; onPinClick(id); }} />
+	<NotePopover notes={notePop.items} more={notePop.more} anchor={notePop.anchor} onclose={() => (notePop = null)} onopen={(id) => { notePop = null; pinMenu = null; onPinClick(id); }} />
 {/if}
 
 <div class="flex flex-col h-full bg-surface dark:bg-slate-950 overflow-hidden">

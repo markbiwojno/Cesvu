@@ -60,9 +60,11 @@ describe('notesStore.setColor', () => {
 
 	it('only touches the targeted note', () => {
 		const a = notesStore.addNoteForCell('S', 'A', 1, 'a');
-		notesStore.addNoteForCell('S', 'A', 2, 'b');
+		const b = notesStore.addNoteForCell('S', 'A', 2, 'b');
 		notesStore.setColor(a.id, 'red');
-		expect(notesStore.notes.map((n) => n.color)).toEqual(['red', undefined]);
+		// Same-millisecond notes tie-break on id, so look them up by id rather than by position.
+		expect(notesStore.notes.find((n) => n.id === a.id)?.color).toBe('red');
+		expect(notesStore.notes.find((n) => n.id === b.id)?.color).toBeUndefined();
 	});
 });
 
@@ -118,5 +120,20 @@ describe('manifest export', () => {
 		const { manifest } = parseCesvuZip(zip);
 		expect(manifest.notes[0].color).toBe('green');
 		expect(manifest.notes[1].color).toBeUndefined();
+	});
+});
+
+describe('repeated clicks on the same swatch slot', () => {
+	beforeEach(() => notesStore.clear());
+	it('keeps changing the note colour every time', () => {
+		const n = notesStore.addNoteForCell('S', 'A', 1, 'a');
+		const seen: (string | undefined)[] = [];
+		for (let i = 0; i < 6; i++) {
+			const c = swatchOptions(notesStore.notes.find((x) => x.id === n.id)?.color)[0];
+			notesStore.setColor(n.id, c === 'yellow' ? undefined : c);
+			seen.push(notesStore.notes.find((x) => x.id === n.id)?.color);
+		}
+		// Slot 0 always offers the first colour the note is NOT, so it flips yellow <-> green forever.
+		expect(seen).toEqual(['green', undefined, 'green', undefined, 'green', undefined]);
 	});
 });

@@ -11,12 +11,15 @@
 		pins,
 		anchor,
 		onpick,
+		oncontext,
 		onclose
 	}: {
 		pins: CellPin[];
 		/** Viewport rect of the "+N" pin. */
 		anchor: { left: number; top: number; bottom: number };
 		onpick: (id: string) => void;
+		/** Right-click on a chip (used to preview just that note). */
+		oncontext?: (e: MouseEvent, id: string) => void;
 		onclose: () => void;
 	} = $props();
 
@@ -35,7 +38,11 @@
 	});
 
 	onMount(() => {
-		const down = (e: PointerEvent) => { if (el && !el.contains(e.target as Node)) onclose(); };
+		const down = (e: PointerEvent) => {
+			const t = e.target as Element | null;
+			// Clicks inside the note preview (opened from a chip) must not close this list.
+			if (el && !el.contains(t as Node) && !t?.closest?.('.note-popover')) onclose();
+		};
 		const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); onclose(); } };
 		window.addEventListener('pointerdown', down, true);
 		window.addEventListener('keydown', key, true);
@@ -58,9 +65,10 @@
 			role="menuitem"
 			class="pin-overflow-chip"
 			style="animation-delay: {i * 20}ms; {pinStyle(p.color)}"
-			title="Open note #{p.num}"
+			title="Open note #{p.num} (right-click to preview)"
 			aria-label="Open note {p.num}"
 			onclick={(e) => { e.stopPropagation(); onpick(p.id); }}
+			oncontextmenu={(e) => oncontext?.(e, p.id)}
 		>{p.num}</button>
 	{/each}
 </div>
