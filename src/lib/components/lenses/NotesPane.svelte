@@ -28,6 +28,7 @@
 	 */
 	import { workspace } from '$lib/stores/workspace.svelte.js';
 	import { notesStore, type Note } from '$lib/stores/notesStore.svelte.js';
+	import NotesAsPopover from './NotesAsPopover.svelte';
 	import { describeRange, describeRows } from '$lib/stores/note-range.js';
 	import { notePalette, swatchOptions } from '$lib/stores/note-colors.js';
 
@@ -43,19 +44,21 @@
 	let editors = $state<Record<string, HTMLTextAreaElement>>({});
 	let listEl = $state<HTMLDivElement | null>(null);
 
-	/** Whether the header "Notes as: ___" name chip is in edit mode. */
-	let editingAuthorName = $state(false);
-	/** Draft value while editing the header name chip. */
-	let authorNameDraft = $state('');
+	/** Anchor rect of the open "Notes as" popup (name + default colour); null when closed. */
+	let notesAsAnchor = $state<{ left: number; top: number; bottom: number } | null>(null);
 
-	function startEditAuthorName() {
-		authorNameDraft = notesStore.getStoredAuthorName();
-		editingAuthorName = true;
+	let notesAsClosedAt = 0;
+
+	function closeNotesAs() {
+		notesAsAnchor = null;
+		notesAsClosedAt = Date.now();
 	}
 
-	function commitAuthorName() {
-		notesStore.setStoredAuthorName(authorNameDraft);
-		editingAuthorName = false;
+	function openNotesAs(e: MouseEvent) {
+		// Pressing the chip while the popup is open closes it (outside press); don't reopen on the click.
+		if (Date.now() - notesAsClosedAt < 250) return;
+		const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+		notesAsAnchor = { left: r.left, top: r.top, bottom: r.bottom };
 	}
 
 
@@ -174,29 +177,24 @@
 				</span>
 			{/if}
 		</div>
-		{#if editingAuthorName}
-			<input
-				value={authorNameDraft}
-				oninput={(e) => (authorNameDraft = e.currentTarget.value)}
-				onblur={commitAuthorName}
-				onkeydown={(e) => {
-					if (e.key === 'Enter') { e.currentTarget.blur(); }
-					else if (e.key === 'Escape') { editingAuthorName = false; }
-				}}
-				autofocus
-				maxlength={64}
-				placeholder="Your name"
-				class="text-[10px] w-24 bg-white dark:bg-slate-900 border border-gray-300 dark:border-slate-700 rounded px-1.5 py-0.5
-					text-gray-700 dark:text-gray-300 placeholder-gray-400 dark:placeholder-gray-600 focus:outline-none focus:border-blue-600"
-			/>
-		{:else}
-			<button
-				onclick={startEditAuthorName}
+		<button
+				onclick={openNotesAs}
 				class="text-[10px] text-gray-400 hover:text-gray-600 dark:text-gray-600 dark:hover:text-gray-400 transition-colors"
-				title="Set the name shown on your new notes"
+				title="Set the name and color for your new notes"
+				aria-haspopup="dialog"
+				aria-expanded={notesAsAnchor !== null}
 			>
 				Notes as: <span class="text-gray-600 dark:text-gray-400 font-medium">{notesStore.getStoredAuthorName()}</span> ✎
 			</button>
+		{#if notesAsAnchor}
+			<NotesAsPopover
+				name={notesStore.getStoredAuthorName()}
+				color={notesStore.getDefaultNoteColor()}
+				anchor={notesAsAnchor}
+				onname={(n) => notesStore.setStoredAuthorName(n)}
+				onpick={(c) => notesStore.setDefaultNoteColor(c)}
+				onclose={closeNotesAs}
+			/>
 		{/if}
 	</div>
 

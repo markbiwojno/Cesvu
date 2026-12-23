@@ -102,6 +102,41 @@ function getStoredAuthorName(): string {
 	}
 }
 
+/** localStorage key for the colour given to NEW notes. Absent means the default yellow. */
+const DEFAULT_COLOR_KEY = 'cesvu:defaultNoteColor';
+
+function readDefaultNoteColor(): NoteColor | undefined {
+	try {
+		return parseNoteColor(localStorage.getItem(DEFAULT_COLOR_KEY));
+	} catch {
+		return undefined;
+	}
+}
+
+/** Mirrored in $state\ so the Notes pane re-renders when the default changes. */
+let defaultNoteColor = $state<NoteColor | undefined>(readDefaultNoteColor());
+
+/** Colour new notes start with; undefined is the default yellow. */
+function getDefaultNoteColor(): NoteColor | undefined {
+	return defaultNoteColor;
+}
+
+/** Choose the colour for future notes (undefined = yellow). Existing notes are untouched. */
+function setDefaultNoteColor(color: NoteColor | undefined): void {
+	defaultNoteColor = color;
+	try {
+		if (color) localStorage.setItem(DEFAULT_COLOR_KEY, color);
+		else localStorage.removeItem(DEFAULT_COLOR_KEY);
+	} catch {
+		// localStorage unavailable - the choice still applies for this session.
+	}
+}
+
+/** Spread into a new note: yellow adds nothing, so yellow notes are stored exactly as before. */
+function defaultColorFields(): { color?: NoteColor } {
+	return defaultNoteColor ? { color: defaultNoteColor } : {};
+}
+
 /**
  * Persist the user's display name for future notes. Empty/whitespace-only
  * input clears the override (falls back to {@link DEFAULT_AUTHOR} again).
@@ -357,7 +392,8 @@ function addNote(
 		createdInLens,
 		author: getStoredAuthorName(),
 		body,
-		createdAt: Date.now()
+		createdAt: Date.now(),
+		...defaultColorFields()
 	};
 	insertSorted(note);
 	persist();
@@ -381,7 +417,8 @@ function addNoteForCell(
 		anchor: { kind: 'cell', sheet, column, rowIndex },
 		author: getStoredAuthorName(),
 		body,
-		createdAt: Date.now()
+		createdAt: Date.now(),
+		...defaultColorFields()
 	};
 	insertSorted(note);
 	persist();
@@ -420,7 +457,8 @@ function addNoteForRange(range: RangeAnchor, body = ''): Note {
 		anchor: range,
 		author: getStoredAuthorName(),
 		body,
-		createdAt: Date.now()
+		createdAt: Date.now(),
+		...defaultColorFields()
 	};
 	insertSorted(note);
 	persist();
@@ -478,7 +516,8 @@ function addNoteForRows(row: RowAnchor, body = ''): Note {
 		anchor: row,
 		author: getStoredAuthorName(),
 		body,
-		createdAt: Date.now()
+		createdAt: Date.now(),
+		...defaultColorFields()
 	};
 	insertSorted(note);
 	persist();
@@ -560,5 +599,7 @@ export const notesStore = {
 	removeNote,
 	clear,
 	getStoredAuthorName,
-	setStoredAuthorName
+	setStoredAuthorName,
+	getDefaultNoteColor,
+	setDefaultNoteColor
 };

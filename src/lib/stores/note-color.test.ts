@@ -137,3 +137,31 @@ describe('repeated clicks on the same swatch slot', () => {
 		expect(seen).toEqual(['green', undefined, 'green', undefined, 'green', undefined]);
 	});
 });
+
+describe('default colour for new notes', () => {
+	beforeEach(() => {
+		notesStore.clear();
+		notesStore.setDefaultNoteColor(undefined);
+	});
+
+	it('is yellow (undefined) until the user picks another', () => {
+		expect(notesStore.getDefaultNoteColor()).toBeUndefined();
+		expect(notesStore.addNoteForCell('S', 'A', 1).color).toBeUndefined();
+	});
+
+	it('stamps the chosen colour on new cell, range, row and prose notes only', () => {
+		const before = notesStore.addNoteForCell('S', 'A', 1);
+		notesStore.setDefaultNoteColor('green');
+		expect(notesStore.getDefaultNoteColor()).toBe('green');
+		expect(notesStore.addNoteForCell('S', 'A', 2).color).toBe('green');
+		expect(notesStore.addNote(5).color).toBe('green');
+		expect(notesStore.notes.find((n) => n.id === before.id)?.color).toBeUndefined();
+	});
+
+	it('going back to yellow stores no colour on new notes', () => {
+		notesStore.setDefaultNoteColor('red');
+		notesStore.setDefaultNoteColor(undefined);
+		const n = notesStore.addNoteForCell('S', 'A', 3);
+		expect('color' in n).toBe(false);
+	});
+});
