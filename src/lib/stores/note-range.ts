@@ -239,3 +239,8 @@ export function describeRange(a: RangeAnchor): string {
 	}
 	return `${a.cols.length} columns · ${fmt(cells)} cells`;
 }
+
+/** True when any note is anchored to a grid cell, range or row (so its pin needs Add Note mode on to show). */
+export function hasGridNotes(notes: readonly { anchor: { kind: string } }[]): boolean {
+	return notes.some((n) => n.anchor.kind === 'cell' || n.anchor.kind === 'range' || n.anchor.kind === 'row');
+}

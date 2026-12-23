@@ -10,6 +10,7 @@
 	import { mode } from 'mode-watcher';
 	import { DEFAULT_MODELS } from '$lib/stores/workspace.svelte.js';
 	import { notesStore } from '$lib/stores/notesStore.svelte.js';
+	import { hasGridNotes } from '$lib/stores/note-range.js';
 	import ExportModal from '$lib/components/ExportModal.svelte';
 	import GenerateReportModal from '$lib/components/report/GenerateReportModal.svelte';
 	import type { ParsedFile } from '$lib/types.js';
@@ -164,6 +165,11 @@
 	const autoOpenedDocIds = new Set<string>();
 	function autoOpenNotesIfAny(id: string | null, wasRestored: boolean) {
 		if (!id || !wasRestored) return;
+
+		// Grid pins (CSV/Excel cell, range and row notes) only draw while Add Note
+		// mode is on, and a fresh load resets it. Turn it on for restored/imported
+		// notes so their pins show up on the grid, as they do for live notes.
+		if (hasGridNotes(notesStore.notes)) workspace.setNotesMode(true);
 
 		// Recomputed on every genuine reopen (see the IMPORTANT note above) —
 		// LAST note in CREATION ORDER (most recently created, not document/

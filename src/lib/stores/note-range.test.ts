@@ -80,3 +80,16 @@ describe('rangeNoteAt', () => {
 		expect(rangeNoteAt(notes, 'Other', 'A', 11)).toBeNull();
 	});
 });
+
+import { hasGridNotes } from './note-range.js';
+describe('hasGridNotes', () => {
+	it('is true for cell, range and row anchors', () => {
+		expect(hasGridNotes([{ anchor: { kind: 'cell' } }])).toBe(true);
+		expect(hasGridNotes([{ anchor: { kind: 'prose' } }, { anchor: { kind: 'range' } }])).toBe(true);
+		expect(hasGridNotes([{ anchor: { kind: 'row' } }])).toBe(true);
+	});
+	it('is false for prose-only or empty', () => {
+		expect(hasGridNotes([])).toBe(false);
+		expect(hasGridNotes([{ anchor: { kind: 'prose' } }])).toBe(false);
+	});
+});
