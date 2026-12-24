@@ -377,7 +377,8 @@ import { pinStyle, type NoteColor } from '$lib/stores/note-colors.js';
 			asyncFilter.cancel();
 			return;
 		}
-		asyncFilter.start(rows, compileFilter(filterTreeNow, { columns }));
+		// Adding a condition to a finished filter only re-checks the rows that already matched.
+		asyncFilter.startTree(rows, [rows, columns], filterTreeNow, (t) => compileFilter(t, { columns }));
 	});
 
 	const filteredRows = $derived((() => {

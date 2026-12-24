@@ -1405,13 +1405,15 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 			return;
 		}
 		const tree = filterTreeNow;
-		const predicate = compileFilter(filterTreeNow, { columns: csvData?.columns, matchFn: leafMatch, valueMatching: true });
+		const columnsNow = csvData?.columns;
+		const build = (t: Filter) => compileFilter(t, { columns: columnsNow, matchFn: leafMatch, valueMatching: true });
 		const ix = fileIndex;
 		const buf = workspace.file?.type === 'csv' ? workspace.file.rawContent : null;
+		// Adding a condition to a finished filter only re-checks the rows that already matched.
 		if (ix && buf && csvData) {
 			const cols = csvData.columns;
-			asyncFilter.startCustom((signal, onProgress) =>
-				filterCsvFile(buf, ix, cols, predicate, {
+			asyncFilter.startTree(allRows, [buf, ix, cols, leafMatch], tree, build, (signal, onProgress) =>
+				filterCsvFile(buf, ix, cols, build(tree), {
 					signal,
 					maxResults: MAX_FILTER_RESULT_ROWS,
 					requiredText: requiredRawNeedle(tree, ix.delimiter),
@@ -1420,7 +1422,7 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 				})
 			);
 		} else {
-			asyncFilter.start(allRows, predicate);
+			asyncFilter.startTree(allRows, [allRows, columnsNow, leafMatch], tree, build);
 		}
 	});
 
