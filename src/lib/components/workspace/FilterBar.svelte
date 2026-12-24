@@ -42,6 +42,8 @@
 	} from '$lib/pipeline/filter.js';
 	import { matchesValue } from '$lib/pipeline/valueMatch.js';
 	import { ASYNC_FILTER_MIN_ROWS, ENTER_TO_SEARCH_MIN_ROWS, MAX_FILTER_RESULT_ROWS } from '$lib/pipeline/filter-async.js';
+import { containsAnyTree, isContainsOp, treeToContainsAny } from '$lib/pipeline/filter-values.js';
+import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte';
 	import CopyRowsButton from '$lib/components/viewer/CopyRowsButton.svelte';
 
 	// ── Props ──────────────────────────────────────────────────────────────
@@ -114,6 +116,8 @@
 		kind: 'text' | 'number' | 'date';
 		op: string;
 		value: string;
+		/** Text contains rows: the chip values, OR-ed. `value` is the box text not yet a chip. */
+		values?: string[];
 	}
 
 	let nextConditionId = 0;
@@ -180,6 +184,9 @@
 	function conditionToLeaf(c: Condition): Filter | null {
 		const column = c.column || '_any_';
 		const { base, negate } = splitOp(c.op);
+		if (c.kind === 'text' && isContainsOp(c.op)) {
+			return containsAnyTree(c.column, [...(c.values ?? []), c.value], negate);
+		}
 		let leaf: FilterLeaf;
 		if (c.kind === 'date') {
 			if (!c.value) return null;
@@ -265,7 +272,17 @@
 		return { id: nextConditionId++, column, kind: 'text', op: pfx(base, neg), value: val };
 	}
 
+	/** An OR of contains values (or NOT of one) seeds as one chip row. */
+	function seedContainsAny(tree: Filter): Condition | null {
+		if (!('or' in tree) && !('not' in tree && 'or' in tree.not)) return null;
+		const s = treeToContainsAny(tree);
+		if (!s) return null;
+		return { id: nextConditionId++, column: s.column, kind: 'text', op: s.negate ? 'not_contains' : 'contains', value: '', values: s.values };
+	}
+
 	function treeToConditions(tree: Filter): Condition[] {
+		const chips = seedContainsAny(tree);
+		if (chips) return [chips];
 		if ('and' in tree) return tree.and.flatMap(treeToConditions);
 		if ('not' in tree) {
 			const inner = tree.not;
@@ -336,13 +353,21 @@
 			c.kind = want;
 			c.op = want === 'date' ? 'on' : want === 'number' ? 'eq' : 'contains';
 			c.value = '';
+			c.values = [];
 		}
 		publishConditions();
 	}
 	function setConditionOp(id: number, op: string) {
 		const c = conditions.find((x) => x.id === id);
 		if (!c) return;
+		const wasChips = isContainsOp(c.op);
 		c.op = op;
+		if (c.kind === 'text' && wasChips !== isContainsOp(op)) {
+			// Moving between contains (chips) and equals (one value). Equals keeps only the first value.
+			const all = [...(c.values ?? []), c.value].filter((v) => v.trim() !== '');
+			c.values = isContainsOp(op) ? all : [];
+			c.value = isContainsOp(op) ? '' : (all[0] ?? '');
+		}
 		publishConditions();
 	}
 	let valueDebounce: ReturnType<typeof setTimeout> | null = null;
@@ -370,6 +395,21 @@
 	}
 
 	// ── Seed from activeFilter (re-seeded when filter changes externally) ───
+	/** A chip list changed. `draft` is the box text that is not yet a chip. */
+	function setConditionChips(id: number, values: string[], draft: string, debounce: boolean) {
+		const c = conditions.find((x) => x.id === id);
+		if (!c) return;
+		c.values = values;
+		c.value = draft;
+		if (debounce) {
+			pendingValue = true;
+			if (valueDebounce) { clearTimeout(valueDebounce); valueDebounce = null; }
+			if (!needsEnterToSearch(c)) valueDebounce = setTimeout(publishConditions, FILTER_DEBOUNCE_MS);
+		} else {
+			publishConditions();
+		}
+	}
+
 	function seedFromActiveFilter() {
 		const f = workspace.activeFilter;
 		if (!f) { conditions = []; return; }
@@ -511,6 +551,13 @@
 							onblur={flushConditionValue}
 							placeholder={cond.op === 'outside' ? 'lo,hi' : 'number…'}
 							aria-label="Filter number value"
+						/>
+					{:else if isContainsOp(cond.op)}
+						<FilterValueChips
+							label="Filter value"
+							values={cond.values ?? []}
+							draft={cond.value}
+							onchange={(vals, draft, debounce) => setConditionChips(cond.id, vals, draft, debounce)}
 						/>
 					{:else}
 						<input

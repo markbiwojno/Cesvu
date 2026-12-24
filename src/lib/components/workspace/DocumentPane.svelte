@@ -123,6 +123,8 @@ import { pinStyle, type NoteColor } from '$lib/stores/note-colors.js';
 import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 	import { AsyncRowFilter } from '$lib/pipeline/async-row-filter.svelte.js';
 	import { ASYNC_FILTER_MIN_ROWS, ENTER_TO_SEARCH_MIN_ROWS, MAX_FILTER_RESULT_ROWS } from '$lib/pipeline/filter-async.js';
+import { containsAnyTree, isContainsOp, treeToContainsAny } from '$lib/pipeline/filter-values.js';
+import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte';
 
 
 	// ============================================================
@@ -151,6 +153,7 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 		kind: 'text' | 'number' | 'date'; // which operator set + input type to show
 		op: string;            // e.g. 'contains'|'not_contains'|'eq'|'not_eq'|'lt'|'gt'|'on'|'before'…
 		value: string;         // text value, number string, or 'YYYY-MM-DD' for date rows
+		values?: string[];  // text contains rows: chip values, OR-ed. value is the box text not yet a chip.
 	};
 
 	// Operator dropdowns — each comparison is paired with its negated form so
@@ -260,6 +263,9 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 	function conditionToLeaf(c: Condition): Filter | null {
 		const column = c.column || '_any_';
 		const { base, negate } = splitOp(c.op);
+		if (c.kind === 'text' && isContainsOp(c.op)) {
+			return containsAnyTree(c.column, [...(c.values ?? []), c.value], negate);
+		}
 		let leaf: FilterLeaf;
 		if (c.kind === 'date') {
 			if (!c.value) return null;
@@ -356,14 +362,37 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 			c.kind = want;
 			c.op = want === 'date' ? 'on' : want === 'number' ? 'eq' : 'contains';
 			c.value = '';
+			c.values = [];
 		}
 		publishConditions();
 
 	}
+	/** A chip list changed. `draft` is the box text that is not yet a chip. */
+	function setConditionChips(id: number, values: string[], draft: string, debounce: boolean) {
+		const c = conditions.find((x) => x.id === id);
+		if (!c) return;
+		c.values = values;
+		c.value = draft;
+		if (debounce) {
+			pendingValue = true;
+			if (valueDebounce) { clearTimeout(valueDebounce); valueDebounce = null; }
+			if (!needsEnterToSearch(c)) valueDebounce = setTimeout(publishConditions, FILTER_DEBOUNCE_MS);
+		} else {
+			publishConditions();
+		}
+	}
+
 	function setConditionOp(id: number, op: string) {
 		const c = conditions.find((x) => x.id === id);
 		if (!c) return;
+		const wasChips = isContainsOp(c.op);
 		c.op = op;
+		if (c.kind === 'text' && wasChips !== isContainsOp(op)) {
+			// Moving between contains (chips) and equals (one value). Equals keeps only the first value.
+			const all = [...(c.values ?? []), c.value].filter((v) => v.trim() !== '');
+			c.values = isContainsOp(op) ? all : [];
+			c.value = isContainsOp(op) ? '' : (all[0] ?? '');
+		}
 		publishConditions();
 	}
 	let valueDebounce: ReturnType<typeof setTimeout> | null = null;
@@ -464,7 +493,17 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 
 	}
 
+	/** An OR of contains values (or NOT of one) seeds as one chip row. */
+	function seedContainsAny(tree: Filter): Condition | null {
+		if (!('or' in tree) && !('not' in tree && 'or' in tree.not)) return null;
+		const s = treeToContainsAny(tree);
+		if (!s) return null;
+		return { id: nextConditionId++, column: s.column, kind: 'text', op: s.negate ? 'not_contains' : 'contains', value: '', values: s.values };
+	}
+
 	function treeToConditions(tree: Filter): Condition[] {
+		const chips = seedContainsAny(tree);
+		if (chips) return [chips];
 		if ('and' in tree) {
 			return tree.and.flatMap(treeToConditions);
 		}
@@ -3248,6 +3287,13 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 										onblur={flushConditionValue}
 										placeholder="number…"
 										aria-label="Filter number value"
+									/>
+								{:else if isContainsOp(cond.op)}
+									<FilterValueChips
+										label="Filter value"
+										values={cond.values ?? []}
+										draft={cond.value}
+										onchange={(vals, draft, debounce) => setConditionChips(cond.id, vals, draft, debounce)}
 									/>
 								{:else}
 									<input
