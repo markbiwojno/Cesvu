@@ -3,7 +3,7 @@
  * contains any one of them. Each value becomes an ordinary contains leaf, so the matcher, the
  * compiled filter and saved filters need no change. Several values under NOT mean "contains none".
  */
-import type { Filter, FilterLeaf } from './filter.js';
+import type { Filter, FilterLeaf, FilterOp } from './filter.js';
 
 /** The operators that take a list of values (chips). Equals takes a single value. */
 export function isContainsOp(op: string): boolean {
@@ -101,4 +101,47 @@ export function treeToExactAny(
 	}
 	if (column === null) return null;
 	return { column: column === '_any_' ? '' : column, negate, values };
+}
+
+/** Operators that test the cell itself, so they take no typed value. */
+export function isNoValueOp(op: string): boolean {
+	return op === 'is_empty' || op === 'not_is_empty';
+}
+
+/** Operators whose value is a two-part "lo,hi" range box. */
+export function isRangeOp(op: string): boolean {
+	return op === 'outside' || op === 'between';
+}
+
+/** Split a "lo,hi" range box into its two bounds, or null when either bound is blank. */
+export function parseRangeBounds(text: string): [string, string] | null {
+	const parts = text.split(',').map((p) => p.trim());
+	if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
+	return [parts[0], parts[1]];
+}
+
+/** Inclusive range: a row matches when lo <= cell <= hi. */
+export function betweenTree(column: string, lo: string, hi: string): Filter {
+	return {
+		and: [
+			{ column, op: 'gte', value: lo },
+			{ column, op: 'lte', value: hi }
+		]
+	};
+}
+
+/** Text-condition base name (from the operator dropdown) to the engine operator. */
+export function textLeafOp(base: string): FilterOp {
+	if (base === 'eq') return 'eq';
+	if (base === 'starts_with') return 'startsWith';
+	if (base === 'ends_with') return 'endsWith';
+	return 'contains';
+}
+
+/** Engine operator to the text-condition base name, used when seeding a row from a filter. */
+export function textBaseOf(op: FilterOp): string {
+	if (op === 'eq') return 'eq';
+	if (op === 'startsWith') return 'starts_with';
+	if (op === 'endsWith') return 'ends_with';
+	return 'contains';
 }

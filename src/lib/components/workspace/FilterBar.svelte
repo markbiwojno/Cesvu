@@ -42,7 +42,7 @@
 	} from '$lib/pipeline/filter.js';
 	import { matchesValue } from '$lib/pipeline/valueMatch.js';
 	import { ASYNC_FILTER_MIN_ROWS, ENTER_TO_SEARCH_MIN_ROWS, MAX_FILTER_RESULT_ROWS } from '$lib/pipeline/filter-async.js';
-import { containsAnyTree, exactAnyTree, isContainsOp, isExactOp, treeToContainsAny, treeToExactAny } from '$lib/pipeline/filter-values.js';
+import { betweenTree, containsAnyTree, exactAnyTree, isContainsOp, isExactOp, isNoValueOp, isRangeOp, parseRangeBounds, textBaseOf, textLeafOp, treeToContainsAny, treeToExactAny } from '$lib/pipeline/filter-values.js';
 import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte';
 	import CopyRowsButton from '$lib/components/viewer/CopyRowsButton.svelte';
 
@@ -86,7 +86,13 @@ import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte'
 		{ value: 'contains', label: 'contains' },
 		{ value: 'not_contains', label: 'not contains' },
 		{ value: 'eq', label: 'equals' },
-		{ value: 'not_eq', label: 'not equals' }
+		{ value: 'not_eq', label: 'not equals' },
+		{ value: 'starts_with', label: 'starts with' },
+		{ value: 'not_starts_with', label: 'not starts with' },
+		{ value: 'ends_with', label: 'ends with' },
+		{ value: 'not_ends_with', label: 'not ends with' },
+		{ value: 'is_empty', label: 'is empty' },
+		{ value: 'not_is_empty', label: 'is not empty' }
 	] as const;
 	const NUMBER_OPS = [
 		{ value: 'eq', label: '= equals' },
@@ -99,7 +105,10 @@ import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte'
 		{ value: 'lte', label: '≤ less or equal' },
 		{ value: 'gt', label: '> greater than' },
 		{ value: 'gte', label: '≥ greater or equal' },
-		{ value: 'outside', label: '↔ outside [lo, hi]' }
+		{ value: 'outside', label: '↔ outside [lo, hi]' },
+		{ value: 'between', label: 'between lo and hi' },
+		{ value: 'is_empty', label: 'is empty' },
+		{ value: 'not_is_empty', label: 'is not empty' }
 	] as const;
 	const DATE_OPS = [
 		{ value: 'on', label: 'on' },
@@ -192,6 +201,10 @@ import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte'
 			const vals = [...(c.values ?? []), c.value];
 			return isExactOp(c.op) ? exactAnyTree(c.column, vals, negate) : containsAnyTree(c.column, vals, negate);
 		}
+		if (base === 'is_empty') {
+			const node: Filter = { column, op: 'isEmpty' };
+			return negate ? { not: node } : node;
+		}
 		let leaf: FilterLeaf;
 		if (c.kind === 'date') {
 			if (!c.value) return null;
@@ -208,6 +221,10 @@ import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte'
 		} else if (c.kind === 'number') {
 			// 'outside' takes a tuple [lo, hi] as its value. The condition
 			// stores it as the string "lo,hi" — split it back on publish.
+			if (base === 'between') {
+				const bounds = parseRangeBounds(c.value);
+				return bounds ? betweenTree(column, bounds[0], bounds[1]) : null;
+			}
 			if (base === 'outside') {
 				const parts = c.value.split(',').map((s) => s.trim());
 				if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
@@ -219,7 +236,7 @@ import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte'
 		} else {
 			// text
 			if (c.value === '') return null;
-			const op: FilterOp = base === 'eq' ? 'eq' : 'contains';
+			const op: FilterOp = textLeafOp(base);
 			leaf = { column, op, value: c.value };
 		}
 		return negate ? { not: leaf } : leaf;
@@ -272,7 +289,11 @@ import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte'
 		}
 
 		// Otherwise a text row
-		const base = leaf.op === 'eq' || leaf.op === 'neq' ? 'eq' : 'contains';
+		// Blank-cell test. A negated one (from a NOT wrapper) becomes "is not empty".
+		if (leaf.op === 'isEmpty') {
+			return { id: nextConditionId++, column, kind: 'text', op: negate ? 'not_is_empty' : 'is_empty', value: '' };
+		}
+		const base = textBaseOf(leaf.op === 'neq' ? 'eq' : leaf.op);
 		const neg = negate || leaf.op === 'neq';
 		return { id: nextConditionId++, column, kind: (base === 'contains' && defaultKindFor(column) === 'number') ? 'number' : 'text', op: pfx(base, neg), value: val };
 	}
@@ -544,7 +565,9 @@ import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte'
 					</select>
 
 					<!-- Value input — date / number / text -->
-					{#if cond.kind === 'date'}
+					{#if isNoValueOp(cond.op)}
+<span class="text-xs italic text-amber-700/70 dark:text-amber-300/70 px-1">no value needed</span>
+{:else if cond.kind === 'date'}
 						<input
 							type="date"
 							class="bg-white border border-amber-400 text-amber-900 dark:bg-amber-900/40 dark:border-amber-700/60 dark:text-amber-100 rounded px-1.5 py-0.5 text-xs focus:outline-none focus:border-amber-500 dark:[color-scheme:dark]"
@@ -561,7 +584,7 @@ import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte'
 							oninput={(e) => setConditionValue(cond.id, (e.currentTarget as HTMLInputElement).value, true)}
 							onkeydown={(e) => { if (e.key === 'Enter') flushConditionValue(); }}
 							onblur={flushConditionValue}
-							placeholder={cond.op === 'outside' ? 'lo,hi' : 'number…'}
+							placeholder={isRangeOp(cond.op) ? 'lo,hi' : 'number…'}
 							aria-label="Filter number value"
 						/>
 					{:else if isContainsOp(cond.op)}
