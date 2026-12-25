@@ -42,7 +42,7 @@
 	} from '$lib/pipeline/filter.js';
 	import { matchesValue } from '$lib/pipeline/valueMatch.js';
 	import { ASYNC_FILTER_MIN_ROWS, ENTER_TO_SEARCH_MIN_ROWS, MAX_FILTER_RESULT_ROWS } from '$lib/pipeline/filter-async.js';
-import { containsAnyTree, isContainsOp, treeToContainsAny } from '$lib/pipeline/filter-values.js';
+import { containsAnyTree, exactAnyTree, isContainsOp, isExactOp, treeToContainsAny, treeToExactAny } from '$lib/pipeline/filter-values.js';
 import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte';
 	import CopyRowsButton from '$lib/components/viewer/CopyRowsButton.svelte';
 
@@ -92,7 +92,9 @@ import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte'
 		{ value: 'eq', label: '= equals' },
 		{ value: 'neq', label: '≠ not equal' },
 		{ value: 'contains', label: 'contains' },
+		{ value: 'contains_exact', label: 'contains exact' },
 		{ value: 'not_contains', label: 'not contains' },
+		{ value: 'not_contains_exact', label: 'not contains exact' },
 		{ value: 'lt', label: '< less than' },
 		{ value: 'lte', label: '≤ less or equal' },
 		{ value: 'gt', label: '> greater than' },
@@ -187,7 +189,8 @@ import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte'
 		const column = c.column || '_any_';
 		const { base, negate } = splitOp(c.op);
 		if ((c.kind === 'text' || c.kind === 'number') && isContainsOp(c.op)) {
-			return containsAnyTree(c.column, [...(c.values ?? []), c.value], negate);
+			const vals = [...(c.values ?? []), c.value];
+			return isExactOp(c.op) ? exactAnyTree(c.column, vals, negate) : containsAnyTree(c.column, vals, negate);
 		}
 		let leaf: FilterLeaf;
 		if (c.kind === 'date') {
@@ -282,8 +285,15 @@ import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte'
 		return { id: nextConditionId++, column: s.column, kind: defaultKindFor(s.column) === 'number' ? 'number' : 'text', op: s.negate ? 'not_contains' : 'contains', value: '', values: s.values };
 	}
 
+	/** An OR of strict numeric matches (or NOT of one) seeds as one exact chip row. */
+	function seedExactAny(tree: Filter): Condition | null {
+		const s = treeToExactAny(tree);
+		if (!s) return null;
+		return { id: nextConditionId++, column: s.column, kind: 'number', op: s.negate ? 'not_contains_exact' : 'contains_exact', value: '', values: s.values };
+	}
+
 	function treeToConditions(tree: Filter): Condition[] {
-		const chips = seedContainsAny(tree);
+		const chips = seedExactAny(tree) ?? seedContainsAny(tree);
 		if (chips) return [chips];
 		if ('and' in tree) return tree.and.flatMap(treeToConditions);
 		if ('not' in tree) {

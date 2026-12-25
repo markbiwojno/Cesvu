@@ -7,7 +7,12 @@ import type { Filter, FilterLeaf } from './filter.js';
 
 /** The operators that take a list of values (chips). Equals takes a single value. */
 export function isContainsOp(op: string): boolean {
-	return op === 'contains' || op === 'not_contains';
+	return op === 'contains' || op === 'not_contains' || isExactOp(op);
+}
+
+/** The numeric "contains exact" operators: the whole cell must equal one of the typed values. */
+export function isExactOp(op: string): boolean {
+	return op === 'contains_exact' || op === 'not_contains_exact';
 }
 
 /**
@@ -48,6 +53,48 @@ export function treeToContainsAny(
 		if ('and' in t || 'or' in t || 'not' in t) return null;
 		const leaf = t as FilterLeaf;
 		if (leaf.op !== 'contains' || typeof leaf.value !== 'string' || leaf.value === '') return null;
+		if (column !== null && column !== leaf.column) return null;
+		column = leaf.column;
+		values.push(leaf.value);
+	}
+	if (column === null) return null;
+	return { column: column === '_any_' ? '' : column, negate, values };
+}
+
+/**
+ * Build the tree for `column exactly v1 OR v2 ...` on a numeric column. Each value becomes a
+ * `numExact` leaf, so the cell must equal the typed digits as a whole. Blank values are dropped.
+ */
+export function exactAnyTree(column: string, values: string[], negate: boolean): Filter | null {
+	const col = column === '' ? '_any_' : column;
+	const leaves: Filter[] = [];
+	for (const v of values) {
+		if (v.trim() !== '') leaves.push({ column: col, op: 'numExact', value: v.trim() });
+	}
+	if (leaves.length === 0) return null;
+	const any: Filter = leaves.length === 1 ? leaves[0] : { or: leaves };
+	return negate ? { not: any } : any;
+}
+
+/** Inverse of exactAnyTree, used to seed the bar with exact chips. */
+export function treeToExactAny(
+	tree: Filter
+): { column: string; negate: boolean; values: string[] } | null {
+	let node = tree;
+	let negate = false;
+	if ('not' in node) {
+		negate = true;
+		node = node.not;
+	}
+	if ('and' in node || 'not' in node) return null;
+	const terms: Filter[] = 'or' in node ? node.or : [node];
+	if (terms.length === 0) return null;
+	let column: string | null = null;
+	const values: string[] = [];
+	for (const t of terms) {
+		if ('and' in t || 'or' in t || 'not' in t) return null;
+		const leaf = t as FilterLeaf;
+		if (leaf.op !== 'numExact' || typeof leaf.value !== 'string' || leaf.value === '') return null;
 		if (column !== null && column !== leaf.column) return null;
 		column = leaf.column;
 		values.push(leaf.value);

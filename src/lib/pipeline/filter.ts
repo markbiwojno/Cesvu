@@ -45,6 +45,7 @@ export type FilterOp =
 	| 'regex'      // regex match
 	| 'in'         // value in list
 	| 'isEmpty'    // null / empty string
+	| 'numExact'   // strict numeric: the whole cell text equals the typed digits (no substring, no formatting or date equivalence)
 	| 'rows'       // row-set: value = ["a-b", ...] original row ranges, tested against __rowIdx__
 	| 'outside';   // numeric value <= lo OR >= hi (two-sided fence);
 	               // value is the [lo, hi] tuple as a string[]. Used by
@@ -261,6 +262,12 @@ function matchLeaf(leaf: FilterLeaf, row: Record<string, unknown>, matchFn?: Lea
 			const v = String(leaf.value ?? '');
 			if (matchFn && matchFn(raw, v, 'contains')) return true;
 			return cellLower.includes(v.toLowerCase());
+		}
+
+		case 'numExact': {
+			// Strict: the whole cell text must equal the typed value. No substring match and no
+			// number or date equivalence, so 3.50 is not 3.5 and 1,200 is not 1200.
+			return cell.trim() === String(leaf.value ?? '').trim();
 		}
 
 		case 'startsWith': {
@@ -963,6 +970,7 @@ export function describeFilter(filter: Filter): string {
 		case 'contains':   return `${col} contains "${leaf.value}"`;
 		case 'startsWith': return `${col} starts with "${leaf.value}"`;
 		case 'endsWith':   return `${col} ends with "${leaf.value}"`;
+		case 'numExact':   return `${col} = exactly ${leaf.value}`;
 		case 'gt':         return `${col} > ${leaf.value}`;
 		case 'gte':        return `${col} ≥ ${leaf.value}`;
 		case 'lt':         return `${col} < ${leaf.value}`;

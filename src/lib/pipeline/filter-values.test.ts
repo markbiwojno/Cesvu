@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { evaluate, type Filter } from './filter.js';
-import { containsAnyTree, isContainsOp, treeToContainsAny } from './filter-values.js';
+import { containsAnyTree, exactAnyTree, isContainsOp, treeToContainsAny, treeToExactAny } from './filter-values.js';
 
 const row = { Name: 'Morgan Stanley', City: 'Dallas', Note: 'none' };
 
@@ -134,5 +134,46 @@ describe('numeric contains', () => {
 	it('reads back the numeric OR as chip values', () => {
 		const tree = containsAnyTree('Amount', ['12', '3.5'], false)!;
 		expect(treeToContainsAny(tree)).toEqual({ column: 'Amount', negate: false, values: ['12', '3.5'] });
+	});
+});
+
+describe('numeric contains exact', () => {
+	it('matches only the whole number, not a substring of it', () => {
+		const tree = exactAnyTree('Amount', ['345'], false)!;
+		expect(tree).toEqual({ column: 'Amount', op: 'numExact', value: '345' });
+		expect(evaluate(tree, { Amount: '345' })).toBe(true);
+		expect(evaluate(tree, { Amount: '34' })).toBe(false);
+		expect(evaluate(tree, { Amount: '3451' })).toBe(false);
+		expect(evaluate(tree, { Amount: '1345' })).toBe(false);
+	});
+
+	it('does not apply number or date equivalence', () => {
+		const tree = exactAnyTree('Amount', ['3.5', '1200'], false)!;
+		expect(evaluate(tree, { Amount: '3.50' })).toBe(false);
+		expect(evaluate(tree, { Amount: '1,200' })).toBe(false);
+		expect(evaluate(tree, { Amount: '3.5' })).toBe(true);
+		expect(evaluate(tree, { Amount: '1200' })).toBe(true);
+	});
+
+	it('ORs several exact values and negates them for not contains exact', () => {
+		const any = exactAnyTree('Amount', ['12', '3.5'], false)!;
+		expect(evaluate(any, { Amount: '12' })).toBe(true);
+		expect(evaluate(any, { Amount: '1234.5' })).toBe(false);
+		const none = exactAnyTree('Amount', ['12', '3.5'], true)!;
+		expect(evaluate(none, { Amount: '12' })).toBe(false);
+		expect(evaluate(none, { Amount: '99' })).toBe(true);
+	});
+
+	it('drops blank values and returns null when none are left', () => {
+		expect(exactAnyTree('Amount', ['  ', ''], false)).toBeNull();
+	});
+
+	it('reads an OR of exact leaves back into chip values', () => {
+		const tree = exactAnyTree('Amount', ['12', '345'], true)!;
+		expect(treeToExactAny(tree)).toEqual({ column: 'Amount', negate: true, values: ['12', '345'] });
+	});
+
+	it('does not read contains leaves as exact chips', () => {
+		expect(treeToExactAny(containsAnyTree('Amount', ['12'], false)!)).toBeNull();
 	});
 });
