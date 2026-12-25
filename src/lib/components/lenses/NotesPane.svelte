@@ -244,24 +244,22 @@
 							<span class="text-[10px] text-gray-400 dark:text-gray-600 flex-shrink-0">{formatTime(note.createdAt)}</span>
 						</div>
 						<div class="flex items-center gap-1.5 flex-shrink-0">
-							{#if note.anchor.kind !== 'prose'}
-								<!-- Swatches stay hidden until the "Color" label is hovered (or focus is inside the group). -->
-								<div class="note-color-group" role="presentation" onclick={(e) => e.stopPropagation()}>
-									<span class="note-color-label" title="Change this note's colour">Color</span>
-									<span class="note-color-swatches">
-										{#each swatchOptions(note.color) as c, slot (slot)}
-											<button
-												type="button"
-												onclick={(e) => { e.stopPropagation(); notesStore.setColor(note.id, c === 'yellow' ? undefined : c); }}
-												aria-label="Colour this note {c}"
-												title="Colour this note {c}"
-												class="note-color-swatch"
-												style="background: {notePalette(c === 'yellow' ? undefined : c).bg};"
-											></button>
-										{/each}
-									</span>
-								</div>
-							{/if}
+							<!-- Swatches stay hidden until the "Color" label is hovered (or focus is inside the group). -->
+							<div class="note-color-group" role="presentation" onclick={(e) => e.stopPropagation()}>
+								<span class="note-color-label" title="Change this note's colour">Color</span>
+								<span class="note-color-swatches">
+									{#each swatchOptions(note.color) as c, slot (slot)}
+										<button
+											type="button"
+											onclick={(e) => { e.stopPropagation(); notesStore.setColor(note.id, c === 'yellow' ? undefined : c); }}
+											aria-label="Colour this note {c}"
+											title="Colour this note {c}"
+											class="note-color-swatch"
+											style="background: {notePalette(c === 'yellow' ? undefined : c).bg};"
+										></button>
+									{/each}
+								</span>
+							</div>
 						<button
 							onclick={(e) => { e.stopPropagation(); onDelete(note.id); }}
 							class="flex-shrink-0 text-gray-400 hover:text-red-600 dark:text-gray-600 dark:hover:text-red-400 transition-colors text-xs"

@@ -60,6 +60,15 @@ describe('notesStore.setColor', () => {
 		expect('color' in notesStore.notes[0]).toBe(false);
 	});
 
+	it('colours prose notes too, not just cell and row notes', () => {
+		const n = notesStore.addNote(12);
+		expect(notesStore.notes.find((x) => x.id === n.id)?.color).toBeUndefined();
+		notesStore.setColor(n.id, 'red');
+		expect(notesStore.notes.find((x) => x.id === n.id)?.color).toBe('red');
+		notesStore.setColor(n.id, undefined);
+		expect(notesStore.notes.find((x) => x.id === n.id)?.color).toBeUndefined();
+	});
+
 	it('only touches the targeted note', () => {
 		const a = notesStore.addNoteForCell('S', 'A', 1, 'a');
 		const b = notesStore.addNoteForCell('S', 'A', 2, 'b');
