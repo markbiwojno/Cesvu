@@ -116,3 +116,23 @@ describe('isContainsOp', () => {
 		expect(isContainsOp('not_eq')).toBe(false);
 	});
 });
+
+describe('numeric contains', () => {
+	it('matches a numeric cell when any one value is a substring of it', () => {
+		const tree = containsAnyTree('Amount', ['12', '3.5'], false)!;
+		expect(evaluate(tree, { Amount: '1234.5' })).toBe(true);
+		expect(evaluate(tree, { Amount: '3.50' })).toBe(true);
+		expect(evaluate(tree, { Amount: '99' })).toBe(false);
+	});
+
+	it('negates for not contains: no value may appear in the cell', () => {
+		const tree = containsAnyTree('Amount', ['12', '3.5'], true)!;
+		expect(evaluate(tree, { Amount: '1234.5' })).toBe(false);
+		expect(evaluate(tree, { Amount: '99' })).toBe(true);
+	});
+
+	it('reads back the numeric OR as chip values', () => {
+		const tree = containsAnyTree('Amount', ['12', '3.5'], false)!;
+		expect(treeToContainsAny(tree)).toEqual({ column: 'Amount', negate: false, values: ['12', '3.5'] });
+	});
+});

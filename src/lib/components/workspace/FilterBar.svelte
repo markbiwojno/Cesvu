@@ -91,6 +91,8 @@ import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte'
 	const NUMBER_OPS = [
 		{ value: 'eq', label: '= equals' },
 		{ value: 'neq', label: '≠ not equal' },
+		{ value: 'contains', label: 'contains' },
+		{ value: 'not_contains', label: 'not contains' },
 		{ value: 'lt', label: '< less than' },
 		{ value: 'lte', label: '≤ less or equal' },
 		{ value: 'gt', label: '> greater than' },
@@ -184,7 +186,7 @@ import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte'
 	function conditionToLeaf(c: Condition): Filter | null {
 		const column = c.column || '_any_';
 		const { base, negate } = splitOp(c.op);
-		if (c.kind === 'text' && isContainsOp(c.op)) {
+		if ((c.kind === 'text' || c.kind === 'number') && isContainsOp(c.op)) {
 			return containsAnyTree(c.column, [...(c.values ?? []), c.value], negate);
 		}
 		let leaf: FilterLeaf;
@@ -269,7 +271,7 @@ import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte'
 		// Otherwise a text row
 		const base = leaf.op === 'eq' || leaf.op === 'neq' ? 'eq' : 'contains';
 		const neg = negate || leaf.op === 'neq';
-		return { id: nextConditionId++, column, kind: 'text', op: pfx(base, neg), value: val };
+		return { id: nextConditionId++, column, kind: (base === 'contains' && defaultKindFor(column) === 'number') ? 'number' : 'text', op: pfx(base, neg), value: val };
 	}
 
 	/** An OR of contains values (or NOT of one) seeds as one chip row. */
@@ -277,7 +279,7 @@ import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte'
 		if (!('or' in tree) && !('not' in tree && 'or' in tree.not)) return null;
 		const s = treeToContainsAny(tree);
 		if (!s) return null;
-		return { id: nextConditionId++, column: s.column, kind: 'text', op: s.negate ? 'not_contains' : 'contains', value: '', values: s.values };
+		return { id: nextConditionId++, column: s.column, kind: defaultKindFor(s.column) === 'number' ? 'number' : 'text', op: s.negate ? 'not_contains' : 'contains', value: '', values: s.values };
 	}
 
 	function treeToConditions(tree: Filter): Condition[] {
@@ -362,7 +364,7 @@ import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte'
 		if (!c) return;
 		const wasChips = isContainsOp(c.op);
 		c.op = op;
-		if (c.kind === 'text' && wasChips !== isContainsOp(op)) {
+		if ((c.kind === 'text' || c.kind === 'number') && wasChips !== isContainsOp(op)) {
 			// Moving between contains (chips) and equals (one value). Equals keeps only the first value.
 			const all = [...(c.values ?? []), c.value].filter((v) => v.trim() !== '');
 			c.values = isContainsOp(op) ? all : [];
@@ -540,7 +542,7 @@ import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte'
 							onchange={(e) => setConditionValue(cond.id, (e.currentTarget as HTMLInputElement).value, false)}
 							aria-label="Filter date value"
 						/>
-					{:else if cond.kind === 'number'}
+					{:else if cond.kind === 'number' && !isContainsOp(cond.op)}
 						<input
 							type="text"
 							inputmode="decimal"
