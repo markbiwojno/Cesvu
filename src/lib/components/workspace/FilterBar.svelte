@@ -43,6 +43,15 @@
 	import { matchesValue } from '$lib/pipeline/valueMatch.js';
 	import { ASYNC_FILTER_MIN_ROWS, ENTER_TO_SEARCH_MIN_ROWS, MAX_FILTER_RESULT_ROWS } from '$lib/pipeline/filter-async.js';
 import { betweenTree, containsAnyTree, exactAnyTree, isContainsOp, isExactOp, isNoValueOp, isRangeOp, parseRangeBounds, textBaseOf, textLeafOp, treeToContainsAny, treeToExactAny } from '$lib/pipeline/filter-values.js';
+import {
+	conditionToLeaf,
+	dateInputToMs,
+	dateInputToSlash,
+	msToDateInput,
+	splitOp,
+	type Condition
+} from '$lib/pipeline/filter-condition.js';
+import { leafToCondition as leafToConditionShared } from '$lib/pipeline/filter-condition-seed.js';
 import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte';
 	import CopyRowsButton from '$lib/components/viewer/CopyRowsButton.svelte';
 
@@ -123,37 +132,12 @@ import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte'
 
 	// ── Condition type + state ──────────────────────────────────────────
 
-	interface Condition {
-		id: number;
-		column: string;
-		kind: 'text' | 'number' | 'date';
-		op: string;
-		value: string;
-		/** Text contains rows: the chip values, OR-ed. `value` is the box text not yet a chip. */
-		values?: string[];
-	}
 
 	let nextConditionId = 0;
 	let conditions = $state<Condition[]>([]);
 	let selfUpdate = false; // re-entrancy guard for the seed effect
 
 	// Date helpers (same as DocumentPane)
-	function dateInputToMs(iso: string): number | null {
-		if (!iso) return null;
-		const [y, m, d] = iso.split('-').map(Number);
-		const ms = new Date(y, m - 1, d).getTime();
-		return isNaN(ms) ? null : ms;
-	}
-	function msToDateInput(ms: number): string {
-		const d = new Date(ms);
-		return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-	}
-	function dateInputToSlash(iso: string): string {
-		const ms = dateInputToMs(iso);
-		if (ms === null) return iso;
-		const d = new Date(ms);
-		return `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}/${d.getFullYear()}`;
-	}
 
 	// Heuristics (mirrors DocumentPane)
 	function columnIsDate(col: string): boolean {
@@ -188,114 +172,13 @@ import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte'
 	}
 
 	// ── Split / base op ──────────────────────────────────────────────────
-	function splitOp(op: string): { base: string; negate: boolean } {
-		if (op.startsWith('not_')) return { base: op.slice(4), negate: true };
-		return { base: op, negate: false };
-	}
 
 	// ── Condition → Filter leaf ──────────────────────────────────────────
-	function conditionToLeaf(c: Condition): Filter | null {
-		const column = c.column || '_any_';
-		const { base, negate } = splitOp(c.op);
-		if ((c.kind === 'text' || c.kind === 'number') && isContainsOp(c.op)) {
-			const vals = [...(c.values ?? []), c.value];
-			return isExactOp(c.op) ? exactAnyTree(c.column, vals, negate) : containsAnyTree(c.column, vals, negate);
-		}
-		if (base === 'is_empty') {
-			const node: Filter = { column, op: 'isEmpty' };
-			return negate ? { not: node } : node;
-		}
-		let leaf: FilterLeaf;
-		if (c.kind === 'date') {
-			if (!c.value) return null;
-			const dateStr = dateInputToSlash(c.value);
-			let op: FilterOp;
-			switch (base) {
-				case 'before':        op = 'lt'; break;
-				case 'after':         op = 'gt'; break;
-				case 'on_or_before':  op = 'lte'; break;
-				case 'on_or_after':   op = 'gte'; break;
-				default:              op = 'eq'; break; // 'on'
-			}
-			leaf = { column, op, value: dateStr };
-		} else if (c.kind === 'number') {
-			// 'outside' takes a tuple [lo, hi] as its value. The condition
-			// stores it as the string "lo,hi" — split it back on publish.
-			if (base === 'between') {
-				const bounds = parseRangeBounds(c.value);
-				return bounds ? betweenTree(column, bounds[0], bounds[1]) : null;
-			}
-			if (base === 'outside') {
-				const parts = c.value.split(',').map((s) => s.trim());
-				if (parts.length !== 2 || !parts[0] || !parts[1]) return null;
-				leaf = { column, op: 'outside', value: parts };
-			} else {
-				if (c.value.trim() === '') return null;
-				leaf = { column, op: base as FilterOp, value: c.value.trim() };
-			}
-		} else {
-			// text
-			if (c.value === '') return null;
-			const op: FilterOp = textLeafOp(base);
-			leaf = { column, op, value: c.value };
-		}
-		return negate ? { not: leaf } : leaf;
-	}
 
 	// ── Filter tree → Condition[] (the seed) ───────────────────────────
+	/** Seed one leaf as a row, using this bar's column-kind lookup. */
 	function leafToCondition(leaf: FilterLeaf, negate: boolean): Condition | null {
-		const column = leaf.column === '_any_' ? '' : leaf.column;
-		const val = Array.isArray(leaf.value) ? leaf.value.join(', ') : String(leaf.value ?? '');
-		const pfx = (base: string, neg: boolean) => (neg ? `not_${base}` : base);
-		const valLooksLikeDate = /^\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4}$/.test(val) || /^\d{4}[\/\-.]\d{1,2}[\/\-.]\d{1,2}/.test(val);
-
-		// Comparison ops (lt/gt/lte/gte): a DATE-looking value → date row
-		const dateOpMap: Record<string, string> = { lt: 'before', gt: 'after', lte: 'on_or_before', gte: 'on_or_after' };
-		if (leaf.op in dateOpMap) {
-			if (valLooksLikeDate) {
-				const ms = dateInputToMs(val) ?? new Date(val).getTime();
-				return {
-					id: nextConditionId++,
-					column, kind: 'date',
-					op: pfx(dateOpMap[leaf.op], negate),
-					value: isNaN(ms) ? '' : msToDateInput(ms)
-				};
-			}
-			return { id: nextConditionId++, column, kind: 'number', op: leaf.op, value: val };
-		}
-
-		// 'outside' is a numeric op with a tuple value [lo, hi]
-		if (leaf.op === 'outside') {
-			const arr = Array.isArray(leaf.value) ? leaf.value : [];
-			const lo = String(arr[0] ?? '');
-			const hi = String(arr[1] ?? '');
-			return { id: nextConditionId++, column, kind: 'number', op: 'outside', value: `${lo},${hi}` };
-		}
-
-		// eq on a date-looking value → date "on" row
-		if (leaf.op === 'eq' && valLooksLikeDate) {
-			const ms = dateInputToMs(val) ?? new Date(val).getTime();
-			return {
-				id: nextConditionId++, column, kind: 'date',
-				op: pfx('on', negate),
-				value: isNaN(ms) ? '' : msToDateInput(ms)
-			};
-		}
-
-		// eq/neq on a numeric value → number row
-		if ((leaf.op === 'eq' || leaf.op === 'neq') && val !== '' && !isNaN(Number(val.replace(/[$,\s]/g, '')))) {
-			const op = leaf.op === 'neq' || negate ? 'neq' : 'eq';
-			return { id: nextConditionId++, column, kind: 'number', op, value: val };
-		}
-
-		// Otherwise a text row
-		// Blank-cell test. A negated one (from a NOT wrapper) becomes "is not empty".
-		if (leaf.op === 'isEmpty') {
-			return { id: nextConditionId++, column, kind: 'text', op: negate ? 'not_is_empty' : 'is_empty', value: '' };
-		}
-		const base = textBaseOf(leaf.op === 'neq' ? 'eq' : leaf.op);
-		const neg = negate || leaf.op === 'neq';
-		return { id: nextConditionId++, column, kind: (base === 'contains' && defaultKindFor(column) === 'number') ? 'number' : 'text', op: pfx(base, neg), value: val };
+		return leafToConditionShared(leaf, negate, defaultKindFor, () => nextConditionId++);
 	}
 
 	/** An OR of contains values (or NOT of one) seeds as one chip row. */

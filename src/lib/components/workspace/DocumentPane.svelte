@@ -124,6 +124,15 @@ import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 	import { AsyncRowFilter } from '$lib/pipeline/async-row-filter.svelte.js';
 	import { ASYNC_FILTER_MIN_ROWS, ENTER_TO_SEARCH_MIN_ROWS, MAX_FILTER_RESULT_ROWS } from '$lib/pipeline/filter-async.js';
 import { betweenTree, containsAnyTree, exactAnyTree, isContainsOp, isExactOp, isNoValueOp, isRangeOp, parseRangeBounds, textBaseOf, textLeafOp, treeToContainsAny, treeToExactAny } from '$lib/pipeline/filter-values.js';
+import {
+	conditionToLeaf,
+	dateInputToMs,
+	dateInputToSlash,
+	msToDateInput,
+	splitOp,
+	type Condition
+} from '$lib/pipeline/filter-condition.js';
+import { leafToCondition as leafToConditionShared } from '$lib/pipeline/filter-condition-seed.js';
 import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte';
 
 
@@ -146,15 +155,6 @@ import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte'
 	// There is no separate NOT toggle.
 	// ============================================================
 
-	/** One editable filter condition (a row in the filter bar). */
-	type Condition = {
-		id: number;
-		column: string;                  // '' = all columns (only valid for text ops)
-		kind: 'text' | 'number' | 'date'; // which operator set + input type to show
-		op: string;            // e.g. 'contains'|'not_contains'|'eq'|'not_eq'|'lt'|'gt'|'on'|'before'…
-		value: string;         // text value, number string, or 'YYYY-MM-DD' for date rows
-		values?: string[];  // text contains rows: chip values, OR-ed. value is the box text not yet a chip.
-	};
 
 	// Operator dropdowns — each comparison is paired with its negated form so
 	// negation lives in the dropdown, in natural reading order.
@@ -239,90 +239,8 @@ import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte'
 	}
 
 
-	/** Parse a "YYYY-MM-DD" date input into local-midnight ms, or null. */
-	function dateInputToMs(iso: string): number | null {
-		if (!iso) return null;
-		const [y, m, d] = iso.split('-').map(Number);
-		const ms = new Date(y, m - 1, d).getTime();
-		return isNaN(ms) ? null : ms;
-	}
-	/** Format local-midnight ms as "YYYY-MM-DD" for a native date input. */
-	function msToDateInput(ms: number): string {
-		const d = new Date(ms);
-		const yr = d.getFullYear();
-		const mo = String(d.getMonth() + 1).padStart(2, '0');
-		const da = String(d.getDate()).padStart(2, '0');
-		return `${yr}-${mo}-${da}`;
-	}
-	/** "YYYY-MM-DD" → "MM/DD/YYYY" — the format the leaf matcher's toDate()/
-	 *  matchesValue() parse for date equality and comparison. */
-	function dateInputToSlash(iso: string): string {
-		const ms = dateInputToMs(iso);
-		if (ms === null) return iso;
-		const d = new Date(ms);
-		return `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}/${d.getFullYear()}`;
-	}
 
-	/** Split an operator value into its base op + whether it's negated.
-	 *  "not_contains" → { base: 'contains', negate: true }. */
-	function splitOp(op: string): { base: string; negate: boolean } {
-		if (op.startsWith('not_')) return { base: op.slice(4), negate: true };
-		return { base: op, negate: false };
-	}
 
-	/** Map one condition → a Filter node. Negation (a "not_"-prefixed operator)
-	 *  wraps the leaf in { not: leaf }. Date ops → eq/gt/gte/lt/lte; text ops →
-	 *  eq/contains. Returns null if the condition has no value yet. */
-	function conditionToLeaf(c: Condition): Filter | null {
-		const column = c.column || '_any_';
-		const { base, negate } = splitOp(c.op);
-		if ((c.kind === 'text' || c.kind === 'number') && isContainsOp(c.op)) {
-			const vals = [...(c.values ?? []), c.value];
-			return isExactOp(c.op) ? exactAnyTree(c.column, vals, negate) : containsAnyTree(c.column, vals, negate);
-		}
-		if (base === 'is_empty') {
-			const node: Filter = { column, op: 'isEmpty' };
-			return negate ? { not: node } : node;
-		}
-		let leaf: FilterLeaf;
-		if (c.kind === 'date') {
-			if (!c.value) return null;
-			const dateStr = dateInputToSlash(c.value);
-			let op: FilterOp;
-			switch (base) {
-				case 'before':        op = 'lt'; break;
-				case 'after':         op = 'gt'; break;
-				case 'on_or_before':  op = 'lte'; break;
-				case 'on_or_after':   op = 'gte'; break;
-				default:              op = 'eq'; break; // 'on'
-			}
-			leaf = { column, op, value: dateStr };
-		} else if (c.kind === 'number') {
-			// Numeric comparison. The base op IS already a FilterOp
-			// (eq/neq/lt/lte/gt/gte) — pass it straight through. The engine's
-			// gt/gte/lt/lte path runs parseFloat on both sides; eq/neq use
-			// matchesValue() which already handles numeric equivalence.
-			if (c.value.trim() === '') return null;
-			if (base === 'between') {
-				const bounds = parseRangeBounds(c.value);
-				return bounds ? betweenTree(column, bounds[0], bounds[1]) : null;
-			}
-			if (base === 'outside') {
-				const bounds = parseRangeBounds(c.value);
-				if (!bounds) return null;
-				leaf = { column, op: 'outside', value: bounds };
-			} else {
-				leaf = { column, op: base as FilterOp, value: c.value.trim() };
-			}
-		} else {
-			// text
-			if (c.value === '') return null;
-			const op: FilterOp = textLeafOp(base);
-			leaf = { column, op, value: c.value };
-		}
-		return negate ? { not: leaf } : leaf;
-
-	}
 
 	/** Build the Filter tree from the current conditions and publish it to the
 	 *  store (or clear it when no conditions have values). Recomputes matchCount
@@ -451,78 +369,9 @@ import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte'
 	// ── Seed conditions from an externally-set activeFilter (chat query) ───────
 	// Unwrap a chat-produced Filter tree (or the legacy pattern/dateFilter shape)
 	// into editable Condition rows so the user can refine a chat-driven filter.
+	/** Seed one leaf as a row, using this pane's column-kind lookup. */
 	function leafToCondition(leaf: FilterLeaf, negate: boolean): Condition | null {
-		const column = leaf.column === '_any_' ? '' : leaf.column;
-		const val = Array.isArray(leaf.value) ? leaf.value.join(', ') : String(leaf.value ?? '');
-		const pfx = (base: string, neg: boolean) => (neg ? `not_${base}` : base);
-		const valLooksLikeDate = /^\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{2,4}$/.test(val) || /^\d{4}[\/\-.]\d{1,2}[\/\-.]\d{1,2}/.test(val);
-		const valIsNumeric = val !== '' && !isNaN(Number(val.replace(/[$,\s]/g, '')));
-
-		// Comparison ops (lt/gt/lte/gte): a DATE-looking value → date row, otherwise
-		// a NUMBER row. This is how a chat filter like "Revenue > 1000" seeds an
-		// editable numeric condition instead of a (meaningless) date one.
-		const dateOpMap: Record<string, string> = { lt: 'before', gt: 'after', lte: 'on_or_before', gte: 'on_or_after' };
-		if (leaf.op in dateOpMap) {
-			if (valLooksLikeDate) {
-				const ms = (() => { const d = new Date(val); return isNaN(d.getTime()) ? null : d.getTime(); })();
-				return {
-					id: nextConditionId++,
-					column,
-					kind: 'date',
-					op: pfx(dateOpMap[leaf.op], negate),
-					value: ms !== null ? msToDateInput(ms) : ''
-				};
-			}
-			// Numeric comparison row — op passes straight through (lt/gt/lte/gte).
-			return { id: nextConditionId++, column, kind: 'number', op: leaf.op, value: val };
-		}
-
-		// 'outside' is a numeric op with a tuple value [lo, hi] (the IQR
-		// fence). Render as a number row whose value is "lo,hi". The
-		// worker reads the leaf directly via evalFilter so the display
-		// string is only for the bar — the actual filter shape stays
-		// a single leaf in workspace.activeFilter.filterTree.
-		if (leaf.op === 'outside') {
-			const arr = Array.isArray(leaf.value) ? leaf.value : [];
-			const lo = String(arr[0] ?? '');
-			const hi = String(arr[1] ?? '');
-			return {
-				id: nextConditionId++,
-				column,
-				kind: 'number',
-				op: 'outside',
-				value: `${lo},${hi}`
-			};
-		}
-
-		// eq on a date-looking value → date "on" row.
-		if (leaf.op === 'eq' && valLooksLikeDate) {
-			const ms = (() => { const d = new Date(val); return isNaN(d.getTime()) ? null : d.getTime(); })();
-			return {
-				id: nextConditionId++,
-				column,
-				kind: 'date',
-				op: pfx('on', negate),
-				value: ms !== null ? msToDateInput(ms) : ''
-			};
-		}
-
-		// eq/neq on a purely numeric value → number row (= / ≠).
-		if ((leaf.op === 'eq' || leaf.op === 'neq') && valIsNumeric) {
-			const op = leaf.op === 'neq' || negate ? 'neq' : 'eq';
-			return { id: nextConditionId++, column, kind: 'number', op, value: val };
-		}
-
-		// Otherwise a text row. neq is a negated eq; the negate flag (from a
-		// wrapping {not:…}) is folded into the operator value.
-		// Blank-cell test. A negated one (from a NOT wrapper) becomes "is not empty".
-		if (leaf.op === 'isEmpty') {
-			return { id: nextConditionId++, column, kind: 'text', op: negate ? 'not_is_empty' : 'is_empty', value: '' };
-		}
-		const base = textBaseOf(leaf.op === 'neq' ? 'eq' : leaf.op);
-		const neg = negate || leaf.op === 'neq';
-		return { id: nextConditionId++, column, kind: (base === 'contains' && columnIsNumber(column)) ? 'number' : 'text', op: pfx(base, neg), value: val };
-
+		return leafToConditionShared(leaf, negate, (c) => (columnIsNumber(c) ? 'number' : columnIsDate(c) ? 'date' : 'text'), () => nextConditionId++);
 	}
 
 	/** An OR of contains values (or NOT of one) seeds as one chip row. */
