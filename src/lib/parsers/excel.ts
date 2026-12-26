@@ -48,6 +48,19 @@ function cellToString(value: unknown): string {
 	return String(value);
 }
 
+/** Message shown when a workbook is encrypted and Cesvu has no password prompt. */
+export const PASSWORD_PROTECTED_MESSAGE =
+	'This Excel file is password-protected. Remove the password in Excel and try again.';
+
+/**
+ * True when SheetJS rejected the file because it is encrypted. SheetJS 0.18.5
+ * throws "File is password-protected" (optionally with a suffix) for these files.
+ */
+export function isPasswordProtectedError(err: unknown): boolean {
+	const message = err instanceof Error ? err.message : String(err ?? '');
+	return message.startsWith('File is password-protected');
+}
+
 /**
  * Parse an Excel file into a {@link Workbook}.
  *
@@ -74,6 +87,8 @@ export async function parseExcel(
 		try {
 			return await parseExcelInWorker(file, onProgress);
 		} catch (err) {
+			// An encrypted file fails the same way on the main thread, so don't retry it.
+			if (isPasswordProtectedError(err)) throw new Error(PASSWORD_PROTECTED_MESSAGE);
 			// Fall through to the synchronous path on any worker failure
 			// (e.g. environment without module-worker support). Logged, not fatal.
 			console.warn('[parseExcel] Worker path failed, falling back to main thread:', err);
@@ -87,7 +102,13 @@ export async function parseExcel(
 	const buffer = await file.arrayBuffer();
 	const data = new Uint8Array(buffer);
 
-	const wb = XLSX.read(data, { type: 'array', cellFormula: true, cellNF: true });
+	let wb: XLSX.WorkBook;
+	try {
+		wb = XLSX.read(data, { type: 'array', cellFormula: true, cellNF: true });
+	} catch (err) {
+		if (isPasswordProtectedError(err)) throw new Error(PASSWORD_PROTECTED_MESSAGE);
+		throw err;
+	}
 
 
 	const sheets: Sheet[] = [];
