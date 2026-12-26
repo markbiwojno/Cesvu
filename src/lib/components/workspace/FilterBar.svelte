@@ -52,6 +52,7 @@ import {
 	type Condition
 } from '$lib/pipeline/filter-condition.js';
 import { leafToCondition as leafToConditionShared } from '$lib/pipeline/filter-condition-seed.js';
+	import { filterSeedKey, shouldReseed } from '$lib/pipeline/filter-seed-key.js';
 import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte';
 	import CopyRowsButton from '$lib/components/viewer/CopyRowsButton.svelte';
 
@@ -135,7 +136,9 @@ import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte'
 
 	let nextConditionId = 0;
 	let conditions = $state<Condition[]>([]);
-	let selfUpdate = false; // re-entrancy guard for the seed effect
+	// Key of the filter this bar last seeded or published. The seed effect only rebuilds the rows
+	// when the stored filter's content differs from this, so a count write-back can't drop a blank row.
+	let seededKey = '';
 
 	// Date helpers (same as DocumentPane)
 
@@ -227,19 +230,17 @@ import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte'
 			if (!node) continue;
 			leaves.push(node);
 		}
-		selfUpdate = true;
 		if (leaves.length === 0) {
+			seededKey = '';
 			workspace.clearActiveFilter();
 			return;
 		}
 		const tree: Filter = leaves.length === 1 ? leaves[0] : { and: leaves };
 		// A million-row table is not counted here: the viewer scans in slices and reports the total.
 		const matchCount = rows.length >= ASYNC_FILTER_MIN_ROWS ? 0 : countMatches(tree, rows, leafMatch);
-		workspace.setActiveFilter({
-			pattern: describeFilter(tree),
-			matchCount,
-			filterTree: tree
-		});
+		const published = { pattern: describeFilter(tree), matchCount, filterTree: tree };
+		seededKey = filterSeedKey(published);
+		workspace.setActiveFilter(published);
 	}
 
 	// ── Row mutation handlers ──────────────────────────────────────────
@@ -358,8 +359,9 @@ import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte'
 
 
 	$effect(() => {
-		void workspace.activeFilter;
-		if (selfUpdate) { selfUpdate = false; return; }
+		const f = workspace.activeFilter;
+		if (!shouldReseed(seededKey, f)) return;
+		seededKey = filterSeedKey(f);
 		seedFromActiveFilter();
 	});
 

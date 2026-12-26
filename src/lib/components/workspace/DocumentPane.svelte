@@ -134,6 +134,7 @@ import {
 	type Condition
 } from '$lib/pipeline/filter-condition.js';
 import { leafToCondition as leafToConditionShared } from '$lib/pipeline/filter-condition-seed.js';
+	import { filterSeedKey, shouldReseed } from '$lib/pipeline/filter-seed-key.js';
 import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte';
 
 
@@ -204,10 +205,9 @@ import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte'
 
 	let nextConditionId = 0;
 	let conditions = $state<Condition[]>([]);
-	// Guard so the seeding effect (store → conditions) doesn't fight the rebuild
-	// (conditions → store). When we publish our own filter we bump this and skip
-	// the next seed pass.
-	let selfUpdate = false;
+	// Key of the filter this bar last seeded or published. The seed effect only rebuilds the rows
+	// when the stored filter's content differs from this, so a count write-back can't drop a blank row.
+	let seededKey = '';
 
 	/** Heuristic: does a column name look like it holds dates? Used to default a
 	 *  new condition's operator set (text vs date) for that column. */
@@ -257,8 +257,8 @@ import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte'
 		}
 
 
-		selfUpdate = true;
 		if (leaves.length === 0) {
+			seededKey = '';
 			workspace.clearActiveFilter();
 			return;
 		}
@@ -266,11 +266,9 @@ import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte'
 		const rows = csvData !== null ? workspace.csvRows : [];
 		// A million-row table is not counted here: the viewer scans in slices and reports the total.
 		const matchCount = rows.length >= ASYNC_FILTER_MIN_ROWS ? 0 : countMatches(tree, rows, leafMatch);
-		workspace.setActiveFilter({
-			pattern: describeFilter(tree),
-			matchCount,
-			filterTree: tree
-		});
+		const published = { pattern: describeFilter(tree), matchCount, filterTree: tree };
+		seededKey = filterSeedKey(published);
+		workspace.setActiveFilter(published);
 	}
 
 	// ── Row mutation handlers (each re-publishes the tree) ────────────────────
@@ -453,11 +451,12 @@ import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte'
 	}
 
 	// Sync conditions whenever the store's activeFilter changes from the OUTSIDE
-	// (chat query engine). Our own publishConditions() sets selfUpdate so this
-	// effect skips one pass and doesn't clobber in-progress edits.
+	// (chat query engine). Our own publishConditions() records its key, so the effect
+	// skips it, and a count-only write-back doesn't clobber in-progress edits.
 	$effect(() => {
-		void workspace.activeFilter;
-		if (selfUpdate) { selfUpdate = false; return; }
+		const f = workspace.activeFilter;
+		if (!shouldReseed(seededKey, f)) return;
+		seededKey = filterSeedKey(f);
 		seedFromActiveFilter();
 	});
 
