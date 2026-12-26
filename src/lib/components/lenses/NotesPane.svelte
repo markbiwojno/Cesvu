@@ -31,6 +31,7 @@
 	import NotesAsPopover from './NotesAsPopover.svelte';
 	import { describeRange, describeRows } from '$lib/stores/note-range.js';
 	import { notePalette, swatchOptions } from '$lib/stores/note-colors.js';
+	import { sheetToRevealForNote } from '$lib/stores/note-sheet-jump.js';
 
 	/**
 	 * True when the active file is a PDF — the only file type where the
@@ -127,6 +128,10 @@
 	 *     resolves id → offset internally)
 	 */
 	function onBubbleClick(note: Note) {
+		// Open the note's sheet first. The viewer ignores jump requests for other sheets,
+		// so the request below is only picked up once that sheet is showing.
+		const target = sheetToRevealForNote(note.anchor, workspace.activeSheet);
+		if (target) workspace.setActiveSheet(target);
 		if (note.anchor.kind === 'cell') {
 			workspace.requestScrollToCell(
 				note.anchor.sheet,
