@@ -122,6 +122,7 @@ import { pinStyle, type NoteColor } from '$lib/stores/note-colors.js';
 	import { filterCsvFile } from '$lib/parsers/csv-file-filter.js';
 import { getCsvIndex } from '$lib/parsers/csv-index-cache.js';
 	import { AsyncRowFilter } from '$lib/pipeline/async-row-filter.svelte.js';
+import { liveMatchCountUpdate } from '$lib/pipeline/filter-match-count.js';
 	import { ASYNC_FILTER_MIN_ROWS, ENTER_TO_SEARCH_MIN_ROWS, MAX_FILTER_RESULT_ROWS } from '$lib/pipeline/filter-async.js';
 import { betweenTree, containsAnyTree, exactAnyTree, isContainsOp, isExactOp, isNoValueOp, isRangeOp, parseRangeBounds, textBaseOf, textLeafOp, treeToContainsAny, treeToExactAny } from '$lib/pipeline/filter-values.js';
 import {
@@ -1350,6 +1351,15 @@ import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte'
 		} else {
 			asyncFilter.startTree(allRows, [allRows, columnsNow, leafMatch], tree, build);
 		}
+	});
+
+	// Keep the saved match count in step with the async scan. A big sheet is filtered with
+	// count 0 at apply time, so without this the .cesvu export reports 0 matching rows.
+	$effect(() => {
+		const f = workspace.activeFilter;
+		if (!useAsync || !f) return;
+		const next = liveMatchCountUpdate(f, asyncFilter.total, asyncFilter.searching);
+		if (next) workspace.setActiveFilter(next);
 	});
 
 	// Apply active filter from chat query engine (set by runChatInference)

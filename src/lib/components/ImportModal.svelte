@@ -174,7 +174,7 @@
 			</div>
 
 {#if savedFilters && savedFilters.length > 0}
-<p class="text-xs text-gray-500 dark:text-gray-400">
+<p class="text-center text-xs text-gray-500 dark:text-gray-400">
 Filter settings restored on {savedFilters.length} {savedFilters.length === 1 ? 'sheet' : 'sheets'}, with {savedFilterRows.toLocaleString()} matching rows.
 </p>
 {/if}

@@ -22,6 +22,7 @@
 	 */
 import { tick, untrack } from 'svelte';
 	import { workspace } from '$lib/stores/workspace.svelte.js';
+import { liveMatchCountUpdate } from '$lib/pipeline/filter-match-count.js';
 	import { notesStore } from '$lib/stores/notesStore.svelte.js';
 	import SheetTabs from './SheetTabs.svelte';
 	import LoadingSpinner from '$lib/components/ui/LoadingSpinner.svelte';
@@ -379,6 +380,15 @@ import { pinStyle, type NoteColor } from '$lib/stores/note-colors.js';
 		}
 		// Adding a condition to a finished filter only re-checks the rows that already matched.
 		asyncFilter.startTree(rows, [rows, columns], filterTreeNow, (t) => compileFilter(t, { columns }));
+	});
+
+	// Keep the saved match count in step with the async scan. A big sheet is filtered with
+	// count 0 at apply time, so without this the .cesvu export reports 0 matching rows.
+	$effect(() => {
+		const f = workspace.activeFilter;
+		if (!useAsync || !f) return;
+		const next = liveMatchCountUpdate(f, asyncFilter.total, asyncFilter.searching);
+		if (next) workspace.setActiveFilter(next);
 	});
 
 	const filteredRows = $derived((() => {
