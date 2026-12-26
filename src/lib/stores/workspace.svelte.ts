@@ -561,7 +561,10 @@ function setFile(f: ParsedFile) {
 const wb = (f as ParsedFile & { workbook?: Workbook }).workbook ?? null;
 workbook = wb;
 activeSheet = wb?.activeSheet ?? wb?.sheets[0]?.name ?? '';
-applyStagedImportFilters();
+// A streaming CSV resolves here before its last rows arrive. Hold the staged
+// import until setStreamingState(true) reports the stream is complete. Every
+// other type is fully in memory now, so it applies straight away.
+if (f.type !== 'csv') applyStagedImportFilters();
 	// Compute the column-profile badges off the critical path so the table can
 	// paint first (large .xlsx workbooks would otherwise freeze the tab here).
 	scheduleWorkbookProfile(wb);
@@ -683,6 +686,8 @@ function setStreamingState(done: boolean, total: number, rows?: Record<string, u
 	streamingTotal = total;
 	// Reassign array reference so $derived values re-run
 	if (rows !== undefined) csvRows = rows;
+	// All rows are in: now run any import filter that setFile() held back.
+	if (done) applyStagedImportFilters();
 }
 
 function setModelLoadProgress(pct: number) {

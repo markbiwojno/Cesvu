@@ -121,6 +121,24 @@ describe('per-sheet filters', () => {
 		expect(second).toMatchObject({ column: 'Status', value: 'open' });
 	});
 
+	it('holds an imported CSV filter until the stream completes', () => {
+		workspace.stageImportedFilters([{ sheet: '', matchCount: 2, filterTree: treeA }]);
+		workspace.setFile({ type: 'csv', name: 'a.csv', size: 0, rawContent: new ArrayBuffer(0), parsedData: { rows: [], columns: [] } } as unknown as ParsedFile);
+		workspace.setStreamingState(false, 1, []);
+
+		expect(workspace.activeFilter).toBeNull();
+
+		workspace.setStreamingState(true, 4, []);
+		expect(workspace.activeFilter?.filterTree).toEqual(treeA);
+	});
+
+	it('applies an imported Excel filter straight away', () => {
+		workspace.stageImportedFilters([{ sheet: 'Q1', matchCount: 3, filterTree: treeA }]);
+		workspace.setFile(parsedFor(book(['Q1', 'Q2'], 'Q1')));
+
+		expect(workspace.activeFilter?.filterTree).toEqual(treeA);
+	});
+
 	it('leaves the manifest without a filters section when none are exported', async () => {
 		const doc = await createDocument({ name: 'n.txt', sourceType: 'txt', text: 'hi', rawContent: null });
 		const { blob } = await exportAsCesvu(doc.id);
