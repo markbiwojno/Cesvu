@@ -147,7 +147,19 @@ async function parsePDFCore(
 	const { getDocumentProxy } = await import('unpdf');
 
 	// unpdf/pdf.js may detach the buffer — hand it a copy, not the original.
-	const pdf = await getDocumentProxy(new Uint8Array(rawContent.slice(0)));
+	let pdf: Awaited<ReturnType<typeof getDocumentProxy>>;
+	try {
+		pdf = await getDocumentProxy(new Uint8Array(rawContent.slice(0)));
+	} catch (err) {
+		// pdf.js rejects with a PasswordException when the file is encrypted and no
+		// password is supplied. Cesvu has no password prompt, so say so plainly.
+		if ((err as { name?: string } | null)?.name === 'PasswordException') {
+			throw new Error(
+				'This PDF is password-protected. Remove the password in a PDF editor and try again.'
+			);
+		}
+		throw err;
+	}
 
 	const numPages: number = pdf.numPages;
 	const pages: PdfPageText[] = [];

@@ -1,5 +1,8 @@
-import { describe, it, expect } from 'vitest';
-import { orderPageItems, pageItemsToText, buildPdfAiContext } from './pdf.js';
+import { describe, it, expect, vi } from 'vitest';
+import { orderPageItems, pageItemsToText, buildPdfAiContext, parsePDFBytes } from './pdf.js';
+
+const getDocumentProxy = vi.hoisted(() => vi.fn());
+vi.mock('unpdf', () => ({ getDocumentProxy }));
 
 const item = (str: string, x: number, y: number, width = 0, size = 10) => ({
 	str,
@@ -54,5 +57,24 @@ describe('buildPdfAiContext', () => {
 				{ pageNumber: 2, text: 'two' }
 			])
 		).toBe('Page 1:\none\n\nPage 2:\ntwo');
+	});
+});
+
+
+describe('parsePDFBytes password handling', () => {
+	const bytes = new Uint8Array([0x25, 0x50, 0x44, 0x46]);
+
+	it('replaces pdf.js PasswordException with a plain message', async () => {
+		const err = Object.assign(new Error('No password given'), { name: 'PasswordException' });
+		getDocumentProxy.mockRejectedValueOnce(err);
+		await expect(parsePDFBytes(bytes, 'locked.pdf')).rejects.toThrow(
+			'This PDF is password-protected. Remove the password in a PDF editor and try again.'
+		);
+	});
+
+	it('rethrows other load errors unchanged', async () => {
+		const err = new Error('Invalid PDF structure');
+		getDocumentProxy.mockRejectedValueOnce(err);
+		await expect(parsePDFBytes(bytes, 'broken.pdf')).rejects.toBe(err);
 	});
 });
