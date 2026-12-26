@@ -153,6 +153,13 @@ const NoteSchema = z.object({
 	createdAt: z.number()
 });
 
+/** One sheet's saved filter. `filterTree` is the engine's filter tree (see filter.ts). */
+const SavedSheetFilterSchema = z.object({
+	sheet: z.string(),
+	matchCount: z.number(),
+	filterTree: z.unknown()
+});
+
 const MessageSchema = z.object({
 	id: z.string(),
 	role: z.enum(['user', 'assistant']),
@@ -193,7 +200,10 @@ export const CesvuManifestSchema = z.object({
 	clauses: z.array(PersistedClauseSchema),
 	notes: z.array(NoteSchema),
 	profile: ProfileSchema,
-	messages: z.array(MessageSchema),
+messages: z.array(MessageSchema),
+/** Optional filter settings from the Share dialog. Absent when not exported.
+ *  Older builds ignore it (zod strips unknown keys), so the manifest version stays 1. */
+filters: z.object({ sheets: z.array(SavedSheetFilterSchema) }).optional(),
 	/** Forward-compat: fields this build doesn't model, preserved verbatim
 	 *  (see normalizeCesvuDocument's equivalent passthrough for the old
 	 *  format). Populated by contract-store.svelte.ts from any unknown keys
@@ -202,6 +212,7 @@ export const CesvuManifestSchema = z.object({
 });
 
 export type CesvuManifest = z.infer<typeof CesvuManifestSchema>;
+export type SavedSheetFilter = z.infer<typeof SavedSheetFilterSchema>;
 
 // ── Build ─────────────────────────────────────────────────────────────
 

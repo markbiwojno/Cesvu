@@ -29,6 +29,8 @@ import { notesStore } from '$lib/stores/notesStore.svelte.js';
 import { loadReportBranding, saveReportBranding, loadReportHeader, saveReportHeader } from '$lib/report/branding-pref.js';
 
 import type { SourceType, SplitMode, DocumentSplits } from '$lib/schema.js';
+import { describeFilter, type Filter } from '$lib/pipeline/filter.js';
+import type { SavedSheetFilter } from '$lib/export/cesvu-zip-export.js';
 export type { SplitMode };
 
 
@@ -209,7 +211,7 @@ let activeSort = $state<{ column: string; direction: 'asc' | 'desc' } | null>(nu
 /** Comparison operator for a value (text/numeric) filter. */
 export type ValueOperator = 'contains' | 'eq' | 'not_contains' | 'neq';
 
-let activeFilter = $state<{
+type ActiveFilterValue = {
 	/** Substring pattern for text filters (empty string for date-only filters) */
 	pattern: string;
 	column?: string;
@@ -242,8 +244,23 @@ let activeFilter = $state<{
 	 * it changes NOTHING about evaluation; it only tells DocumentPane to render a
 	 * different banner: "Showing X rows where [column] = [value]".
 	 */
-	duplicatesOf?: { column: string; value: string };
-} | null>(null);
+duplicatesOf?: { column: string; value: string };
+};
+
+/**
+ * Filter state PER SHEET, keyed by sheet name ('' when there is no workbook).
+ * Switching sheets only changes which entry `activeFilter` reads, so one
+ * sheet's filter survives a visit to another sheet.
+ */
+let sheetFilters = $state<Record<string, ActiveFilterValue>>({});
+/** Filters read from a .cesvu import, held until setFile() applies them. */
+let stagedImportFilters: SavedSheetFilter[] | null = null;
+
+function clearSheetFilter() {
+	const next = { ...sheetFilters };
+	delete next[activeSheet];
+	sheetFilters = next;
+}
 
 
 // ── Lens (document-type) state ─────────────────────────────────────────────
@@ -501,6 +518,8 @@ function scheduleWorkbookProfile(wb: Workbook | null) {
 // ============================================================
 
 function setFile(f: ParsedFile) {
+	// Every load starts with no filters; applyStagedImportFilters() restores any import.
+	sheetFilters = {};
 	file = f;
 	summary = null;
 	analysis = null;
@@ -539,9 +558,10 @@ function setFile(f: ParsedFile) {
 	// SpreadsheetViewer renders instead of sitting on "No workbook loaded."
 	// CSV/text/PDF/DOCX carry no workbook → clear it so the streaming/text
 	// viewers take over.
-	const wb = (f as ParsedFile & { workbook?: Workbook }).workbook ?? null;
-	workbook = wb;
-	activeSheet = wb?.activeSheet ?? wb?.sheets[0]?.name ?? '';
+const wb = (f as ParsedFile & { workbook?: Workbook }).workbook ?? null;
+workbook = wb;
+activeSheet = wb?.activeSheet ?? wb?.sheets[0]?.name ?? '';
+applyStagedImportFilters();
 	// Compute the column-profile badges off the critical path so the table can
 	// paint first (large .xlsx workbooks would otherwise freeze the tab here).
 	scheduleWorkbookProfile(wb);
@@ -763,13 +783,42 @@ function setActiveFilter(f: {
 	/** Cell-level "show duplicates of this value" banner marker. See activeFilter type. */
 	duplicatesOf?: { column: string; value: string };
 } | null) {
-	activeFilter = f;
+	if (f) sheetFilters = { ...sheetFilters, [activeSheet]: f };
+	else clearSheetFilter();
 }
 
 
 
 function clearActiveFilter() {
-	activeFilter = null;
+	clearSheetFilter();
+}
+
+/** Every sheet's filter as a JSON-safe snapshot, for the .cesvu export. */
+function getSheetFiltersForExport(): SavedSheetFilter[] {
+	return Object.entries(sheetFilters)
+		.filter(([, f]) => !!f?.filterTree)
+		.map(([sheet, f]) => ({
+			sheet,
+			matchCount: f.matchCount,
+			filterTree: $state.snapshot(f.filterTree)
+		}));
+}
+
+/** Hold filters from an import until setFile() applies them. */
+function stageImportedFilters(list: SavedSheetFilter[] | null) {
+	stagedImportFilters = list;
+}
+
+/** Replace the per-sheet filters with the staged import, then clear the stage. */
+function applyStagedImportFilters() {
+	if (!stagedImportFilters) return;
+	const next: Record<string, ActiveFilterValue> = {};
+	for (const s of stagedImportFilters) {
+		const tree = s.filterTree as Filter;
+		next[s.sheet] = { pattern: describeFilter(tree), matchCount: s.matchCount, filterTree: tree };
+	}
+	sheetFilters = next;
+	stagedImportFilters = null;
 }
 
 // ── Lens actions ───────────────────────────────────────────────────────────
@@ -1102,7 +1151,8 @@ function closeDocument() {
 	activeSheet = '';
 	modelLoadProgress = 0;
 	analysisProgress = null;
-	activeFilter = null;
+	sheetFilters = {};
+	stagedImportFilters = null;
 	activeSort = null;
 	// Contract binding — closeDocument() is the SINGLE owner of CLEARING it
 	// (setFile no longer touches it; see the INVARIANT on activeContractId).
@@ -1187,7 +1237,7 @@ export const workspace = {
 	get modelLoadProgress() { return modelLoadProgress; },
 
 	get analysisProgress() { return analysisProgress; },
-	get activeFilter() { return activeFilter; },
+get activeFilter() { return sheetFilters[activeSheet] ?? null; },
 	get activeSort() { return activeSort; },
 	get chatPrefill() { return chatPrefill; },
 	get pendingImportFile() { return pendingImportFile; },
@@ -1298,6 +1348,8 @@ export const workspace = {
 	initFromSession,
 	setActiveFilter,
 	clearActiveFilter,
+	getSheetFiltersForExport,
+	stageImportedFilters,
 	setActiveSort,
 	clearActiveSort,
 	setChatPrefill,

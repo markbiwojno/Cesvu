@@ -28,7 +28,8 @@
 	} from '$lib/stores/contract-store.svelte.js';
 
 	import { DEFAULT_CESVU_DOWNLOAD_NAME } from '$lib/utils/cesvu-filename.js';
-	import type { SourceType } from '$lib/schema.js';
+import type { SourceType } from '$lib/schema.js';
+import { workspace } from '$lib/stores/workspace.svelte.js';
 
 	interface Props {
 		documentId: string;
@@ -66,7 +67,13 @@
 	let sourceType = $state<SourceType | null>(null);
 	let excludeSource = $state(false);
 	/** This session's opened doc actually carries the original bytes. */
-	let hasSource = $state(false);
+let hasSource = $state(false);
+/** Sheets that carry a saved filter (0 = none, so the checkbox is hidden). */
+let filterSheetCount = $state(0);
+/** Sum of the saved filters' row counts, shown next to the checkbox. */
+let filterRowCount = $state(0);
+/** Opt-in: off by default so filters are never shared unless asked for. */
+let includeFilters = $state(false);
 
 	/** CSV/XLSX rebuild their interactive viewer from the raw bytes; excluding the
 	 *  source means the recipient only gets the extracted data (no live table). */
@@ -111,7 +118,10 @@
 		//     a .cesvu whose sender excluded the source) has nothing to include,
 		//     so offering "Include original source file" would be redundant.
 		// In both cases go straight to generating.
-		if (noSourceConcept || !hasSource) {
+const savedFilters = workspace.getSheetFiltersForExport();
+filterSheetCount = savedFilters.length;
+filterRowCount = savedFilters.reduce((n, s) => n + s.matchCount, 0);
+if ((noSourceConcept || !hasSource) && filterSheetCount === 0) {
 			void prepare();
 		} else {
 			phase = 'options';
@@ -148,8 +158,9 @@
 		const ctl = abortCtl;
 		try {
 			const result = await exportAsCesvu(documentId, {
-				includeSource,
-				signal: ctl.signal,
+includeSource,
+filters: includeFilters ? workspace.getSheetFiltersForExport() : undefined,
+signal: ctl.signal,
 				onProgress: (p) => (progress = { done: p.doneBytes, total: p.totalBytes, entry: p.entry })
 			});
 			blob = result.blob;
@@ -158,7 +169,7 @@
 		} catch (e) {
 			if (e instanceof Error && e.name === 'AbortError') {
 				// User cancelled: go back to the options (or close if there were none).
-				phase = hasSource && !noSourceConcept ? 'options' : 'error';
+phase = (hasSource && !noSourceConcept) || filterSheetCount > 0 ? 'options' : 'error';
 				if (phase === 'error') error = 'Cancelled.';
 				return;
 			}
@@ -249,7 +260,8 @@
 				Your notes and the document text are always included, so the recipient can pick up where you left off.
 			</p>
 
-			<!-- Every source-bearing type (PDF / DOCX / CSV / XLSX) INCLUDES the
+{#if hasSource && !noSourceConcept}
+<!-- Every source-bearing type (PDF / DOCX / CSV / XLSX) INCLUDES the
 			     original file by default. Unchecking opts out and ships only the
 			     extracted text + analysis. -->
 			<label
@@ -283,9 +295,25 @@
 						{/if}
 					</span>
 				</span>
-			</label>
-		</div>
-	{:else if phase === 'generating'}
+</label>
+{/if}
+{#if filterSheetCount > 0}
+<label class="flex cursor-pointer items-start gap-3 rounded-lg border border-gray-200 px-3 py-3 dark:border-slate-700">
+<input
+type="checkbox"
+bind:checked={includeFilters}
+class="mt-0.5 h-4 w-4 rounded border-gray-300 bg-white text-blue-600 dark:border-gray-600 dark:bg-slate-800"
+/>
+<span class="space-y-1">
+<span class="block text-sm font-medium text-gray-900 dark:text-gray-100">Export filter settings</span>
+<span class="block text-xs text-gray-500 dark:text-gray-400">
+Saves the filter conditions on {filterSheetCount} {filterSheetCount === 1 ? 'sheet' : 'sheets'} ({filterRowCount.toLocaleString()} matching rows). The recipient gets them back when they open the file.
+</span>
+</span>
+</label>
+{/if}
+</div>
+{:else if phase === 'generating'}
 		<div class="flex flex-col items-center justify-center gap-3 py-10 text-center" role="status" aria-live="polite">
 			<div class="h-8 w-8 animate-spin rounded-full border-2 border-gray-200 dark:border-slate-700 border-t-blue-500"></div>
 			<p class="text-sm text-gray-500 dark:text-gray-400">{stageLabel}</p>

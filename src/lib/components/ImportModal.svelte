@@ -15,7 +15,9 @@
 	 */
 	import { onMount } from 'svelte';
 	import Modal from '$lib/components/common/Modal.svelte';
-	import { importFromCesvu } from '$lib/stores/contract-store.svelte.js';
+	import { importFromCesvuWithFilters } from '$lib/stores/contract-store.svelte.js';
+	import { workspace } from '$lib/stores/workspace.svelte.js';
+	import type { SavedSheetFilter } from '$lib/export/cesvu-zip-export.js';
 	import type { CesvuDocument } from '$lib/schema.js';
 
 	interface Props {
@@ -32,6 +34,9 @@
 	/** The just-opened document — captured so the success screen can show
 	 *  its name/size without re-reading anything. */
 	let openedDoc = $state<CesvuDocument | null>(null);
+	/** Filter settings saved in the archive (null when none were exported). */
+	let savedFilters = $state<SavedSheetFilter[] | null>(null);
+	const savedFilterRows = $derived((savedFilters ?? []).reduce((n, s) => n + s.matchCount, 0));
 	let showFileInfo = $state(false);
 
 	/** Best-effort decrypted size for the success screen's "2.4 MB" line —
@@ -90,8 +95,11 @@
 		phase = 'opening';
 		error = '';
 		try {
-			const doc = await importFromCesvu(file);
+			const { doc, filters } = await importFromCesvuWithFilters(file);
 			openedDoc = doc;
+			savedFilters = filters;
+			// Held until setFile() runs (inside onimported) and applies them per sheet.
+			workspace.stageImportedFilters(filters);
 			phase = 'success';
 			// The document is materialized into the workspace IMMEDIATELY on a
 			// successful open — not deferred to "View file" — so it's already
@@ -164,6 +172,12 @@
 					</button>
 				{/if}
 			</div>
+
+{#if savedFilters && savedFilters.length > 0}
+<p class="text-xs text-gray-500 dark:text-gray-400">
+Filter settings restored on {savedFilters.length} {savedFilters.length === 1 ? 'sheet' : 'sheets'}, with {savedFilterRows.toLocaleString()} matching rows.
+</p>
+{/if}
 
 			<button
 				onclick={viewFile}

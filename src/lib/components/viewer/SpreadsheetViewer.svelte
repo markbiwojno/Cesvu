@@ -757,9 +757,9 @@ import { pinStyle, type NoteColor } from '$lib/stores/note-colors.js';
 
 
 
-	// Reset scroll + clear sort/filter when the active sheet changes. A sort or
-	// filter set against one sheet's columns is meaningless on another sheet, so
-	// we clear the shared store state on every sheet switch.
+// Reset scroll + clear the sort when the active sheet changes. A sort set
+// against one sheet's columns means nothing on another sheet. Filters are
+// NOT cleared here: the store keeps one filter per sheet (see workspace).
 	let lastSheet = $state('');
 	$effect(() => {
 		if (sheet && sheet.name !== lastSheet) {
@@ -767,7 +767,6 @@ import { pinStyle, type NoteColor } from '$lib/stores/note-colors.js';
 			expandedCell = null;
 			windowStart = 0;
 			workspace.clearActiveSort();
-			workspace.clearActiveFilter();
 			// Stamp rows with their original sheet index (__rowIdx__) so note
 			// anchors stay stable across sort/filter. Only stamp once per sheet
 			// (if already set, skip to keep it O(1) on repeated visits).

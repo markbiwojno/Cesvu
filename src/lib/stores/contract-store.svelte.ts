@@ -47,6 +47,7 @@ import {
 } from '$lib/export/cesvu-zip-export.js';
 import { buildCesvuZipStream, type ZipProgress } from '$lib/export/cesvu-zip-stream.js';
 import { sha256Hex, type SourceFingerprint } from '$lib/export/source-match.js';
+import type { SavedSheetFilter } from '$lib/export/cesvu-zip-export.js';
 
 /** Raw source bytes of a record, or null when it has none. */
 function sourceBytesOf(doc: CesvuDocument): Uint8Array | null {
@@ -377,8 +378,10 @@ function buildManifest(
 export async function exportAsCesvu(
 	documentId: string,
 	options: {
-		includeSource?: boolean;
-		onProgress?: (p: ZipProgress) => void;
+includeSource?: boolean;
+/** Filter settings to carry in the archive (see workspace getSheetFiltersForExport). */
+filters?: SavedSheetFilter[];
+onProgress?: (p: ZipProgress) => void;
 		signal?: AbortSignal;
 	} = {}
 ): Promise<{ blob: Blob }> {
@@ -387,7 +390,10 @@ export async function exportAsCesvu(
 
 	const includeSource = options.includeSource ?? false;
 	const fingerprint = await fingerprintOf(doc);
-	const { manifest, source } = buildManifest(doc, includeSource, fingerprint);
+const { manifest, source } = buildManifest(doc, includeSource, fingerprint);
+if (options.filters && options.filters.length > 0) {
+manifest.filters = { sheets: options.filters };
+}
 
 	// Streaming, yielding, cancellable build — same archive layout as buildCesvuZip.
 	const blob = await buildCesvuZipStream(manifest, source, {
@@ -485,6 +491,16 @@ function documentFromManifest(
  * {@link describeImportError}) — the caller can surface `err.message` directly.
  */
 export async function importFromCesvu(file: File): Promise<CesvuDocument> {
+return (await importFromCesvuWithFilters(file)).doc;
+}
+
+/**
+ * Same as {@link importFromCesvu}, but also returns the filter settings saved
+ * in the archive (null when the export did not include them).
+ */
+export async function importFromCesvuWithFilters(
+file: File
+): Promise<{ doc: CesvuDocument; filters: SavedSheetFilter[] | null }> {
 	let manifest: CesvuManifest;
 	let sourceBytes: Uint8Array | null;
 	try {
@@ -496,8 +512,8 @@ export async function importFromCesvu(file: File): Promise<CesvuDocument> {
 
 	const doc = documentFromManifest(manifest, sourceBytes);
 	docs.set(doc.id, doc);
-	sync();
-	return doc;
+sync();
+return { doc, filters: manifest.filters?.sheets ?? null };
 }
 
 
