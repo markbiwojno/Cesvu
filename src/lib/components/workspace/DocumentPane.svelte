@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { untrack, tick } from 'svelte';
 	import { fileRowNumber, selectedFileRowIdx } from './row-number';
+	import { resolveRowJump } from './row-jump';
 	import { workspace } from '$lib/stores/workspace.svelte.js';
 
 	import FileDropzone from '$lib/components/ui/FileDropzone.svelte';
@@ -1897,11 +1898,10 @@ import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte'
 			csvRowJumpValue = null;
 			return;
 		}
-		// In a file block the box shows file row numbers, so shift to a position inside the block.
-		const rowOffset = blockView ? blockView.firstRow - 1 : 0;
-		// 1-based input → 0-based visual index, clamped into range.
-		const visualIdx = Math.max(0, Math.min(Math.round(csvRowJumpValue) - 1 - rowOffset, totalBuffered - 1));
-		csvRowJumpValue = visualIdx + 1 + rowOffset; // reflect the clamped value back into the input
+		// The typed number is a file row when that row is visible under the filter/sort, else a position
+		// among the visible rows. In a file block the rows are already the block, so match it by file row.
+		const visualIdx = resolveRowJump(csvRowJumpValue, sortedRows as Record<string, unknown>[]);
+		csvRowJumpValue = fileRowNumber(sortedRows[visualIdx] as Record<string, unknown>, visualIdx);
 		const clamped = Math.min(
 			Math.max(0, visualIdx - OVERSCAN),
 			Math.max(0, totalBuffered - RENDER_SIZE)
@@ -1927,23 +1927,21 @@ import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte'
 		const idx = selectedRowKey;
 		if (idx === null) return;
 		untrack(() => {
-			const fileRows = fileIndex && !workspace.activeFilter;
-			const pos = fileRows
-				? idx + 1
-				: sortedRows.findIndex((r) => (r as Record<string, unknown>).__rowIdx__ === idx) + 1 +
-					(blockView ? blockView.firstRow - 1 : 0);
-			if (pos > 0 && csvRowJumpValue !== pos) csvRowJumpValue = pos;
+			// The box shows the selected row's file row number (the gutter number).
+			if (idx + 1 !== csvRowJumpValue) csvRowJumpValue = idx + 1;
 		});
 	});
 
-	// Row Details pane ▲/▼: move the selected row by one (clamped by the commit).
+	// Row Details pane ▲/▼: move the selected row by one visible row (clamped by the commit).
 	$effect(() => {
 		const s = workspace.rowStep;
 		if (!s) return;
 		untrack(() => {
 			workspace.clearRowStep();
-			if (csvRowJumpValue === null) return;
-			csvRowJumpValue = csvRowJumpValue + s.delta;
+			const cur = sortedRows.findIndex((r) => (r as Record<string, unknown>).__rowIdx__ === selectedRowKey);
+			if (cur === -1 || totalBuffered === 0) return;
+			const next = Math.max(0, Math.min(cur + s.delta, totalBuffered - 1));
+			csvRowJumpValue = fileRowNumber(sortedRows[next] as Record<string, unknown>, next);
 			commitCsvRowJump();
 		});
 	});

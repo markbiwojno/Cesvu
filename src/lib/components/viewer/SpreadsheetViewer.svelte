@@ -64,6 +64,7 @@ import { pinStyle, type NoteColor } from '$lib/stores/note-colors.js';
 	import { popoverNotes, type PopoverNote } from '$lib/components/viewer/note-popover.js';
 	import { scrollLock } from '$lib/stores/scrollLock.svelte.js';
 	import { fileRowNumber, selectedSheetRowIdx } from '$lib/components/workspace/row-number.js';
+	import { resolveRowJump } from '$lib/components/workspace/row-jump.js';
 
 
 
@@ -1003,9 +1004,9 @@ import { pinStyle, type NoteColor } from '$lib/stores/note-colors.js';
 			rowJumpValue = null;
 			return;
 		}
-		// 1-based input → 0-based visual index, clamped into range.
-		const visualIdx = Math.max(0, Math.min(Math.round(rowJumpValue) - 1, totalBuffered - 1));
-		rowJumpValue = visualIdx + 1; // reflect the clamped value back into the input
+		// Typed file row if it is visible under the filter/sort, else a position among the visible rows.
+		const visualIdx = resolveRowJump(rowJumpValue, sortedRows as Record<string, unknown>[]);
+		rowJumpValue = fileRowNumber(sortedRows[visualIdx] as Record<string, unknown>, visualIdx);
 		const clamped = Math.min(
 			Math.max(0, visualIdx - OVERSCAN),
 			Math.max(0, totalBuffered - RENDER_SIZE)
@@ -1028,19 +1029,21 @@ import { pinStyle, type NoteColor } from '$lib/stores/note-colors.js';
 		const idx = selectedRowKey;
 		if (idx === null) return;
 		untrack(() => {
-			const pos = sortedRows.findIndex((r) => (r as Record<string, unknown>).__rowIdx__ === idx) + 1;
-			if (pos > 0 && rowJumpValue !== pos) rowJumpValue = pos;
+			// The box shows the selected row's file row number (the gutter number).
+			if (idx + 1 !== rowJumpValue) rowJumpValue = idx + 1;
 		});
 	});
 
-	// Row Details pane ▲/▼: move the selected row by one (clamped by the commit).
+	// Row Details pane ▲/▼: move the selected row by one visible row (clamped by the commit).
 	$effect(() => {
 		const s = workspace.rowStep;
 		if (!s) return;
 		untrack(() => {
 			workspace.clearRowStep();
-			if (rowJumpValue === null) return;
-			rowJumpValue = rowJumpValue + s.delta;
+			const cur = sortedRows.findIndex((r) => (r as Record<string, unknown>).__rowIdx__ === selectedRowKey);
+			if (cur === -1 || totalBuffered === 0) return;
+			const next = Math.max(0, Math.min(cur + s.delta, totalBuffered - 1));
+			rowJumpValue = fileRowNumber(sortedRows[next] as Record<string, unknown>, next);
 			commitRowJump();
 		});
 	});
