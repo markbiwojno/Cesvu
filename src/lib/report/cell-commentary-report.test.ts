@@ -13,6 +13,7 @@ import {
 	formatNoteTime,
 	type CellCommentaryRow
 } from './cell-commentary-report.js';
+import { DEFAULT_PALETTE, explicitPalette } from '$lib/stores/note-colors.js';
 import type { Note } from '$lib/stores/notesStore.svelte.js';
 import type { Sheet } from '$lib/data/workbook.js';
 
@@ -162,9 +163,13 @@ describe('buildCellCommentarySection', () => {
 		];
 		const section = buildCellCommentarySection(rows);
 		expect(section.heading).toBe('Cell Commentary');
-		expect(section.columns).toEqual(['Sheet', 'Column', 'Row', 'Cell Content', 'Note']);
+		expect(section.columns).toEqual(['Sheet', 'Column', 'Row', 'Cell Content', 'Note', 'Color']);
 		expect(section.lines).toEqual([
-			{ kind: 'data', cells: ['Sheet1', 'Name', '1', 'Alice', 'Check this'] }
+			{
+				kind: 'data',
+				cells: ['Sheet1', 'Name', '1', 'Alice', 'Check this', ''],
+				swatch: { column: 5, hex: '#ffeb4d', edge: '#b88c00' }
+			}
 		]);
 	});
 
@@ -178,8 +183,45 @@ describe('buildCellCommentarySection', () => {
 		const section = buildCellCommentarySection(rows);
 		expect(section.lines[0]).toEqual({
 			kind: 'data',
-			cells: ['Sheet1', 'Name', '1', 'Alice', '(empty note)']
+			cells: ['Sheet1', 'Name', '1', 'Alice', '(empty note)', ''],
+			swatch: { column: 5, hex: '#ffeb4d', edge: '#b88c00' }
 		});
+	});
+});
+
+describe('color column in the compact list', () => {
+	const sheet: Sheet = { name: 'Sheet1', headers: ['Name'], rows: [{ Name: 'Alice' }], rowCount: 1 };
+	const swatchOf = (color: 'green' | 'red' | undefined) => {
+		const n = cellNote({ color, anchor: { kind: 'cell', sheet: 'Sheet1', column: 'Name', rowIndex: 0 } });
+		const line = buildCellCommentarySection(buildCellCommentaryRows([n], [sheet], null)).lines[0];
+		return line.kind === 'data' ? line.swatch : undefined;
+	};
+
+	it('fills the square with the green note colour', () => {
+		expect(swatchOf('green')?.hex).toBe(explicitPalette('green')!.bg);
+		expect(swatchOf('green')?.edge).toBe(explicitPalette('green')!.edge);
+	});
+
+	it('fills the square with the red note colour', () => {
+		expect(swatchOf('red')?.hex).toBe(explicitPalette('red')!.bg);
+		expect(swatchOf('red')?.edge).toBe(explicitPalette('red')!.edge);
+	});
+
+	it('fills an uncoloured note with the bright PDF yellow, not the app pin colour', () => {
+		expect(swatchOf(undefined)?.hex).toBe('#ffeb4d');
+		expect(swatchOf(undefined)?.hex).not.toBe(DEFAULT_PALETTE.bg);
+	});
+
+	it('puts the color column last, after the Author column when there is one', () => {
+		const mk = (author: string, rowIndex: number): Note =>
+			cellNote({ id: author + rowIndex, author, anchor: { kind: 'cell', sheet: 'Sheet1', column: 'Name', rowIndex }, createdAt: rowIndex + 1 });
+		const sec = buildCellCommentarySection(buildCellCommentaryRows([mk('You', 0), mk('Dana Park', 1)], [sheet], null));
+		expect(sec.columns[sec.columns.length - 1]).toBe('Color');
+		expect(sec.columns).toContain('Author');
+		for (const l of sec.lines) {
+			expect(l.kind === 'data' && l.cells.length === sec.columns.length).toBe(true);
+			expect(l.kind === 'data' && l.swatch?.column).toBe(sec.columns.length - 1);
+		}
 	});
 });
 
@@ -323,12 +365,12 @@ describe('author in the compact list', () => {
 
 	it('adds no Author column when every note is by "You"', () => {
 		const sec = buildCellCommentarySection(buildCellCommentaryRows([mk('You', 0), mk('you', 1)], [s], null));
-		expect(sec.columns).toEqual(['Sheet', 'Column', 'Row', 'Cell Content', 'Note']);
-		expect(sec.lines.every((l) => l.kind === 'data' && l.cells.length === 5 && l.cellColors === undefined)).toBe(true);
+		expect(sec.columns).toEqual(['Sheet', 'Column', 'Row', 'Cell Content', 'Note', 'Color']);
+		expect(sec.lines.every((l) => l.kind === 'data' && l.cells.length === 6 && l.cellColors === undefined)).toBe(true);
 	});
 	it('adds an Author column when any note is by someone else; "You" rows stay blank there', () => {
 		const sec = buildCellCommentarySection(buildCellCommentaryRows([mk('You', 0), mk('Dana Park', 1)], [s], null));
-		expect(sec.columns).toEqual(['Sheet', 'Column', 'Row', 'Cell Content', 'Note', 'Author']);
+		expect(sec.columns).toEqual(['Sheet', 'Column', 'Row', 'Cell Content', 'Note', 'Author', 'Color']);
 		const dana = sec.lines.find((l) => l.kind === 'data' && l.cells[5] === 'By: Dana Park');
 		const you = sec.lines.find((l) => l.kind === 'data' && l.cells[5] === '');
 		expect(dana).toBeDefined();

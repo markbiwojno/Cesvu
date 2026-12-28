@@ -267,19 +267,34 @@ export function formatRowNumber(row: CellCommentaryRow): string {
  * Sheet · Column · Row · Cell content · Note, newest-first (rows are
  * already sorted that way by buildCellCommentaryRows()).
  */
+/**
+ * The colour swatch for one note in the compact list: the note's own colour, or the bright
+ * default yellow (the same yellow as the PDF's cell highlight) for an uncoloured note.
+ */
+export function noteSwatch(color: NoteColor | undefined): { hex: string; edge: string } {
+	const p = explicitPalette(color);
+	return p ? { hex: p.bg, edge: p.edge } : { hex: '#ffeb4d', edge: '#b88c00' };
+}
+
 export function buildCellCommentarySection(rows: CellCommentaryRow[]): ReportTableSection {
 	// An Author column appears only when some note has an author other than the default; notes
 	// by the default author leave it blank so the names that matter stand out.
 	const showAuthors = rows.some((r) => authorToShow(r.author) !== null);
-	const columns = ['Sheet', 'Column', 'Row', 'Cell Content', 'Note', ...(showAuthors ? ['Author'] : [])];
+	// The last column is a narrow colour swatch holding each note's own colour (drawn, not text).
+	const columns = ['Sheet', 'Column', 'Row', 'Cell Content', 'Note', ...(showAuthors ? ['Author'] : []), 'Color'];
 	const lines: ReportLine[] = rows.map((r) => {
 		const base = [r.sheet, r.column, formatRowNumber(r), formatCellContent(r), r.noteBody || '(empty note)'];
-		if (!showAuthors) return { kind: 'data' as const, cells: base };
+		// The swatch sits in the last column: after the Author column when there is one.
+		const swatch = r.kind === 'notice' ? undefined : { column: columns.length - 1, ...noteSwatch(r.color) };
+		if (!showAuthors) {
+			return { kind: 'data' as const, cells: [...base, ''], ...(swatch ? { swatch } : {}) };
+		}
 		const by = authorToShow(r.author);
 		return {
 			kind: 'data' as const,
-			cells: [...base, by !== null ? `By: ${by}` : ''],
-			cellColors: [null, null, null, null, null, by !== null ? AUTHOR_RED_HEX : null]
+			cells: [...base, by !== null ? `By: ${by}` : '', ''],
+			cellColors: [null, null, null, null, null, by !== null ? AUTHOR_RED_HEX : null, null],
+			...(swatch ? { swatch } : {})
 		};
 	});
 	const columnSamples = columns.map((_, i) =>

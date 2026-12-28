@@ -59,12 +59,24 @@ const LINE_GAP = 3;
 const CELL_PADDING = 4;
 const MIN_COL_WIDTH = 40;
 const MAX_COL_WIDTH = 220;
+/** Side length in PDF points of the colour square in the compact list's Color column. */
+const SWATCH_SIZE = 8;
 /** Width in PDF points of one colour band in a cell that has notes of several colours. */
 const STRIPE_WIDTH = 11;
 
+/** A small colour square drawn inside one cell of a data line (the compact list's Color column). */
+export interface RowSwatch {
+	/** Index of the cell the square is drawn in. */
+	column: number;
+	/** Fill colour of the square. */
+	hex: string;
+	/** Border colour of the square, a darker shade so pale fills stay visible on paper. */
+	edge: string;
+}
+
 export type ReportLine =
 	| { kind: 'group-header'; label: string }
-	| { kind: 'data'; cells: string[]; cellColors?: (string | null)[] }
+	| { kind: 'data'; cells: string[]; cellColors?: (string | null)[]; swatch?: RowSwatch }
 	| { kind: 'subtotal'; cells: string[] }
 	| { kind: 'grand-total'; cells: string[] };
 
@@ -311,7 +323,7 @@ function sanitizeInput(
 				line.kind === 'group-header'
 					? { kind: 'group-header' as const, label: s(line.label) }
 					: line.kind === 'data'
-						? { kind: 'data' as const, cells: sArr(line.cells), cellColors: line.cellColors }
+						? { kind: 'data' as const, cells: sArr(line.cells), cellColors: line.cellColors, swatch: line.swatch }
 						: { kind: line.kind, cells: sArr(line.cells) }
 			)
 		}))
@@ -865,6 +877,8 @@ interface RowDraw {
 	ruleAbove: boolean;
 	/** Per-column text color override (e.g. risk-tinted cells). Null/absent = default. */
 	cellColors?: (string | null)[];
+	/** Colour squares drawn in one cell, beside its text. */
+	swatch?: RowSwatch;
 }
 
 /** Build the per-column wrapped-line representation for one ReportLine. */
@@ -875,13 +889,14 @@ function layoutRow(
 	boldFont: PDFFont,
 	bold: boolean,
 	ruleAbove: boolean,
-	cellColors?: (string | null)[]
+	cellColors?: (string | null)[],
+	swatch?: RowSwatch
 ): RowDraw {
 	const useFont = bold ? boldFont : font;
 	const cellLines = cells.map((text, i) =>
 		wrapText(text, useFont, BODY_SIZE, colWidths[i] - CELL_PADDING * 2)
 	);
-	return { cellLines, bold, ruleAbove, cellColors };
+	return { cellLines, bold, ruleAbove, cellColors, swatch };
 }
 
 function rowHeight(row: RowDraw): number {
@@ -1105,6 +1120,19 @@ function drawRow(
 		}
 		x += colWidths[i] ?? 0;
 	}
+	if (row.swatch) {
+		// The square starts at the top of the cell, on the same line as the first line of text.
+		const sx = left + colWidths.slice(0, row.swatch.column).reduce((a, b) => a + b, 0) + CELL_PADDING;
+		page.drawRectangle({
+			x: sx,
+			y: y - CELL_PADDING - SWATCH_SIZE,
+			width: SWATCH_SIZE,
+			height: SWATCH_SIZE,
+			color: parseHexColor(row.swatch.hex) ?? undefined,
+			borderColor: parseHexColor(row.swatch.edge) ?? undefined,
+			borderWidth: 0.8
+		});
+	}
 	return y - h;
 }
 
@@ -1279,8 +1307,8 @@ export async function buildReportPdf(
 	const BAND_HEADER_SIZE = 7.5;
 	const BLOCK_YELLOW = rgb(1, 0.92, 0.3);
 	const BLOCK_YELLOW_EDGE = rgb(0.72, 0.55, 0);
-	const BLOCK_TINT = rgb(1, 0.97, 0.78);
-	const BLOCK_TINT_EDGE = rgb(0.9, 0.82, 0.5);
+	const BLOCK_TINT = BLOCK_YELLOW;
+	const BLOCK_TINT_EDGE = BLOCK_YELLOW_EDGE;
 	const COMMENT_FILL = BLOCK_YELLOW;
 	const COMMENT_BAR = rgb(0.72, 0.55, 0);
 	const stripeColor = (s: TagStyle) => (s.bg.toLowerCase() === DEFAULT_PALETTE.bg ? BLOCK_YELLOW : (parseHexColor(s.bg) ?? BLOCK_YELLOW));
@@ -1467,7 +1495,8 @@ export async function buildReportPdf(
 			const cells = line.kind === 'group-header' ? [line.label] : line.cells;
 			const widths = line.kind === 'group-header' ? [contentWidth] : colWidths;
 			const cellColors = line.kind === 'data' ? line.cellColors : undefined;
-			const row = layoutRow(cells, widths, regular, bold, bold_ || line.kind === 'group-header', ruleAbove, cellColors);
+			const swatch = line.kind === 'data' ? line.swatch : undefined;
+			const row = layoutRow(cells, widths, regular, bold, bold_ || line.kind === 'group-header', ruleAbove, cellColors, swatch);
 			const h = rowHeight(row);
 
 			if (!cursor.hasRoom(h)) {
