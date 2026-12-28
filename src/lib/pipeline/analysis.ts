@@ -588,7 +588,7 @@ function sortedEntries(freq: Map<string, number>): Array<[string, number]> {
  * Returns groups covering >= the threshold share, largest first.
  * Returns [] when no group clears the threshold (avoids noise like "S: 0.3%").
  */
-function computePrefixGroups(
+export function computePrefixGroups(
 	entries: Array<[string, number]>,
 	nonEmpty: number,
 	minShare = 0.05
@@ -612,8 +612,15 @@ function computePrefixGroups(
 		const entry: { prefix: string; count: number; share: number; min?: string; max?: string } =
 			{ prefix, count: g.count, share };
 		if (g.hasDigits && g.nums.length) {
-			entry.min = `${prefix}${Math.min(...g.nums)}`;
-			entry.max = `${prefix}${Math.max(...g.nums)}`;
+			let lo = g.nums[0];
+			let hi = g.nums[0];
+			for (let i = 1; i < g.nums.length; i++) {
+				const n = g.nums[i];
+				if (n < lo) lo = n;
+				if (n > hi) hi = n;
+			}
+			entry.min = `${prefix}${lo}`;
+			entry.max = `${prefix}${hi}`;
 		}
 		out.push(entry);
 	}
@@ -871,7 +878,7 @@ async function buildColumnChartSpec(
 }
 
 /** A 20-bin equal-width histogram from the row buffer. */
-function computeHistogramBins(
+export function computeHistogramBins(
 	rows: Record<string, unknown>[],
 	column: string,
 	bins: number
@@ -884,8 +891,15 @@ function computeHistogramBins(
 		if (!isNaN(n)) nums.push(n);
 	}
 	if (!nums.length) return null;
-	const min = Math.min(...nums);
-	const max = Math.max(...nums);
+	// Linear min/max — Math.min(...nums) overflows the call stack on large
+	// numeric columns (V8 caps argument spreads at roughly 125k).
+	let min = nums[0];
+	let max = nums[0];
+	for (let i = 1; i < nums.length; i++) {
+		const n = nums[i];
+		if (n < min) min = n;
+		if (n > max) max = n;
+	}
 	const span = max - min;
 	const width = span > 0 ? span / bins : 1;
 	const hist = Array.from({ length: bins }, (_, i) => ({

@@ -19,6 +19,8 @@ scripts/r2-uploads
 compliance whitepaper/
 dicom/
 
+TEST/
+
 CLI/cesvu/src/cesvu/__pycache__/*.pyc
 
 manual_dicom_test/
