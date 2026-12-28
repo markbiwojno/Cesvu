@@ -2701,7 +2701,7 @@ import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte'
 			{#if csvData}
 				<button
 					onclick={addCondition}
-					class="flex-shrink-0 inline-flex items-center gap-1 text-xs px-2 py-1 rounded border border-amber-700/60 text-amber-300 hover:text-amber-100 hover:border-amber-500 hover:bg-amber-900/30 transition-colors"
+					class="flex-shrink-0 inline-flex items-center gap-1 text-xs font-medium px-2 py-1 rounded border border-amber-500 bg-amber-50 text-amber-800 hover:text-amber-900 hover:border-amber-600 hover:bg-amber-100 dark:border-amber-700/60 dark:bg-transparent dark:text-amber-300 dark:hover:text-amber-100 dark:hover:border-amber-500 dark:hover:bg-amber-900/30 transition-colors"
 					title="Add a filter condition"
 				>
 					<span aria-hidden="true">🔍</span> Filter
