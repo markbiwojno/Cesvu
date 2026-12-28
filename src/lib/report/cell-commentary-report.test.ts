@@ -456,3 +456,48 @@ describe('order: newest comment first (default) or by row', () => {
 		}
 	});
 });
+
+describe('sort by color or author (the Order breaks ties)', () => {
+	const sheet3: Sheet = { name: 'Sheet1', headers: ['Name'], rows: [{ Name: 'a' }, { Name: 'b' }, { Name: 'c' }], rowCount: 3 };
+	const note = (rowIndex: number, o: Partial<Note>): Note =>
+		cellNote({ id: `n${rowIndex}-${o.createdAt}`, anchor: { kind: 'cell', sheet: 'Sheet1', column: 'Name', rowIndex }, ...o });
+
+	it('sorts red, then yellow, then green, and keeps newest first within a color', () => {
+		const notes = [
+			note(0, { createdAt: 1, color: 'red' }),
+			note(1, { createdAt: 3 }),
+			note(2, { createdAt: 2, color: 'red' }),
+			note(0, { createdAt: 4, color: 'green' })
+		];
+		const rows = buildCellCommentaryRows(notes, [sheet3], null, 'newest', { sort: 'color' });
+		expect(rows.map((r) => r.createdAt)).toEqual([2, 1, 3, 4]);
+	});
+
+	it('sorts authors A to Z, with notes by the default author last', () => {
+		const notes = [
+			note(0, { createdAt: 1, author: 'Zed' }),
+			note(1, { createdAt: 2, author: 'You' }),
+			note(2, { createdAt: 3, author: 'alice' }),
+			note(0, { createdAt: 4, author: 'Bob' })
+		];
+		const rows = buildCellCommentaryRows(notes, [sheet3], null, 'newest', { sort: 'author' });
+		expect(rows.map((r) => r.author)).toEqual(['alice', 'Bob', 'Zed', 'You']);
+	});
+
+	it('in row order, a color sort puts a red note on a lower row ahead of a yellow one above it', () => {
+		const notes = [note(0, { createdAt: 5 }), note(2, { createdAt: 1, color: 'red' })];
+		expect(buildCellCommentaryRows(notes, [sheet3], null, 'row', { sort: 'color' }).map((r) => r.rowIndex)).toEqual([2, 0]);
+		expect(buildCellCommentaryRows(notes, [sheet3], null, 'row').map((r) => r.rowIndex)).toEqual([0, 2]);
+	});
+
+	it('orders blocks by color, keeping row order inside each color', () => {
+		const notes = [
+			note(0, { createdAt: 9 }),
+			note(1, { createdAt: 1, color: 'red' }),
+			note(2, { createdAt: 5, color: 'red' })
+		];
+		const blocks = buildCellCommentaryBlocks(notes, [sheet3], null, 'row', { sort: 'color' });
+		expect(blocks.map((b) => b.heading)).toEqual(['Sheet1 - Row 2', 'Sheet1 - Row 3', 'Sheet1 - Row 1']);
+	});
+});
+

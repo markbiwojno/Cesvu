@@ -59,6 +59,8 @@ export type RowSource = (sheet: string, rowIndex: number) => Record<string, unkn
 export interface CommentaryOptions {
 	/** Where row values come from. Default: the sheets' own row arrays (right for Excel). */
 	rowSource?: RowSource;
+	/** Sorts by note colour or author first; the Order then sets the sequence within each group. */
+	sort?: CellCommentarySort;
 }
 
 /** The most rows a report prints for whole-row notes in total; the rest are summarised in one closing line. */
@@ -214,6 +216,12 @@ export function buildCellCommentaryRows(
 		rows.sort((a, b) => b.createdAt - a.createdAt);
 	}
 
+	// A stable sort: the chosen Order above still decides the sequence within each colour or author.
+	const sort = options.sort ?? 'none';
+	rows.sort((a, b) =>
+		sortOrder(sort, { rank: colorRank(a.color), author: authorToShow(a.author) }, { rank: colorRank(b.color), author: authorToShow(b.author) })
+	);
+
 	if (plan.truncated > 0) {
 		const n = plan.truncated;
 		const msg = `${n.toLocaleString('en-US')} more row${n === 1 ? '' : 's'} covered by whole-row notes ${n === 1 ? 'was' : 'were'} not printed (the report prints at most ${ROW_NOTE_ROW_CAP.toLocaleString('en-US')} such rows).`;
@@ -224,6 +232,32 @@ export function buildCellCommentaryRows(
 
 /** How the report is ordered: newest comment first, or by row from the lowest. */
 export type CellCommentaryOrder = 'newest' | 'row';
+
+/** Sorts the report by note colour or by author before the order applies. 'none' keeps the order alone. */
+export type CellCommentarySort = 'none' | 'color' | 'author';
+
+/** Sort position of a note colour: red first, then yellow (no colour), then green. */
+function colorRank(color: NoteColor | undefined): number {
+	return color === 'red' ? 0 : color === 'green' ? 2 : 1;
+}
+
+/** A to Z by author name. Notes by the default author (no name shown) go last. */
+function authorCompare(a: string | null, b: string | null): number {
+	if (a === null || b === null) return a === b ? 0 : a === null ? 1 : -1;
+	return a.localeCompare(b, 'en', { sensitivity: 'base' });
+}
+
+/** The keys a note or a block is sorted by: its colour rank and its author. */
+interface SortKey {
+	rank: number;
+	author: string | null;
+}
+
+function sortOrder(sort: CellCommentarySort, a: SortKey, b: SortKey): number {
+	if (sort === 'color') return a.rank - b.rank;
+	if (sort === 'author') return authorCompare(a.author, b.author);
+	return 0;
+}
 
 /** Where a sheet and a column sit in the workbook; unknown ones sort last. */
 function sheetPositions(sheets: Sheet[]) {
@@ -386,7 +420,7 @@ export function buildCellCommentaryBlocks(
 		else groups.set(key, [r]);
 	}
 
-	type Placed = { newest: number; sheet: string; rowIndex: number; column: string; block: CommentBlock };
+	type Placed = { newest: number; key: SortKey; sheet: string; rowIndex: number; column: string; block: CommentBlock };
 	const rowGroups: Placed[] = [];
 	const columnBlocks: Placed[] = [];
 
@@ -394,6 +428,14 @@ export function buildCellCommentaryBlocks(
 		const first = members[0];
 		const oldestFirst = [...members].sort((a, b) => a.createdAt - b.createdAt);
 		const newest = Math.max(...members.map((m) => m.createdAt));
+		// A block sorts by its best member: the reddest colour, and the first author A to Z.
+		const key: SortKey = {
+			rank: members.reduce((best, m) => Math.min(best, colorRank(m.color)), Infinity),
+			author: members.reduce<string | null>((best, m) => {
+				const a = authorToShow(m.author);
+				return authorCompare(a, best) < 0 ? a : best;
+			}, authorToShow(first.author))
+		};
 		const comments = oldestFirst.map((m) => {
 			const by = authorToShow(m.author);
 			const palette = explicitPalette(m.color);
@@ -409,6 +451,7 @@ export function buildCellCommentaryBlocks(
 		if (first.rowNumber === null) {
 			columnBlocks.push({
 				newest,
+				key,
 				sheet: first.sheet,
 				rowIndex: -1,
 				column: first.column,
@@ -433,6 +476,7 @@ export function buildCellCommentaryBlocks(
 			const cols = commentedCols.length > 0 ? commentedCols : ['(whole row)'];
 			rowGroups.push({
 				newest,
+				key,
 				sheet: first.sheet,
 				rowIndex: first.rowIndex,
 				column: first.column,
@@ -469,6 +513,7 @@ export function buildCellCommentaryBlocks(
 		);
 		rowGroups.push({
 			newest,
+			key,
 			sheet: first.sheet,
 			rowIndex: first.rowIndex,
 			column: first.column,
@@ -486,6 +531,10 @@ export function buildCellCommentaryBlocks(
 		rowGroups.sort(newestFirst);
 		columnBlocks.sort(newestFirst);
 	}
+	// Stable sorts again: the Order above sets the sequence inside each colour or author group.
+	const sort = options.sort ?? 'none';
+	rowGroups.sort((a, b) => sortOrder(sort, a.key, b.key));
+	columnBlocks.sort((a, b) => sortOrder(sort, a.key, b.key));
 	const out = [...rowGroups, ...columnBlocks].map((g) => g.block);
 	if (notice) out.push({ heading: 'Not printed', headers: ['Note'], values: [notice.noteBody], highlighted: [], tinted: [], comments: [] });
 	return out;

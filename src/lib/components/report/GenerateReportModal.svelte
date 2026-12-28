@@ -91,6 +91,7 @@
 	buildCellCommentaryBlockSection,
 	type CellCommentaryLayout,
 	type CellCommentaryOrder,
+		type CellCommentarySort,
 		sheetsWithCellNotes,
 		commentaryRowsNeeded,
 		countUnprintedRowNoteRows,
@@ -449,6 +450,8 @@ import { MAX_OUTLIER_PAIRS } from '$lib/report/pair-outliers.js';
 	let cellCommentaryLayout = $state<CellCommentaryLayout>('context');
 	// 'newest' (default): latest comment first. 'row': lowest commented row first, to the last.
 	let cellCommentaryOrder = $state<CellCommentaryOrder>('newest');
+	// 'none' (default): the order alone. 'color' (red, yellow, green) or 'author' (A to Z) sorts first.
+	let cellCommentarySort = $state<CellCommentarySort>('none');
 
 	const cellCommentaryPreviewCount = $derived.by(() => {
 		const filter = cellCommentarySheetFilter === 'all' ? null : cellCommentarySheetFilter;
@@ -974,8 +977,8 @@ import { MAX_OUTLIER_PAIRS } from '$lib/report/pair-outliers.js';
 			const sheets = workbook?.sheets ?? [];
 			const section =
 				cellCommentaryLayout === 'context'
-					? buildCellCommentaryBlockSection(buildCellCommentaryBlocks(cellNotes, sheets, filter, cellCommentaryOrder, { rowSource }))
-					: buildCellCommentarySection(buildCellCommentaryRows(cellNotes, sheets, filter, cellCommentaryOrder, { rowSource }));
+					? buildCellCommentaryBlockSection(buildCellCommentaryBlocks(cellNotes, sheets, filter, cellCommentaryOrder, { rowSource, sort: cellCommentarySort }))
+					: buildCellCommentarySection(buildCellCommentaryRows(cellNotes, sheets, filter, cellCommentaryOrder, { rowSource, sort: cellCommentarySort }));
 
 			const handle = generateCellCommentaryReport(
 				{
@@ -1944,7 +1947,7 @@ import { MAX_OUTLIER_PAIRS } from '$lib/report/pair-outliers.js';
 
 			<p class="text-sm text-gray-600 dark:text-gray-400">
 				{cellCommentaryPreviewCount.toLocaleString()} note{cellCommentaryPreviewCount === 1 ? '' : 's'}
-				will be included, {cellCommentaryOrder === 'row' ? 'by row, lowest first' : 'newest first'}.
+				will be included, {cellCommentaryOrder === 'row' ? 'by row, lowest first' : 'newest first'}{cellCommentarySort === 'color' ? ', grouped by color (red, yellow, green)' : cellCommentarySort === 'author' ? ', grouped by author (A to Z)' : ''}.
 			</p>
 			{#if cellCommentaryUnprinted > 0}
 				<p class="text-xs text-amber-700 dark:text-amber-400">
@@ -1967,6 +1970,31 @@ import { MAX_OUTLIER_PAIRS } from '$lib/report/pair-outliers.js';
 					<span>
 						<span class="font-medium">By row, lowest first</span>
 						<span class="block text-xs text-gray-500 dark:text-gray-400">From the first commented row to the last, sheet by sheet.</span>
+					</span>
+				</label>
+			</fieldset>
+
+			<fieldset class="space-y-2">
+				<legend class="text-xs font-medium text-gray-700 dark:text-gray-300">Sort by</legend>
+				<label class="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-300">
+					<input type="radio" name="cell-commentary-sort" value="none" bind:group={cellCommentarySort} class="mt-0.5" />
+					<span>
+						<span class="font-medium">None</span>
+						<span class="block text-xs text-gray-500 dark:text-gray-400">Keep the order above.</span>
+					</span>
+				</label>
+				<label class="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-300">
+					<input type="radio" name="cell-commentary-sort" value="color" bind:group={cellCommentarySort} class="mt-0.5" />
+					<span>
+						<span class="font-medium">Color</span>
+						<span class="block text-xs text-gray-500 dark:text-gray-400">Red first, then yellow, then green. The order above applies within each color.</span>
+					</span>
+				</label>
+				<label class="flex items-start gap-2 text-sm text-gray-700 dark:text-gray-300">
+					<input type="radio" name="cell-commentary-sort" value="author" bind:group={cellCommentarySort} class="mt-0.5" />
+					<span>
+						<span class="font-medium">Author</span>
+						<span class="block text-xs text-gray-500 dark:text-gray-400">A to Z. Notes with no author come last. The order above applies within each author.</span>
 					</span>
 				</label>
 			</fieldset>
