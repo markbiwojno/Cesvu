@@ -391,7 +391,7 @@ function commentLabel(column: string, r: CellCommentaryRow): string {
 
 /**
  * Row-context layout: one block per commented row (several notes on one row share a block),
- * newest block first, comments inside a block oldest first. Each block carries the WHOLE row
+ * newest block first, comments inside a block grouped by cell in column order, newest first within each cell. Each block carries the WHOLE row
  * in column order with the commented cell(s) in yellow, and the comments to put beneath it.
  * A whole-row note tints the entire row pale yellow (cells commented on top of it stay yellow);
  * every row of a whole-row note gets its own block.
@@ -436,7 +436,14 @@ export function buildCellCommentaryBlocks(
 				return authorCompare(a, best) < 0 ? a : best;
 			}, authorToShow(first.author))
 		};
-		const comments = oldestFirst.map((m) => {
+		// Notes are grouped by cell in column order, newest first within each cell; every note after the first on a cell is set in.
+		const seenColumns = new Set<string>();
+		const byCell = [...members].sort(
+			(a, b) => pos.column(a.sheet, a.column) - pos.column(b.sheet, b.column) || a.column.localeCompare(b.column) || b.createdAt - a.createdAt
+		);
+		const comments = byCell.map((m) => {
+			const repeat = seenColumns.has(m.column);
+			seenColumns.add(m.column);
 			const by = authorToShow(m.author);
 			const palette = explicitPalette(m.color);
 			const fill = palette ? { bg: palette.bg, fg: palette.fg, edge: palette.edge } : undefined;
@@ -444,7 +451,8 @@ export function buildCellCommentaryBlocks(
 				label: commentLabel(m.column, m),
 				text: m.noteBody || '(empty note)',
 				...(by !== null ? { by } : {}),
-				...(fill ? { fill } : {})
+				...(fill ? { fill } : {}),
+				...(repeat ? { indent: true } : {})
 			};
 		});
 

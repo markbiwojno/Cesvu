@@ -117,6 +117,8 @@ export interface BlockComment {
 	text: string;
 	/** Author to show after the label as "By: name", the name in red. Omitted = no author line. */
 	by?: string;
+	/** True for a second or later note on the same cell: its box is set in from the left so the group reads together. */
+	indent?: boolean;
 	/** Background for this comment, from its note's colour. Omitted = the default blue comment box. */
 	fill?: TagStyle;
 }
@@ -315,7 +317,7 @@ function sanitizeInput(
 				highlighted: b.highlighted,
 				highlightFills: b.highlightFills,
 				tinted: b.tinted,
-				comments: b.comments.map((c) => ({ label: s(c.label), text: s(c.text), by: c.by !== undefined ? s(c.by) : undefined, ...(c.fill ? { fill: c.fill } : {}) }))
+				comments: b.comments.map((c) => ({ label: s(c.label), text: s(c.text), by: c.by !== undefined ? s(c.by) : undefined, ...(c.fill ? { fill: c.fill } : {}), ...(c.indent ? { indent: true } : {}) }))
 			})),
 			columns: sArr(section.columns),
 			columnSamples: section.columnSamples.map(sArr),
@@ -1311,6 +1313,7 @@ export async function buildReportPdf(
 	const BLOCK_TINT_EDGE = BLOCK_YELLOW_EDGE;
 	const COMMENT_FILL = BLOCK_YELLOW;
 	const COMMENT_BAR = rgb(0.72, 0.55, 0);
+	const COMMENT_INDENT = 6; // points; how far a repeat note on the same cell is set in
 	const stripeColor = (s: TagStyle) => (s.bg.toLowerCase() === DEFAULT_PALETTE.bg ? BLOCK_YELLOW : (parseHexColor(s.bg) ?? BLOCK_YELLOW));
 	const AUTHOR_RED = rgb(0.753, 0, 0); // #C00000: clearly red, still readable on the blue bar and in print
 
@@ -1425,6 +1428,8 @@ export async function buildReportPdf(
 		}
 		for (const [ci, lines] of comments.entries()) {
 			const fill = block.comments[ci]?.fill;
+			const inset = block.comments[ci]?.indent ? COMMENT_INDENT : 0;
+			const boxLeft = cursor.left + inset;
 			let i = 0;
 			while (i < lines.length) {
 				if (!cursor.hasRoom(lineH * 3 + 8)) cursor = newPage();
@@ -1433,12 +1438,12 @@ export async function buildReportPdf(
 				const take = Math.max(1, Math.min(lines.length - i, room));
 				const shown = [...(continued ? [{ text: '(comment continued)', bold: true }] : []), ...lines.slice(i, i + take)];
 				const h = shown.length * lineH + 8;
-				cursor.page.drawRectangle({ x: cursor.left, y: cursor.y - h, width: contentWidth, height: h, color: (fill && parseHexColor(fill.bg)) || COMMENT_FILL });
-				cursor.page.drawRectangle({ x: cursor.left, y: cursor.y - h, width: 3, height: h, color: (fill?.edge && parseHexColor(fill.edge)) || COMMENT_BAR });
+				cursor.page.drawRectangle({ x: boxLeft, y: cursor.y - h, width: contentWidth - inset, height: h, color: (fill && parseHexColor(fill.bg)) || COMMENT_FILL });
+				cursor.page.drawRectangle({ x: boxLeft, y: cursor.y - h, width: 3, height: h, color: (fill?.edge && parseHexColor(fill.edge)) || COMMENT_BAR });
 				let ty = cursor.y - 4 - BODY_SIZE;
 				const ink = rgb(0.08, 0.1, 0.16);
 				for (const l of shown) {
-					let lx = cursor.left + 10;
+					let lx = boxLeft + 10;
 					drawTextLine(cursor.page, l.text, lx, ty, BODY_SIZE, l.bold ? bold : regular, ink);
 					if (l.text) lx += bold.widthOfTextAtSize(l.text, BODY_SIZE);
 					if (l.pre) {

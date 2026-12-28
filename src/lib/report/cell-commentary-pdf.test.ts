@@ -92,11 +92,11 @@ describe('row-context layout in a PDF', () => {
 		for (const [i, p] of pages.entries()) expect(p).toContain('Page ' + (i + 1) + ' of ' + pages.length);
 	});
 
-	it('shows two comments on one row beneath it, in the order written', async () => {
+	it('shows two comments on one row beneath it, grouped by cell in column order', async () => {
 		const blocks = buildCellCommentaryBlocks([note('Column 1', 0, 'second remark', 200), note('Column 3', 0, 'first remark', 100)], [sheetOf(3, 1)], null);
 		const t = (await pagesText((await buildReportPdf(input(buildCellCommentaryBlockSection(blocks)), fonts)).bytes)).join(' ');
 		expect(t.indexOf('first remark')).toBeGreaterThan(-1);
-		expect(t.indexOf('first remark')).toBeLessThan(t.indexOf('second remark'));
+		expect(t.indexOf('second remark')).toBeLessThan(t.indexOf('first remark'));
 	});
 
 	it('states when a row is not available instead of printing a blank', async () => {

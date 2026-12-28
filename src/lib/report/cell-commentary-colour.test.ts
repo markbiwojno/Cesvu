@@ -41,7 +41,7 @@ describe('note colour in the Cell Commentary block layout', () => {
 		expect(blocks[0].highlightFills?.[1]).toBeNull();
 	});
 
-	it('stripes two coloured notes on one cell, oldest first', () => {
+	it('stripes two coloured notes on one cell, newest first', () => {
 		const older = cellNote({ id: 'a', color: 'green', createdAt: 1000 });
 		const newer = cellNote({ id: 'b', color: 'red', createdAt: 2000 });
 		const blocks = buildCellCommentaryBlocks([newer, older], [sheet], null);
@@ -59,7 +59,7 @@ describe('note colour in the Cell Commentary block layout', () => {
 		expect(Array.isArray(fill) ? fill.map((s) => s.bg) : fill).toEqual([notePalette('green').bg, notePalette(undefined).bg]);
 	});
 
-	it('gives a yellow, red and green cell three stripes, oldest first', () => {
+	it('gives a yellow, red and green cell three stripes, newest first', () => {
 		const yellow = cellNote({ id: 'y', createdAt: 1000 });
 		const red = cellNote({ id: 'r', color: 'red', createdAt: 2000 });
 		const green = cellNote({ id: 'g', color: 'green', createdAt: 3000 });
@@ -79,8 +79,9 @@ describe('note colour in the Cell Commentary block layout', () => {
 		const red = cellNote({ id: 'r', color: 'red', createdAt: 1000 });
 		const plain = cellNote({ id: 'p', color: undefined, createdAt: 2000 });
 		const blocks = buildCellCommentaryBlocks([red, plain], [sheet], null);
-		expect(blocks[0].comments[0].fill?.bg).toBe(notePalette('red').bg);
-		expect(blocks[0].comments[1].fill).toBeUndefined();
+		// Both notes are on one cell: newest first, so the plain note leads.
+		expect(blocks[0].comments[0].fill).toBeUndefined();
+		expect(blocks[0].comments[1].fill?.bg).toBe(notePalette('red').bg);
 	});
 
 	it('tints every cell of a row covered by a red whole-row note with the red colour', () => {

@@ -257,12 +257,36 @@ describe('buildCellCommentaryBlocks (row-context layout)', () => {
 		expect(blocks[0].highlighted).toEqual([0, 2]);
 		expect(blocks[0].comments.map((c) => c.text)).toEqual(['first', 'second']);
 	});
+	it('indents a second note on the same cell, not notes on other cells', () => {
+		const notes = [
+			at('Amount', 0, { id: 'a', createdAt: 100, body: 'first' }),
+			at('Amount', 0, { id: 'b', createdAt: 200, body: 'second' }),
+			at('Region', 0, { id: 'c', createdAt: 300, body: 'other' })
+		];
+		const [b] = buildCellCommentaryBlocks(notes, [wide], null);
+		expect(b.comments.map((c) => c.text)).toEqual(['second', 'first', 'other']);
+		expect(b.comments.map((c) => c.indent ?? false)).toEqual([false, true, false]);
+	});
 
-	it('puts two comments on the same cell in one block with one yellow cell, oldest first', () => {
+	it('groups interleaved notes by cell in column order, newest first in each cell, indenting repeats', () => {
+		const notes = [
+			at('Amount', 0, { id: 'red', createdAt: 100, body: 'red' }),
+			at('Name', 0, { id: 'green', createdAt: 200, body: 'green' }),
+			at('Amount', 0, { id: 'yellow', createdAt: 300, body: 'yellow' })
+		];
+		const [b] = buildCellCommentaryBlocks(notes, [wide], null);
+		expect(b.comments.map((c) => c.text)).toEqual(['green', 'yellow', 'red']);
+		expect(b.comments.map((c) => c.indent ?? false)).toEqual([false, false, true]);
+	});
+
+
+
+
+	it('puts two comments on the same cell in one block with one yellow cell, newest first', () => {
 		const notes = [at('Amount', 2, { id: 'a', createdAt: 900, body: 'later' }), at('Amount', 2, { id: 'b', createdAt: 100, body: 'earlier' })];
 		const [b] = buildCellCommentaryBlocks(notes, [wide], null);
 		expect(b.highlighted).toEqual([1]);
-		expect(b.comments.map((c) => c.text)).toEqual(['earlier', 'later']);
+		expect(b.comments.map((c) => c.text)).toEqual(['later', 'earlier']);
 	});
 
 	it('orders blocks newest first, by their newest comment', () => {
@@ -349,7 +373,7 @@ describe('author in the row-context layout', () => {
 	});
 	it('sets "by" for another author, per note', () => {
 		const blocks = buildCellCommentaryBlocks([by('Dana Park', 0, 100), by('You', 0, 200), by('Lee', 0, 300)], [s], null);
-		expect(blocks[0].comments.map((c) => c.by)).toEqual(['Dana Park', undefined, 'Lee']);
+		expect(blocks[0].comments.map((c) => c.by)).toEqual(['Lee', undefined, 'Dana Park']);
 	});
 	it('treats a blank author like the default (no "Unknown")', () => {
 		const [b] = buildCellCommentaryBlocks([by('', 0, 1)], [s], null);
@@ -425,10 +449,10 @@ describe('order: newest comment first (default) or by row', () => {
 		expect(buildCellCommentaryRows(notes, [s1], null, 'row').map((r) => r.noteBody)).toEqual(['a-early', 'a-late', 'b', 'c']);
 	});
 
-	it('keeps the comments inside one block oldest first, whatever the order', () => {
+	it('groups the comments inside one block by cell in column order, whatever the order', () => {
 		const notes = [at('First', 'A', 4, 700, 'late'), at('First', 'C', 4, 100, 'early')];
 		for (const order of ['newest', 'row'] as const) {
-			expect(buildCellCommentaryBlocks(notes, [s1], null, order)[0].comments.map((c) => c.text)).toEqual(['early', 'late']);
+			expect(buildCellCommentaryBlocks(notes, [s1], null, order)[0].comments.map((c) => c.text)).toEqual(['late', 'early']);
 		}
 	});
 
