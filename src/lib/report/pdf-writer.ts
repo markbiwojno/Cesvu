@@ -103,6 +103,8 @@ export interface BlockComment {
 	text: string;
 	/** Author to show after the label as "By: name", the name in red. Omitted = no author line. */
 	by?: string;
+	/** Background for this comment, from its note's colour. Omitted = the default blue comment box. */
+	fill?: TagStyle;
 }
 
 /** One drawn line of a comment: bold or plain text, optionally followed by "By: " and a red name. */
@@ -298,7 +300,7 @@ function sanitizeInput(
 				highlighted: b.highlighted,
 				highlightFills: b.highlightFills,
 				tinted: b.tinted,
-				comments: b.comments.map((c) => ({ label: s(c.label), text: s(c.text), by: c.by !== undefined ? s(c.by) : undefined }))
+				comments: b.comments.map((c) => ({ label: s(c.label), text: s(c.text), by: c.by !== undefined ? s(c.by) : undefined, ...(c.fill ? { fill: c.fill } : {}) }))
 			})),
 			columns: sArr(section.columns),
 			columnSamples: section.columnSamples.map(sArr),
@@ -1276,8 +1278,8 @@ export async function buildReportPdf(
 	const BLOCK_YELLOW_EDGE = rgb(0.72, 0.55, 0);
 	const BLOCK_TINT = rgb(1, 0.97, 0.78);
 	const BLOCK_TINT_EDGE = rgb(0.9, 0.82, 0.5);
-	const COMMENT_FILL = rgb(0.8, 0.87, 0.95);
-	const COMMENT_BAR = rgb(0.15, 0.35, 0.65);
+	const COMMENT_FILL = rgb(1, 0.97, 0.78);
+	const COMMENT_BAR = rgb(0.72, 0.55, 0);
 	const AUTHOR_RED = rgb(0.753, 0, 0); // #C00000: clearly red, still readable on the blue bar and in print
 
 	/**
@@ -1379,7 +1381,8 @@ export async function buildReportPdf(
 			});
 			cursor.y -= h + 3;
 		}
-		for (const lines of comments) {
+		for (const [ci, lines] of comments.entries()) {
+			const fill = block.comments[ci]?.fill;
 			let i = 0;
 			while (i < lines.length) {
 				if (!cursor.hasRoom(lineH * 3 + 8)) cursor = newPage();
@@ -1388,8 +1391,8 @@ export async function buildReportPdf(
 				const take = Math.max(1, Math.min(lines.length - i, room));
 				const shown = [...(continued ? [{ text: '(comment continued)', bold: true }] : []), ...lines.slice(i, i + take)];
 				const h = shown.length * lineH + 8;
-				cursor.page.drawRectangle({ x: cursor.left, y: cursor.y - h, width: contentWidth, height: h, color: COMMENT_FILL });
-				cursor.page.drawRectangle({ x: cursor.left, y: cursor.y - h, width: 3, height: h, color: COMMENT_BAR });
+				cursor.page.drawRectangle({ x: cursor.left, y: cursor.y - h, width: contentWidth, height: h, color: (fill && parseHexColor(fill.bg)) || COMMENT_FILL });
+				cursor.page.drawRectangle({ x: cursor.left, y: cursor.y - h, width: 3, height: h, color: (fill?.edge && parseHexColor(fill.edge)) || COMMENT_BAR });
 				let ty = cursor.y - 4 - BODY_SIZE;
 				const ink = rgb(0.08, 0.1, 0.16);
 				for (const l of shown) {

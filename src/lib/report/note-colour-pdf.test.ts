@@ -84,6 +84,19 @@ describe('note colour is drawn into the Cell Commentary PDF', () => {
 		expect(fills.some((f) => near(f, hexRgb(notePalette('red').bg)))).toBe(true);
 	});
 
+	it('draws an uncoloured (yellow) note comment box in pale yellow, not blue', async () => {
+		const fills = await blockFillColours([note(undefined)]);
+		expect(fills.some((f) => near(f, [1, 0.97, 0.78]))).toBe(true);
+		expect(fills.some((f) => near(f, [0.8, 0.87, 0.95]))).toBe(false);
+	});
+
+	it('draws each comment box in its own note colour, not only the cell', async () => {
+		const fills = await blockFillColours([note('red')]);
+		const redCount = fills.filter((f) => near(f, hexRgb(notePalette('red').bg))).length;
+		// One for the highlighted cell and one for the comment box beneath the row.
+		expect(redCount).toBeGreaterThanOrEqual(2);
+	});
+
 	it('fills the commented cell with the green note colour when the note is green', async () => {
 		const fills = await blockFillColours([note('green')]);
 		expect(fills.some((f) => near(f, hexRgb(notePalette('green').bg)))).toBe(true);

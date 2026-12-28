@@ -48,6 +48,14 @@ describe('note colour in the Cell Commentary block layout', () => {
 		expect(blocks[0].highlightFills?.[1]?.bg).toBe(notePalette('green').bg);
 	});
 
+	it('gives each comment its own note colour, and leaves an uncoloured comment without one', () => {
+		const red = cellNote({ id: 'r', color: 'red', createdAt: 1000 });
+		const plain = cellNote({ id: 'p', color: undefined, createdAt: 2000 });
+		const blocks = buildCellCommentaryBlocks([red, plain], [sheet], null);
+		expect(blocks[0].comments[0].fill?.bg).toBe(notePalette('red').bg);
+		expect(blocks[0].comments[1].fill).toBeUndefined();
+	});
+
 	it('tints every cell of a row covered by a red whole-row note with the red colour', () => {
 		const rowNote: Note = {
 			id: 'row-1',

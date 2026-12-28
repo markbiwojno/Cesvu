@@ -378,7 +378,14 @@ export function buildCellCommentaryBlocks(
 		const newest = Math.max(...members.map((m) => m.createdAt));
 		const comments = oldestFirst.map((m) => {
 			const by = authorToShow(m.author);
-			return { label: commentLabel(m.column, m), text: m.noteBody || '(empty note)', ...(by !== null ? { by } : {}) };
+			const palette = explicitPalette(m.color);
+			const fill = palette ? { bg: palette.bg, fg: palette.fg, edge: palette.edge } : undefined;
+			return {
+				label: commentLabel(m.column, m),
+				text: m.noteBody || '(empty note)',
+				...(by !== null ? { by } : {}),
+				...(fill ? { fill } : {})
+			};
 		});
 
 		if (first.rowNumber === null) {
