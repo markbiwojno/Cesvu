@@ -130,8 +130,9 @@ export interface CommentBlock {
 	/**
 	 * Per-column fill for highlighted cells, aligned with headers (null = default yellow). Set from the
 	 * colour of the note that commented on the cell; a cell with no colour keeps the default yellow.
+ * A list gives one vertical stripe per colour, left to right, each an equal share of the cell width.
 	 */
-	highlightFills?: (TagStyle | null)[];
+	highlightFills?: (TagStyle | TagStyle[] | null)[];
 	/** Indexes filled a pale yellow (a whole-row note); cells in highlighted stay full yellow on top. */
 	tinted?: number[];
 	comments: BlockComment[];
@@ -1361,14 +1362,23 @@ export async function buildReportPdf(
 				const hi = block.highlighted.includes(c);
 					const tint = !hi && (block.tinted?.includes(c) ?? false);
 				const fill = block.highlightFills?.[c] ?? null;
-				const fillColor = fill ? parseHexColor(fill.bg) : null;
-				const edgeColor = fill?.edge ? parseHexColor(fill.edge) : null;
+				const single = Array.isArray(fill) ? null : fill;
+	const stripes = Array.isArray(fill) ? fill : null;
+	const fillColor = single ? parseHexColor(single.bg) : null;
+				const edgeSrc = single ?? stripes?.[0] ?? null;
+	const edgeColor = edgeSrc?.edge ? parseHexColor(edgeSrc.edge) : null;
+	if (stripes && stripes.length > 0) {
+		const sw = w / stripes.length;
+		stripes.forEach((s, si) =>
+			cursor.page.drawRectangle({ x: x + si * sw, y: top - b.valueH, width: sw, height: b.valueH, color: parseHexColor(s.bg) || BLOCK_YELLOW })
+		);
+	}
 				cursor.page.drawRectangle({
 					x,
 					y: top - b.valueH,
 					width: w,
 					height: b.valueH,
-					color: fillColor ?? (hi ? BLOCK_YELLOW : tint ? BLOCK_TINT : rgb(1, 1, 1)),
+					color: stripes ? undefined : (fillColor ?? (hi ? BLOCK_YELLOW : tint ? BLOCK_TINT : rgb(1, 1, 1))),
 					borderColor: edgeColor ?? (hi ? BLOCK_YELLOW_EDGE : tint ? BLOCK_TINT_EDGE : rgb(0.82, 0.82, 0.82)),
 					borderWidth: hi ? 1 : tint ? 0.6 : 0.4
 				});

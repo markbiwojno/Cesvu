@@ -18,7 +18,7 @@ import { describeRange, rangeFirstCell } from '$lib/stores/note-range.js';
 import type { Sheet } from '$lib/data/workbook.js';
 import type { ReportTableSection, ReportLine, CommentBlock, TagStyle } from './pdf-writer.js';
 import { DEFAULT_AUTHOR } from '$lib/stores/note-default-author.js';
-import { explicitPalette, type NoteColor } from '$lib/stores/note-colors.js';
+import { DEFAULT_PALETTE, explicitPalette, type NoteColor } from '$lib/stores/note-colors.js';
 
 /** Red used for author names in the compact list (the row layout draws its own red). */
 export const AUTHOR_RED_HEX = '#C00000';
@@ -297,21 +297,24 @@ export function formatNoteTime(ms: number): string {
 }
 
 /**
- * The highlight fill for one commented column: the colour of the newest note on that column that
- * has one. Null when none of them is coloured, so the cell keeps the default yellow.
+ * The highlight fill for one commented column. A single colour gives one TagStyle. Several colours
+ * give a list, one per distinct colour (a plain note counts as yellow), oldest first, drawn as stripes.
+ * Null when none is coloured, so the cell keeps the default yellow.
  */
-function highlightFillFor(members: CellCommentaryRow[], column: string): TagStyle | null {
-	let style: TagStyle | null = null;
-	let newest = -Infinity;
+function highlightFillFor(members: CellCommentaryRow[], column: string): TagStyle | TagStyle[] | null {
+	const styles = new Map<string, TagStyle>();
+	let anyColoured = false;
 	for (const m of members) {
 		if (!(m.highlightColumns ?? []).includes(column)) continue;
-		const palette = explicitPalette(m.color);
-		if (palette && m.createdAt > newest) {
-			newest = m.createdAt;
-			style = { bg: palette.bg, fg: palette.fg, edge: palette.edge };
-		}
+		if (m.color) anyColoured = true;
+		const key = m.color ?? 'yellow';
+		if (styles.has(key)) continue;
+		const palette = explicitPalette(m.color) ?? DEFAULT_PALETTE;
+		styles.set(key, { bg: palette.bg, fg: palette.fg, edge: palette.edge });
 	}
-	return style;
+	if (!anyColoured) return null;
+	const list = [...styles.values()];
+	return list.length === 1 ? list[0] : list;
 }
 
 /**

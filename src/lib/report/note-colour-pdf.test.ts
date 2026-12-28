@@ -39,15 +39,22 @@ function note(color: Note['color']): Note {
 	};
 }
 
-/** Every rectangle fill colour the block layout asked for, as [r, g, b] in 0..1. */
-async function blockFillColours(notes: Note[]): Promise<number[][]> {
-	const drawn: number[][] = [];
+/** A rectangle the block layout drew: its [r, g, b] (0..1), or null when unfilled, and its x and width. */
+type DrawnRect = { rgb: number[] | null; x: number; width: number };
+
+/** Every rectangle the block layout drew, in drawing order. */
+async function blockRects(notes: Note[]): Promise<DrawnRect[]> {
+	const drawn: DrawnRect[] = [];
 	const original = PDFPage.prototype.drawRectangle;
 	const spy = vi
 		.spyOn(PDFPage.prototype, 'drawRectangle')
 		.mockImplementation(function (this: PDFPage, options: Parameters<typeof original>[0]) {
 			const c = options?.color as { red: number; green: number; blue: number } | undefined;
-			if (c && typeof c.red === 'number') drawn.push([c.red, c.green, c.blue]);
+			drawn.push({
+				rgb: c && typeof c.red === 'number' ? [c.red, c.green, c.blue] : null,
+				x: Number(options?.x),
+				width: Number(options?.width)
+			});
 			return original.call(this, options);
 		});
 	try {
@@ -70,6 +77,16 @@ async function blockFillColours(notes: Note[]): Promise<number[][]> {
 	return drawn;
 }
 
+/** Every rectangle fill colour the block layout asked for, as [r, g, b] in 0..1. */
+async function blockFillColours(notes: Note[]): Promise<number[][]> {
+	return (await blockRects(notes)).flatMap((r) => (r.rgb ? [r.rgb] : []));
+}
+
+/** The first rectangle drawn in the given hex colour, or undefined. */
+function stripeOf(rects: DrawnRect[], hex: string): DrawnRect | undefined {
+	return rects.find((r) => r.rgb !== null && near(r.rgb, hexRgb(hex)));
+}
+
 /** The [r, g, b] (0..1) of a '#rrggbb' hex colour. */
 function hexRgb(hex: string): number[] {
 	const n = parseInt(hex.slice(1), 16);
@@ -79,6 +96,36 @@ function hexRgb(hex: string): number[] {
 const near = (a: number[], b: number[]) => a.every((v, i) => Math.abs(v - b[i]) < 0.005);
 
 describe('note colour is drawn into the Cell Commentary PDF', () => {
+	it('splits a yellow and red cell into two equal side-by-side stripes', async () => {
+		const rects = await blockRects([{ ...note(undefined), id: 'n-plain', createdAt: 900 }, note('red')]);
+		const yellow = stripeOf(rects, notePalette(undefined).bg);
+		const red = stripeOf(rects, notePalette('red').bg);
+		expect(yellow && red).toBeTruthy();
+		expect(red!.width).toBeCloseTo(yellow!.width, 3);
+		expect(red!.x).toBeCloseTo(yellow!.x + yellow!.width, 3);
+		const outer = rects.find((r) => r.rgb === null && Math.abs(r.width - 2 * yellow!.width) < 0.01 && Math.abs(r.x - yellow!.x) < 0.01);
+		expect(outer).toBeTruthy();
+	});
+
+	it('splits a yellow, red and green cell into three equal stripes', async () => {
+		const rects = await blockRects([
+			{ ...note(undefined), id: 'n-plain', createdAt: 900 },
+			note('red'),
+			{ ...note('green'), id: 'n-green', createdAt: 1100 }
+		]);
+		const yellow = stripeOf(rects, notePalette(undefined).bg);
+		const red = stripeOf(rects, notePalette('red').bg);
+		const green = stripeOf(rects, notePalette('green').bg);
+		expect(yellow && red && green).toBeTruthy();
+		const w = yellow!.width;
+		expect(red!.width).toBeCloseTo(w, 3);
+		expect(green!.width).toBeCloseTo(w, 3);
+		expect(red!.x).toBeCloseTo(yellow!.x + w, 3);
+		expect(green!.x).toBeCloseTo(red!.x + w, 3);
+		const outer = rects.find((r) => r.rgb === null && Math.abs(r.width - 3 * w) < 0.01 && Math.abs(r.x - yellow!.x) < 0.01);
+		expect(outer).toBeTruthy();
+	});
+
 	it('fills the commented cell with the red note colour', async () => {
 		const fills = await blockFillColours([note('red')]);
 		expect(fills.some((f) => near(f, hexRgb(notePalette('red').bg)))).toBe(true);
