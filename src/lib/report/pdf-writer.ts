@@ -21,7 +21,7 @@
  */
 
 import { PDFDocument, rgb, degrees, type PDFFont, type PDFPage } from 'pdf-lib';
-import { explicitPalette, type NoteColor } from '$lib/stores/note-colors.js';
+import { DEFAULT_PALETTE, explicitPalette, type NoteColor } from '$lib/stores/note-colors.js';
 import fontkit from '@pdf-lib/fontkit';
 import { CREDIT_TEXT } from './disclaimer.js';
 import { drawCredit, creditWidth as creditLineWidth } from './pdf-link.js';
@@ -59,6 +59,8 @@ const LINE_GAP = 3;
 const CELL_PADDING = 4;
 const MIN_COL_WIDTH = 40;
 const MAX_COL_WIDTH = 220;
+/** Width in PDF points of one colour band in a cell that has notes of several colours. */
+const STRIPE_WIDTH = 11;
 
 export type ReportLine =
 	| { kind: 'group-header'; label: string }
@@ -1279,8 +1281,9 @@ export async function buildReportPdf(
 	const BLOCK_YELLOW_EDGE = rgb(0.72, 0.55, 0);
 	const BLOCK_TINT = rgb(1, 0.97, 0.78);
 	const BLOCK_TINT_EDGE = rgb(0.9, 0.82, 0.5);
-	const COMMENT_FILL = rgb(1, 0.97, 0.78);
+	const COMMENT_FILL = BLOCK_YELLOW;
 	const COMMENT_BAR = rgb(0.72, 0.55, 0);
+	const stripeColor = (s: TagStyle) => (s.bg.toLowerCase() === DEFAULT_PALETTE.bg ? BLOCK_YELLOW : (parseHexColor(s.bg) ?? BLOCK_YELLOW));
 	const AUTHOR_RED = rgb(0.753, 0, 0); // #C00000: clearly red, still readable on the blue bar and in print
 
 	/**
@@ -1363,16 +1366,17 @@ export async function buildReportPdf(
 					const tint = !hi && (block.tinted?.includes(c) ?? false);
 				const fill = block.highlightFills?.[c] ?? null;
 				const single = Array.isArray(fill) ? null : fill;
-	const stripes = Array.isArray(fill) ? fill : null;
-	const fillColor = single ? parseHexColor(single.bg) : null;
+				const stripes = Array.isArray(fill) ? fill : null;
+				const fillColor = single ? parseHexColor(single.bg) : null;
 				const edgeSrc = single ?? stripes?.[0] ?? null;
-	const edgeColor = edgeSrc?.edge ? parseHexColor(edgeSrc.edge) : null;
-	if (stripes && stripes.length > 0) {
-		const sw = w / stripes.length;
-		stripes.forEach((s, si) =>
-			cursor.page.drawRectangle({ x: x + si * sw, y: top - b.valueH, width: sw, height: b.valueH, color: parseHexColor(s.bg) || BLOCK_YELLOW })
-		);
-	}
+				const edgeColor = edgeSrc?.edge ? parseHexColor(edgeSrc.edge) : null;
+				if (stripes) {
+					for (let off = 0, si = 0; off < w; off += STRIPE_WIDTH, si++) {
+						const sw = Math.min(STRIPE_WIDTH, w - off);
+						const s = stripes[si % stripes.length];
+						cursor.page.drawRectangle({ x: x + off, y: top - b.valueH, width: sw, height: b.valueH, color: stripeColor(s) });
+					}
+				}
 				cursor.page.drawRectangle({
 					x,
 					y: top - b.valueH,

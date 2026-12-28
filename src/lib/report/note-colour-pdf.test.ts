@@ -96,34 +96,40 @@ function hexRgb(hex: string): number[] {
 const near = (a: number[], b: number[]) => a.every((v, i) => Math.abs(v - b[i]) < 0.005);
 
 describe('note colour is drawn into the Cell Commentary PDF', () => {
-	it('splits a yellow and red cell into two equal side-by-side stripes', async () => {
+	const BAND = 11;
+	const YELLOW = [1, 0.92, 0.3];
+	/** A band is an 11pt fill of the given [r, g, b] (0..1). */
+	const isBand = (r: DrawnRect, want: number[]) => r.rgb !== null && near(r.rgb, want) && Math.abs(r.width - BAND) < 0.01;
+
+	it('draws 11pt bands of each note colour in turn, left to right', async () => {
 		const rects = await blockRects([{ ...note(undefined), id: 'n-plain', createdAt: 900 }, note('red')]);
-		const yellow = stripeOf(rects, notePalette(undefined).bg);
-		const red = stripeOf(rects, notePalette('red').bg);
-		expect(yellow && red).toBeTruthy();
-		expect(red!.width).toBeCloseTo(yellow!.width, 3);
-		expect(red!.x).toBeCloseTo(yellow!.x + yellow!.width, 3);
-		const outer = rects.find((r) => r.rgb === null && Math.abs(r.width - 2 * yellow!.width) < 0.01 && Math.abs(r.x - yellow!.x) < 0.01);
-		expect(outer).toBeTruthy();
+		const first = rects.find((r) => isBand(r, YELLOW));
+		expect(first).toBeTruthy();
+		const x0 = first!.x;
+		const outline = rects.find((r) => r.rgb === null && Math.abs(r.x - x0) < 0.01);
+		expect(outline).toBeTruthy();
+		expect(outline!.width).toBeGreaterThan(4 * BAND);
+		const want = [YELLOW, hexRgb(notePalette('red').bg), YELLOW, hexRgb(notePalette('red').bg)];
+		want.forEach((rgbWant, i) => {
+			expect(rects.some((r) => isBand(r, rgbWant) && Math.abs(r.x - (x0 + i * BAND)) < 0.01)).toBe(true);
+		});
 	});
 
-	it('splits a yellow, red and green cell into three equal stripes', async () => {
+	it('repeats three note colours as bands in note order', async () => {
 		const rects = await blockRects([
 			{ ...note(undefined), id: 'n-plain', createdAt: 900 },
 			note('red'),
 			{ ...note('green'), id: 'n-green', createdAt: 1100 }
 		]);
-		const yellow = stripeOf(rects, notePalette(undefined).bg);
-		const red = stripeOf(rects, notePalette('red').bg);
-		const green = stripeOf(rects, notePalette('green').bg);
-		expect(yellow && red && green).toBeTruthy();
-		const w = yellow!.width;
-		expect(red!.width).toBeCloseTo(w, 3);
-		expect(green!.width).toBeCloseTo(w, 3);
-		expect(red!.x).toBeCloseTo(yellow!.x + w, 3);
-		expect(green!.x).toBeCloseTo(red!.x + w, 3);
-		const outer = rects.find((r) => r.rgb === null && Math.abs(r.width - 3 * w) < 0.01 && Math.abs(r.x - yellow!.x) < 0.01);
-		expect(outer).toBeTruthy();
+		const first = rects.find((r) => isBand(r, YELLOW));
+		expect(first).toBeTruthy();
+		const x0 = first!.x;
+		const outline = rects.find((r) => r.rgb === null && Math.abs(r.x - x0) < 0.01);
+		expect(outline!.width).toBeGreaterThan(4 * BAND);
+		const want = [YELLOW, hexRgb(notePalette('red').bg), hexRgb(notePalette('green').bg), YELLOW];
+		want.forEach((rgbWant, i) => {
+			expect(rects.some((r) => isBand(r, rgbWant) && Math.abs(r.x - (x0 + i * BAND)) < 0.01)).toBe(true);
+		});
 	});
 
 	it('fills the commented cell with the red note colour', async () => {
@@ -131,9 +137,9 @@ describe('note colour is drawn into the Cell Commentary PDF', () => {
 		expect(fills.some((f) => near(f, hexRgb(notePalette('red').bg)))).toBe(true);
 	});
 
-	it('draws an uncoloured (yellow) note comment box in pale yellow, not blue', async () => {
+	it('draws an uncoloured (yellow) note comment box in the same bright yellow as the cell, not blue', async () => {
 		const fills = await blockFillColours([note(undefined)]);
-		expect(fills.some((f) => near(f, [1, 0.97, 0.78]))).toBe(true);
+		expect(fills.some((f) => near(f, [1, 0.92, 0.3]))).toBe(true);
 		expect(fills.some((f) => near(f, [0.8, 0.87, 0.95]))).toBe(false);
 	});
 
