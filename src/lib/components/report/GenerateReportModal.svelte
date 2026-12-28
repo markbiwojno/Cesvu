@@ -1779,6 +1779,22 @@ import { MAX_OUTLIER_PAIRS } from '$lib/report/pair-outliers.js';
 					lockedHint={noTextToSearch}
 					onselect={() => { reportType = 'key-dates'; phase = 'key-dates-options'; }}
 				/>
+				{#if hasDocumentNotes}
+					<ReportOption
+						kind="document-notes"
+						title="Document Notes Report"
+						description="Your whole contract with each note marked in place, plus a list of all your notes. Or choose a short notes-and-excerpts table instead."
+						onselect={() => { reportType = 'document-notes'; phase = 'document-notes-options'; }}
+					/>
+				{:else}
+					<ReportOption
+						kind="document-notes"
+						title="Document Notes Report"
+						description=""
+						lockedHint="Turn on Notes and drop a pin to unlock this report."
+					/>
+				{/if}
+
 			{/if}
 
 			{#if isDocumentLens}
