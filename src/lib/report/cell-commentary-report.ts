@@ -16,8 +16,9 @@
 import type { Note } from '$lib/stores/notesStore.svelte.js';
 import { describeRange, rangeFirstCell } from '$lib/stores/note-range.js';
 import type { Sheet } from '$lib/data/workbook.js';
-import type { ReportTableSection, ReportLine, CommentBlock } from './pdf-writer.js';
+import type { ReportTableSection, ReportLine, CommentBlock, TagStyle } from './pdf-writer.js';
 import { DEFAULT_AUTHOR } from '$lib/stores/note-default-author.js';
+import { explicitPalette, type NoteColor } from '$lib/stores/note-colors.js';
 
 /** Red used for author names in the compact list (the row layout draws its own red). */
 export const AUTHOR_RED_HEX = '#C00000';
@@ -48,6 +49,8 @@ export interface CellCommentaryRow {
 	kind?: 'cell' | 'range' | 'row' | 'notice';
 	/** The columns the note covers on this row (cell: its column; range: its columns). Absent for row notes. */
 	highlightColumns?: string[];
+	/** The note's pin colour; absent = default yellow. Sets the highlight fill of its cells in the block layout. */
+	color?: NoteColor;
 }
 
 /** Looks up one row's values by sheet name and ORIGINAL row index (the one notes are anchored to). */
@@ -141,7 +144,7 @@ export function buildCellCommentaryRows(
 
 	for (const n of notes) {
 		if (!inSheet(n, sheetFilter)) continue;
-		const base = { noteBody: n.body, author: n.author, createdAt: n.createdAt };
+		const base = { noteBody: n.body, author: n.author, createdAt: n.createdAt, color: n.color };
 		if (n.anchor.kind === 'range') {
 			// ONE row per multi-cell note: the columns, the first row, and the range as the cell text.
 			const first = rangeFirstCell(n.anchor);
@@ -292,6 +295,24 @@ export function formatNoteTime(ms: number): string {
 	return new Date(ms).toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
 }
 
+/**
+ * The highlight fill for one commented column: the colour of the newest note on that column that
+ * has one. Null when none of them is coloured, so the cell keeps the default yellow.
+ */
+function highlightFillFor(members: CellCommentaryRow[], column: string): TagStyle | null {
+	let style: TagStyle | null = null;
+	let newest = -Infinity;
+	for (const m of members) {
+		if (!(m.highlightColumns ?? []).includes(column)) continue;
+		const palette = explicitPalette(m.color);
+		if (palette && m.createdAt > newest) {
+			newest = m.createdAt;
+			style = { bg: palette.bg, fg: palette.fg, edge: palette.edge };
+		}
+	}
+	return style;
+}
+
 function commentLabel(column: string, r: CellCommentaryRow): string {
 	const what = r.kind === 'row' ? 'whole row' : column;
 	return `Comment on ${what} - ${formatNoteTime(r.createdAt)}`;
@@ -397,7 +418,14 @@ export function buildCellCommentaryBlocks(
 		}
 		for (const idx of highlighted) if (values[idx] === '') values[idx] = '(blank)';
 		const tinted = wholeRow ? headers.map((_, i) => i).filter((i) => !highlighted.includes(i)) : [];
-		rowGroups.push({ newest, sheet: first.sheet, rowIndex: first.rowIndex, column: first.column, block: { heading, headers, values, highlighted, tinted, comments } });
+		const highlightFills = headers.map((h) => (commentedCols.includes(h) ? highlightFillFor(oldestFirst, h) : null));
+		rowGroups.push({
+			newest,
+			sheet: first.sheet,
+			rowIndex: first.rowIndex,
+			column: first.column,
+			block: { heading, headers, values, highlighted, highlightFills, tinted, comments }
+		});
 	}
 
 	if (order === 'row') {

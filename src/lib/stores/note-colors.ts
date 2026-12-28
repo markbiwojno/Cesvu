@@ -20,6 +20,11 @@ const PALETTES: Record<NoteColor, NotePalette> = {
 	red: { bg: '#ef4444', fg: '#ffffff', edge: '#7f1d1d' }
 };
 
+/** The palette for a coloured note, or undefined for a default (yellow) note. Used by reports. */
+export function explicitPalette(color: NoteColor | undefined): NotePalette | undefined {
+	return color ? PALETTES[color] : undefined;
+}
+
 /** Narrow an untrusted value (e.g. from a file) to a NoteColor. */
 export function parseNoteColor(v: unknown): NoteColor | undefined {
 	return v === 'green' || v === 'red' ? v : undefined;

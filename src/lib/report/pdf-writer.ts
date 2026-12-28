@@ -21,6 +21,7 @@
  */
 
 import { PDFDocument, rgb, degrees, type PDFFont, type PDFPage } from 'pdf-lib';
+import { explicitPalette, type NoteColor } from '$lib/stores/note-colors.js';
 import fontkit from '@pdf-lib/fontkit';
 import { CREDIT_TEXT } from './disclaimer.js';
 import { drawCredit, creditWidth as creditLineWidth } from './pdf-link.js';
@@ -85,6 +86,16 @@ export interface ReportTableSection {
 	commentBlocks?: CommentBlock[];
 }
 
+/**
+ * Colours for a drawn tag or highlight: `bg` fills it, `fg` is its text colour, and `edge` (optional)
+ * outlines it. Hex strings, e.g. from a note's colour palette.
+ */
+export interface TagStyle {
+	bg: string;
+	fg: string;
+	edge?: string;
+}
+
 /** One comment under a commented row. */
 export interface BlockComment {
 	/** Bold first line, e.g. "Comment on Amount - 2026-11-03 09:15 UTC". */
@@ -114,6 +125,11 @@ export interface CommentBlock {
 	values: string[];
 	/** Indexes into headers/values that are filled yellow. */
 	highlighted: number[];
+	/**
+	 * Per-column fill for highlighted cells, aligned with headers (null = default yellow). Set from the
+	 * colour of the note that commented on the cell; a cell with no colour keeps the default yellow.
+	 */
+	highlightFills?: (TagStyle | null)[];
 	/** Indexes filled a pale yellow (a whole-row note); cells in highlighted stay full yellow on top. */
 	tinted?: number[];
 	comments: BlockComment[];
@@ -280,7 +296,8 @@ function sanitizeInput(
 				headers: sArr(b.headers),
 				values: sArr(b.values),
 				highlighted: b.highlighted,
-					tinted: b.tinted,
+				highlightFills: b.highlightFills,
+				tinted: b.tinted,
 				comments: b.comments.map((c) => ({ label: s(c.label), text: s(c.text), by: c.by !== undefined ? s(c.by) : undefined }))
 			})),
 			columns: sArr(section.columns),
@@ -1341,13 +1358,16 @@ export async function buildReportPdf(
 				const top = cursor.y - b.headerH;
 				const hi = block.highlighted.includes(c);
 					const tint = !hi && (block.tinted?.includes(c) ?? false);
+				const fill = hi ? (block.highlightFills?.[c] ?? null) : null;
+				const fillColor = fill ? parseHexColor(fill.bg) : null;
+				const edgeColor = fill?.edge ? parseHexColor(fill.edge) : null;
 				cursor.page.drawRectangle({
 					x,
 					y: top - b.valueH,
 					width: w,
 					height: b.valueH,
-					color: hi ? BLOCK_YELLOW : tint ? BLOCK_TINT : rgb(1, 1, 1),
-					borderColor: hi ? BLOCK_YELLOW_EDGE : tint ? BLOCK_TINT_EDGE : rgb(0.82, 0.82, 0.82),
+					color: fillColor ?? (hi ? BLOCK_YELLOW : tint ? BLOCK_TINT : rgb(1, 1, 1)),
+					borderColor: edgeColor ?? (hi ? BLOCK_YELLOW_EDGE : tint ? BLOCK_TINT_EDGE : rgb(0.82, 0.82, 0.82)),
 					borderWidth: hi ? 1 : tint ? 0.6 : 0.4
 				});
 				let vy = top - pad - BODY_SIZE;
@@ -1666,7 +1686,7 @@ function sanitizeVisualInput(
  */
 export type DocumentSegment =
 	| { kind: 'text'; text: string }
-	| { kind: 'marker'; numbers: number[] }
+	| { kind: 'marker'; numbers: number[]; color?: NoteColor }
 	| { kind: 'image'; index: number };
 
 /**
@@ -1686,6 +1706,8 @@ export interface DocumentImage {
  */
 export interface PdfTagPlacement {
 	numbers: number[];
+	/** Shared pin colour of the notes on this tag; absent = default yellow. */
+	color?: NoteColor;
 	/** 1-based page number. */
 	pageNumber: number;
 	x: number | null;
@@ -1706,6 +1728,8 @@ export interface PdfTagPlacement {
 /** One entry in the end-of-document notes list. */
 export interface NoteListEntry {
 	number: number;
+	/** The note's pin colour; absent = default yellow. */
+	color?: NoteColor;
 	body: string;
 	/** Secondary line, e.g. "You · 1/2/2026, 3:04 PM". */
 	meta: string;
@@ -1740,15 +1764,28 @@ const MARKER_COLOR = rgb(1, 0.9, 0.2);
 /** Document lines drawn between progress reports / yield points. */
 const DOC_YIELD_INTERVAL = 200;
 
+/** Fill for a [n] tag: its note colour when it has one, otherwise the default yellow. */
+function markerFill(color: NoteColor | undefined) {
+	const hex = color ? explicitPalette(color)?.bg : undefined;
+	return (hex && parseHexColor(hex)) || MARKER_COLOR;
+}
+
 /** Draw a yellow-highlighted bold tag (e.g. "[3]") at (x, top-of-line y); returns its width. */
-function drawMarkerTag(page: PDFPage, label: string, x: number, lineTop: number, bold: PDFFont): number {
+function drawMarkerTag(
+	page: PDFPage,
+	label: string,
+	x: number,
+	lineTop: number,
+	bold: PDFFont,
+	color?: NoteColor
+): number {
 	const w = bold.widthOfTextAtSize(label, MARKER_SIZE) + 4;
 	page.drawRectangle({
 		x,
 		y: lineTop - BODY_SIZE - 2,
 		width: w,
 		height: BODY_SIZE + 4,
-		color: MARKER_COLOR
+		color: markerFill(color)
 	});
 	drawTextLine(page, label, x + 2, lineTop - BODY_SIZE, MARKER_SIZE, bold, rgb(0, 0, 0));
 	return w;
@@ -1777,7 +1814,7 @@ function drawNotesSection(
 		// Keep the tag + at least the first body line together.
 		if (!cursor.hasRoom(DOC_LINE_HEIGHT * 2 + 6)) cursor = newPage();
 
-		const w = drawMarkerTag(cursor.page, `[${note.number}]`, MARGIN, cursor.y, bold);
+		const w = drawMarkerTag(cursor.page, `[${note.number}]`, MARGIN, cursor.y, bold, note.color);
 		drawTextLine(
 			cursor.page,
 			s(note.meta),
@@ -1980,7 +2017,7 @@ export async function buildDocumentNotesPdf(
 			const label = seg.numbers.map((n) => `[${n}]`).join('');
 			const w = bold.widthOfTextAtSize(label, MARKER_SIZE) + 4;
 			if (x > MARGIN && x + w > right) await lineBreak();
-			drawMarkerTag(cursor.page, label, x, cursor.y, bold);
+			drawMarkerTag(cursor.page, label, x, cursor.y, bold, seg.color);
 			x += w + 1;
 			continue;
 		}
@@ -2067,6 +2104,8 @@ interface LaidOutTag {
 	page: PDFPage;
 	pageNumber: number;
 	label: string;
+	/** Pin colour of the notes on this tag; absent = default yellow. */
+	color?: NoteColor;
 	fontSize: number;
 	w: number;
 	h: number;
@@ -2153,7 +2192,7 @@ async function drawPdfTags(
 		}
 		dx = Math.max(2, Math.min(dx, dispW - w - 2));
 		dy = Math.max(h + 2, Math.min(dy, dispH - 2));
-		laid.push({ page, pageNumber: p.pageNumber, label, fontSize, w, h, dx, dy, pinned, box, rot, dispW, dispH });
+		laid.push({ page, pageNumber: p.pageNumber, label, fontSize, w, h, dx, dy, pinned, box, rot, dispW, dispH, color: p.color });
 	}
 
 	// Margin tags all share one column, so two notes at nearly the same height
@@ -2192,7 +2231,7 @@ async function drawPdfTags(
 			width: t.w,
 			height: t.h,
 			rotate: angle,
-			color: MARKER_COLOR,
+			color: markerFill(t.color),
 			opacity: 0.92
 		});
 		// Text sits 2pt in from the tag's left and bottom edges, in its own

@@ -27,6 +27,7 @@ import type {
 	NoteListEntry
 } from './pdf-writer.js';
 import { IMAGE_TOKEN_RE } from './docx-images.js';
+import { explicitPalette, type NoteColor } from '$lib/stores/note-colors.js';
 
 /**
  * The slice of a prose note this module needs — deliberately NOT importing
@@ -41,6 +42,8 @@ export interface DocumentNoteInput {
 	body: string;
 	author: string;
 	createdAt: number;
+	/** The note's pin colour; absent = default yellow. Colours its [n] tag when every note on the tag shares it. */
+	color?: NoteColor;
 	/**
 	 * Which lens dropped the pin. For a PDF this decides how trustworthy
 	 * `offset` is: 'contract' offsets are exact text positions, 'document'
@@ -171,6 +174,18 @@ export interface NoteGroup {
 	pos: number;
 	/** Pin numbers at this spot, ascending. */
 	numbers: number[];
+	/**
+	 * The shared colour of every note on this tag, when they all have the same one; absent when
+	 * they differ or none is coloured (the tag then stays yellow).
+	 */
+	color?: NoteColor;
+}
+
+/** The colour a tag takes: the one colour all its notes share, or undefined if they differ. */
+function sharedColor(colors: (NoteColor | undefined)[]): NoteColor | undefined {
+	const first = colors[0];
+	if (first === undefined) return undefined;
+	return colors.every((c) => c === first) ? first : undefined;
 }
 
 /**
@@ -190,21 +205,26 @@ export function groupNotesByPosition(
 	 *  note keeps the number its on-screen pin has. */
 	numberFor?: (note: DocumentNoteInput) => number
 ): NoteGroup[] {
-	const byPos = new Map<number, number[]>();
+	const byPos = new Map<number, { number: number; color: NoteColor | undefined }[]>();
 	const numbered = numberFor
-		? notes.map((n) => ({ offset: n.offset, number: numberFor(n) }))
-		: numberNotes(notes);
+		? notes.map((n) => ({ offset: n.offset, number: numberFor(n), color: n.color }))
+		: numberNotes(notes).map((n) => ({ offset: n.offset, number: n.number, color: n.color }));
 	for (const n of numbered) {
 		let pos = snapToWordEnd(documentText, n.offset);
 		const inside = atomicRanges.find((r) => pos > r.start && pos < r.end);
 		if (inside) pos = inside.end;
+		const entry = { number: n.number, color: n.color };
 		const existing = byPos.get(pos);
-		if (existing) existing.push(n.number);
-		else byPos.set(pos, [n.number]);
+		if (existing) existing.push(entry);
+		else byPos.set(pos, [entry]);
 	}
 	return [...byPos.keys()]
 		.sort((a, b) => a - b)
-		.map((pos) => ({ pos, numbers: byPos.get(pos)!.sort((a, b) => a - b) }));
+		.map((pos) => {
+			const members = byPos.get(pos)!.sort((a, b) => a.number - b.number);
+			const color = sharedColor(members.map((m) => m.color));
+			return { pos, numbers: members.map((m) => m.number), ...(color ? { color } : {}) };
+		});
 }
 
 /**
@@ -250,7 +270,7 @@ export function buildDocumentSegments(
 	let cursor = 0;
 	for (const g of groupNotesByPosition(documentText, notes, tokens)) {
 		if (g.pos > cursor) pushText(segments, cursor, g.pos);
-		segments.push({ kind: 'marker', numbers: g.numbers });
+		segments.push({ kind: 'marker', numbers: g.numbers, ...(g.color ? { color: g.color } : {}) });
 		cursor = g.pos;
 	}
 	if (cursor < documentText.length) pushText(segments, cursor, documentText.length);
@@ -261,6 +281,7 @@ export function buildDocumentSegments(
 export function buildNoteListEntries(notes: DocumentNoteInput[]): NoteListEntry[] {
 	return numberNotes(notes).map((n) => ({
 		number: n.number,
+		...(n.color ? { color: n.color } : {}),
 		body: n.body || '(empty note)',
 		meta: `${n.author} · ${new Date(n.createdAt).toLocaleString()}`
 	}));

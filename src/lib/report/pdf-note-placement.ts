@@ -130,7 +130,7 @@ export function placeNotesOnPdf(
 
 	for (const { note, number } of viewerNotes) {
 		const placed = placeViewerNote(note, documentText.length, viewerGeometry!);
-		if (placed) placements.push({ ...placed, numbers: [number] });
+		if (placed) placements.push({ ...placed, numbers: [number], ...(note.color ? { color: note.color } : {}) });
 		else textNotes.push(note); // couldn't resolve → fall back to text placement
 	}
 
@@ -161,6 +161,7 @@ export function placeNotesOnPdf(
 		if (!spot) degradedCount++;
 		placements.push({
 			numbers: g.numbers,
+			...(g.color ? { color: g.color } : {}),
 			pageNumber: pageIdx + 1,
 			x: spot ? spot.x : null,
 			y: spot ? spot.y : null,

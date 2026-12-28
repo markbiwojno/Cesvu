@@ -1426,7 +1426,8 @@ import { MAX_OUTLIER_PAIRS } from '$lib/report/pair-outliers.js';
 					author: n.author,
 					createdAt: n.createdAt,
 					createdInLens: n.createdInLens,
-					pdf: anchor.pdf
+					pdf: anchor.pdf,
+					color: n.color
 				};
 			});
 			const common = {
