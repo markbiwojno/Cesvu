@@ -30,6 +30,15 @@
 	import NotePopover from '$lib/components/viewer/NotePopover.svelte';
 	import { popoverNotes, type PopoverNote } from '$lib/components/viewer/note-popover.js';
 	import type { PdfPinPosition } from '$lib/schema.js';
+	import { findFactSpans, isRangeInView } from '$lib/components/workspace/fact-highlight.js';
+
+	/** True when a text-layer span sits fully inside the scroll container's visible area. */
+	function isFactInView(container: HTMLElement, span: HTMLElement): boolean {
+		const c = container.getBoundingClientRect();
+		const s = span.getBoundingClientRect();
+		return isRangeInView(s.top, s.bottom, c.top, c.bottom);
+	}
+
 	import { pagePositionFromClick, pinSpotInSlot } from '$lib/report/pdf-viewer-geometry.js';
 
 	interface Props {
@@ -200,6 +209,50 @@
 			top += slots[i].height + PAGE_GAP;
 		}
 		scrollEl.scrollTo({ top, behavior: 'smooth' });
+	}
+
+
+	// Key Facts: flash the text of a fact on its page. The page may not be rendered yet (goToPage
+	// has only just scrolled to it), so poll until its text layer holds the fact, then give up.
+	let factFlashTimer: ReturnType<typeof setTimeout> | null = null;
+	let factFlashWait: ReturnType<typeof setInterval> | null = null;
+	const FACT_FLASH_MS = 1500;
+	const FACT_WAIT_MS = 5000;
+	export function flashText(page: number, text: string) {
+		if (factFlashWait !== null) clearInterval(factFlashWait);
+		const started = Date.now();
+		const findSpans = () => {
+			const slot = scrollEl?.querySelector(`[data-page-number="${page}"]`) as HTMLElement | null;
+			const spans = Array.from(slot?.querySelectorAll<HTMLElement>('.textLayer span') ?? []);
+			const hit = findFactSpans(spans.map((s) => s.textContent ?? ''), text);
+			return hit.map((i) => spans[i]);
+		};
+		// Already rendered and on screen: flash in place, no scrolling at all.
+		// Rendered but off screen: scroll the fact itself to the centre (once).
+		// Not rendered yet: jump to the page so it renders, then retry below.
+		const initial = findSpans();
+		const jumped = initial.length === 0;
+		if (jumped) goToPage(page);
+		factFlashWait = setInterval(() => {
+			const els = jumped ? findSpans() : initial;
+			if (els.length > 0) {
+				if (factFlashWait !== null) clearInterval(factFlashWait);
+				factFlashWait = null;
+				// After a page jump the view is still settling, so always centre the fact once.
+				if (scrollEl && (jumped || !isFactInView(scrollEl, els[0]))) {
+					els[0].scrollIntoView({ behavior: 'smooth', block: 'center' });
+				}
+				for (const el of els) el.classList.add('fact-flash');
+				if (factFlashTimer !== null) clearTimeout(factFlashTimer);
+				factFlashTimer = setTimeout(() => {
+					for (const el of els) el.classList.remove('fact-flash');
+					factFlashTimer = null;
+				}, FACT_FLASH_MS);
+			} else if (Date.now() - started > FACT_WAIT_MS) {
+				if (factFlashWait !== null) clearInterval(factFlashWait);
+				factFlashWait = null;
+			}
+		}, 100);
 	}
 
 
@@ -569,6 +622,21 @@
 	.note-pin:hover {
 		filter: brightness(1.15);
 	}
+	/* Key Facts: transient highlight on the text of a fact, same timing as the contract-lens flash. */
+	:global(.fact-flash) {
+		border-radius: 2px;
+		animation: fact-flash 1.5s ease-out;
+	}
+	@keyframes fact-flash {
+		0%,
+		100% {
+			background-color: transparent;
+		}
+		20% {
+			background-color: rgba(250, 204, 21, 0.6);
+		}
+	}
+
 	.pin-badge {
 		color: var(--pin-bg, #fcd34d);
 	}

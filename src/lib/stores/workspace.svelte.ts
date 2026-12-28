@@ -971,6 +971,22 @@ function setReportLogo(logo: { name: string; bytes: Uint8Array; format: 'png' | 
 		rowStep = null;
 	}
 
+	/** Key Facts strip above the chat input (document lens). Session-only: never persisted. */
+	let keyFactsOpen = $state(false);
+	function setKeyFactsOpen(v: boolean) {
+		keyFactsOpen = v;
+	}
+
+	/** Jump the PDF viewer to a page (requested from a Key Facts entry). */
+	let pageJump = $state<{ page: number; text?: string; seq: number } | null>(null);
+	function requestGoToPage(page: number, text?: string) {
+		pageJump = { page, text, seq: (pageJump?.seq ?? 0) + 1 };
+	}
+	function clearGoToPage() {
+		pageJump = null;
+	}
+
+
 	// ── Lazy popover state ───────────────────────────────────────────────────
 	// The right rail (NotesPane) is gone for tabular files by default. The
 	// user opens it as a popover when they want it — click the Notes button
@@ -1272,6 +1288,11 @@ get activeFilter() { return sheetFilters[activeSheet] ?? null; },
 	get flashNote() { return flashNote; },
 	get rowStep() { return rowStep; },
 	get rowDetailsCollapsed() { return rowDetailsCollapsed; },
+	get keyFactsOpen() { return keyFactsOpen; },
+	get pageJump() { return pageJump; },
+	setKeyFactsOpen,
+	requestGoToPage,
+	clearGoToPage,
 
 	// Contract persistence getters
 

@@ -1225,7 +1225,7 @@ import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte'
 	// Handle to the mounted PdfViewer so the toolbar input below can call its
 	// goToPage() — same bind:this + exported-function pattern as FilterBar's
 	// addConditionExternal() (see SpreadsheetViewer.svelte).
-	let pdfViewerRef = $state<{ goToPage: (n: number) => void } | null>(null);
+	let pdfViewerRef = $state<{ goToPage: (n: number) => void; flashText: (page: number, text: string) => void } | null>(null);
 	/** Total pages in the current PDF — set once by onNumPagesKnown. */
 	let pdfNumPages = $state(0);
 	/** The page currently scrolled into view — kept live by onPageChange so the
@@ -1259,6 +1259,15 @@ import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte'
 		// goToPage() clamps internally; updateVisiblePages()'s onPageChange will
 		// report the clamped result back via pdfCurrentPage/the $effect above.
 	}
+
+	// A Key Facts entry asks the PDF viewer to jump to its page. The request waits until the viewer is mounted.
+	$effect(() => {
+		const req = workspace.pageJump;
+		if (!req || !pdfViewerRef) return;
+		if (req.text) pdfViewerRef.flashText(req.page, req.text);
+		else pdfViewerRef.goToPage(req.page);
+		workspace.clearGoToPage();
+	});
 
 	function handlePdfPageInputKeydown(e: KeyboardEvent) {
 		if (e.key === 'Enter') {

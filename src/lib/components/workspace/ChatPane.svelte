@@ -8,6 +8,7 @@
 	import { onMount } from 'svelte';
 	import { newId } from '$lib/utils/id.js';
 	import RowDetailsPane from './RowDetailsPane.svelte';
+	import KeyFactsSummary from './KeyFactsSummary.svelte';
 
 
 	/**
@@ -548,6 +549,11 @@
 	<!-- Selected row as a vertical column → value list (CSV / Excel) -->
 	{#if isTabular}
 		<RowDetailsPane chip={rowPaneActive ? ctxChip : undefined} />
+	{/if}
+
+	<!-- Key Facts strip (document lens, PDF only) -->
+	{#if workspace.effectiveLens === 'document' && workspace.file?.type === 'pdf'}
+		<KeyFactsSummary />
 	{/if}
 
 	<!-- Input area -->
