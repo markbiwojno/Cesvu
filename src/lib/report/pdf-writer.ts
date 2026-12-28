@@ -1358,7 +1358,7 @@ export async function buildReportPdf(
 				const top = cursor.y - b.headerH;
 				const hi = block.highlighted.includes(c);
 					const tint = !hi && (block.tinted?.includes(c) ?? false);
-				const fill = hi ? (block.highlightFills?.[c] ?? null) : null;
+				const fill = block.highlightFills?.[c] ?? null;
 				const fillColor = fill ? parseHexColor(fill.bg) : null;
 				const edgeColor = fill?.edge ? parseHexColor(fill.edge) : null;
 				cursor.page.drawRectangle({

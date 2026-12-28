@@ -187,7 +187,8 @@ export function buildCellCommentaryRows(
 				noteBody: it.note.body,
 				author: it.note.author,
 				createdAt: it.note.createdAt,
-				kind: 'row'
+				kind: 'row',
+				color: it.note.color
 			});
 		}
 	}
@@ -313,6 +314,24 @@ function highlightFillFor(members: CellCommentaryRow[], column: string): TagStyl
 	return style;
 }
 
+/**
+ * The fill for the pale-tinted cells of a whole-row note: the colour of the newest coloured
+ * whole-row note on that row. Null when none of them is coloured, so the row keeps the default tint.
+ */
+function rowTintFor(members: CellCommentaryRow[]): TagStyle | null {
+	let style: TagStyle | null = null;
+	let newest = -Infinity;
+	for (const m of members) {
+		if (m.kind !== 'row') continue;
+		const palette = explicitPalette(m.color);
+		if (palette && m.createdAt > newest) {
+			newest = m.createdAt;
+			style = { bg: palette.bg, fg: palette.fg, edge: palette.edge };
+		}
+	}
+	return style;
+}
+
 function commentLabel(column: string, r: CellCommentaryRow): string {
 	const what = r.kind === 'row' ? 'whole row' : column;
 	return `Comment on ${what} - ${formatNoteTime(r.createdAt)}`;
@@ -397,6 +416,7 @@ export function buildCellCommentaryBlocks(
 					headers: cols,
 					values: cols.map(() => '(row not available)'),
 					highlighted: commentedCols.map((_, i) => i),
+					highlightFills: commentedCols.map((c) => highlightFillFor(oldestFirst, c)),
 					tinted: wholeRow && commentedCols.length === 0 ? [0] : [],
 					comments
 				}
@@ -418,7 +438,10 @@ export function buildCellCommentaryBlocks(
 		}
 		for (const idx of highlighted) if (values[idx] === '') values[idx] = '(blank)';
 		const tinted = wholeRow ? headers.map((_, i) => i).filter((i) => !highlighted.includes(i)) : [];
-		const highlightFills = headers.map((h) => (commentedCols.includes(h) ? highlightFillFor(oldestFirst, h) : null));
+		const rowFill = rowTintFor(oldestFirst);
+		const highlightFills = headers.map((h, i) =>
+			commentedCols.includes(h) ? highlightFillFor(oldestFirst, h) : tinted.includes(i) ? rowFill : null
+		);
 		rowGroups.push({
 			newest,
 			sheet: first.sheet,
