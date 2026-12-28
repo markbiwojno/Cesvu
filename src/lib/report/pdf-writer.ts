@@ -2099,6 +2099,15 @@ export type PdfTagPlacementMode = 'margin' | 'exact';
 /** Text size of a margin-mode tag; small so it covers little of a narrow page margin. */
 const MARGIN_TAG_SIZE = 7;
 
+/**
+ * The viewer's note pin (PdfViewer.svelte): a 16×20 teardrop whose round head
+ * is on top and whose tip is at bottom-centre. The tip is what marks the spot.
+ */
+const PIN_VIEW_W = 16;
+const PIN_VIEW_H = 20;
+const PIN_PATH =
+	'M8 0 C3.6 0 0 3.6 0 8 C0 13 8 20 8 20 C8 20 16 13 16 8 C16 3.6 12.4 0 8 0 Z';
+
 /** A tag with its geometry resolved, in the page's DISPLAY space. */
 interface LaidOutTag {
 	page: PDFPage;
@@ -2223,24 +2232,39 @@ async function drawPdfTags(
 	for (const t of laid) {
 		// Display-space bottom-left to user space, drawn rotated so the tag
 		// reads upright on the displayed page.
-		const origin = pdfPointFromFractions(t.dx / t.dispW, t.dy / t.dispH, t.box);
+		// The pin's tip marks the spot: the centre of the tag box, in display
+		// space. Everything below is laid out in the pin's own upright frame
+		// (offsets from the tip, y up) and rotated to the page's rotation.
+		const tipPt = pdfPointFromFractions((t.dx + t.w / 2) / t.dispW, (t.dy - t.h / 2) / t.dispH, t.box);
+		const rad = (t.rot * Math.PI) / 180;
+		const cos = Math.cos(rad);
+		const sin = Math.sin(rad);
+		const at = (ox: number, oy: number) => ({
+			x: tipPt.x + ox * cos - oy * sin,
+			y: tipPt.y + ox * sin + oy * cos
+		});
+		// Pin scale: wide enough that the number fits inside the round head.
+		const textW = bold.widthOfTextAtSize(t.label, t.fontSize);
+		const s = Math.max(0.7, (textW + 4) / PIN_VIEW_W);
 		const angle = degrees(t.rot);
-		t.page.drawRectangle({
-			x: origin.x,
-			y: origin.y,
-			width: t.w,
-			height: t.h,
+		const edgeHex = (t.color ? explicitPalette(t.color)?.edge : undefined) ?? '#78350f';
+		// Path origin is the path's top-left; the tip is at (8s, -20s) relative to it.
+		const pinOrigin = at(-(PIN_VIEW_W / 2) * s, PIN_VIEW_H * s);
+		t.page.drawSvgPath(PIN_PATH, {
+			x: pinOrigin.x,
+			y: pinOrigin.y,
+			scale: s,
 			rotate: angle,
 			color: markerFill(t.color),
-			opacity: 0.92
+			borderColor: parseHexColor(edgeHex) ?? rgb(0.47, 0.2, 0.06),
+			borderWidth: 0.8
 		});
-		// Text sits 2pt in from the tag's left and bottom edges, in its own
-		// rotated frame.
-		const rad = (t.rot * Math.PI) / 180;
-		const inset = 2;
+		// Label centred in the round head, which sits 12s above the tip.
+		const headCentre = { x: 0, y: 12 * s };
+		const labelAt = at(headCentre.x - textW / 2, headCentre.y - t.fontSize * 0.35);
 		t.page.drawText(t.label, {
-			x: origin.x + inset * Math.cos(rad) - inset * Math.sin(rad),
-			y: origin.y + inset * Math.sin(rad) + inset * Math.cos(rad),
+			x: labelAt.x,
+			y: labelAt.y,
 			size: t.fontSize,
 			font: bold,
 			rotate: angle,
