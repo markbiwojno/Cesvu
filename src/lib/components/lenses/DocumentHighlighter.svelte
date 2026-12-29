@@ -31,6 +31,7 @@
 	import { pinStyle } from '$lib/stores/note-colors.js';
 	import NotePopover from '$lib/components/viewer/NotePopover.svelte';
 	import { popoverNotes, type PopoverNote } from '$lib/components/viewer/note-popover.js';
+	import { isRangeInView, splitForFact } from '$lib/components/workspace/fact-highlight.js';
 
 	interface Props {
 		/** Full document text to display + pin notes over. */
@@ -283,6 +284,35 @@
 			workspace.clearScrollToNote();
 		})();
 	});
+
+	// ── Key Facts jump (txt / md): flash the fact for 1.5s, like the PDF viewer. ──
+	let factRange = $state<{ start: number; end: number } | null>(null);
+	let factTimer: ReturnType<typeof setTimeout> | null = null;
+	// Without a live jump the whole text is one run, so the DOM matches the note offsets as before.
+	const runs = $derived(
+		factRange ? splitForFact(text, factRange.start, factRange.end) : [{ base: 0, text, hit: false }]
+	);
+	$effect(() => {
+		const req = workspace.textJump;
+		if (!req || !containerEl) return;
+		workspace.clearGoToText();
+		factRange = { start: req.start, end: req.end };
+		if (factTimer !== null) clearTimeout(factTimer);
+		tick().then(() => {
+			const hit = containerEl?.querySelector<HTMLElement>('[data-fact-hit]');
+			if (!hit || !containerEl) return;
+			// Already on screen: flash in place. Off screen: centre the fact once.
+			const c = containerEl.getBoundingClientRect();
+			const h = hit.getBoundingClientRect();
+			if (!isRangeInView(h.top, h.bottom, c.top, c.bottom)) {
+				hit.scrollIntoView({ behavior: 'smooth', block: 'center' });
+			}
+		});
+		factTimer = setTimeout(() => {
+			factRange = null;
+			factTimer = null;
+		}, 1500);
+	});
 </script>
 
 <div class="relative h-full min-w-0 flex flex-col overflow-hidden">
@@ -345,7 +375,7 @@
 		onclick={handleSurfaceClick}
 	>
 		<div class="mx-auto w-full max-w-3xl min-w-0">
-			<p class="document-body text-sm text-gray-900 dark:text-gray-300 font-sans"><span data-base={0}>{text}</span></p>
+			<p class="document-body text-sm text-gray-900 dark:text-gray-300 font-sans">{#each runs as run (run.base)}<span data-base={run.base} data-fact-hit={run.hit ? '' : undefined} class:fact-flash={run.hit}>{run.text}</span>{/each}</p>
 		</div>
 
 		<!-- Note pins overlay (container-relative, scroll-aware). -->
@@ -417,6 +447,20 @@
 		min-width: 0;
 	}
 	/* Notes mode: a crosshair cursor signals that a click drops a note pin. */
+	/* Key Facts: transient highlight on the fact, same colour and timing as the PDF flash. */
+	.fact-flash {
+		border-radius: 2px;
+		animation: fact-flash 1.5s ease-out;
+	}
+	@keyframes fact-flash {
+		0%,
+		100% {
+			background-color: transparent;
+		}
+		20% {
+			background-color: rgba(250, 204, 21, 0.6);
+		}
+	}
 	.notes-cursor {
 		cursor: crosshair;
 	}

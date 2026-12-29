@@ -34,6 +34,28 @@ export function findFactSpans(spanTexts: string[], fact: string): number[] {
 	return [...hit].sort((a, b) => a - b);
 }
 
+/** One run of the document text. `base` is its absolute start offset; `hit` marks the fact. */
+export interface TextRun {
+	base: number;
+	text: string;
+	hit: boolean;
+}
+
+/**
+ * Split the text around the characters [start, end) so the fact can be flashed. Each run keeps its
+ * absolute offset, so pin and click positions still map back to the document.
+ */
+export function splitForFact(text: string, start: number, end: number): TextRun[] {
+	const s = Math.max(0, Math.min(start, text.length));
+	const e = Math.max(s, Math.min(end, text.length));
+	if (e === s) return [{ base: 0, text, hit: false }];
+	const runs: TextRun[] = [];
+	if (s > 0) runs.push({ base: 0, text: text.slice(0, s), hit: false });
+	runs.push({ base: s, text: text.slice(s, e), hit: true });
+	if (e < text.length) runs.push({ base: e, text: text.slice(e), hit: false });
+	return runs;
+}
+
 /** True when a vertical range lies fully inside the visible range. Used to skip scrolling for a fact already on screen. */
 export function isRangeInView(top: number, bottom: number, viewTop: number, viewBottom: number): boolean {
 	return top >= viewTop && bottom <= viewBottom;

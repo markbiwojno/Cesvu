@@ -28,6 +28,9 @@ export interface Fact {
 	context: string;
 	/** True for a numeric date such as 03/04/2026 that can be read two ways. */
 	ambiguous: boolean;
+	/** Character range in the text the fact came from: start inclusive, end exclusive. */
+	start: number;
+	end: number;
 }
 
 export interface KindResult {
@@ -61,13 +64,18 @@ function scanPage(kind: FactKind, page: PageInput): Fact[] {
 		const found = trimEnd(collapse(m[0]));
 		if (found === '' || !worthKeeping(kind, found)) continue;
 		const start = m.index ?? 0;
+		// The fact's own characters: no leading space and no trailing punctuation.
+		const raw = m[0].trim().replace(/[\s.,;:]+$/, '');
+		const from = start + m[0].indexOf(raw);
 		out.push({
 			kind,
 			text: found,
 			location: locationOf(page, start),
 			page: page.page,
 			context: contextAround(text, start, start + m[0].length),
-			ambiguous: kind === 'date' && isAmbiguousDate(found)
+			ambiguous: kind === 'date' && isAmbiguousDate(found),
+			start: from,
+			end: from + raw.length
 		});
 	}
 	return out;

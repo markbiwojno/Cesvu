@@ -986,6 +986,15 @@ function setReportLogo(logo: { name: string; bytes: Uint8Array; format: 'png' | 
 		pageJump = null;
 	}
 
+	/** Jump the txt / md reading surface to a Key Facts character range. */
+	let textJump = $state<{ start: number; end: number; seq: number } | null>(null);
+	function requestGoToText(start: number, end: number) {
+		textJump = { start, end, seq: (textJump?.seq ?? 0) + 1 };
+	}
+	function clearGoToText() {
+		textJump = null;
+	}
+
 
 	// ── Lazy popover state ───────────────────────────────────────────────────
 	// The right rail (NotesPane) is gone for tabular files by default. The
@@ -1293,6 +1302,9 @@ get activeFilter() { return sheetFilters[activeSheet] ?? null; },
 	setKeyFactsOpen,
 	requestGoToPage,
 	clearGoToPage,
+	get textJump() { return textJump; },
+	requestGoToText,
+	clearGoToText,
 
 	// Contract persistence getters
 

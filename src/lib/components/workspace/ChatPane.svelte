@@ -551,8 +551,8 @@
 		<RowDetailsPane chip={rowPaneActive ? ctxChip : undefined} />
 	{/if}
 
-	<!-- Key Facts strip (document lens, PDF only) -->
-	{#if workspace.effectiveLens === 'document' && workspace.file?.type === 'pdf'}
+	<!-- Key Facts strip (document lens: PDF, txt, md and DOCX) -->
+	{#if workspace.effectiveLens === 'document' && (workspace.file?.type === 'pdf' || workspace.file?.type === 'txt' || workspace.file?.type === 'md' || workspace.file?.type === 'docx')}
 		<KeyFactsSummary />
 	{/if}
 

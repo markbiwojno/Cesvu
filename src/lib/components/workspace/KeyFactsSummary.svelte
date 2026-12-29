@@ -1,6 +1,6 @@
 <script lang="ts">
 	/**
-	 * KeyFactsSummary: a collapsible strip above the chat input, shown in the document lens for a PDF.
+	 * KeyFactsSummary: a collapsible strip above the chat input, shown in the document lens for a PDF, txt, md or DOCX.
 	 * It lists the dates, money amounts, percentages and durations found in the PDF text. Each fact
 	 * shows its page, and clicking it jumps the viewer there. The first 20 facts per kind show at
 	 * first; "Show all" lists the rest. The open state lives in the store and is session-only.
@@ -8,7 +8,7 @@
 	import { workspace } from '$lib/stores/workspace.svelte.js';
 	import { FACT_LABELS, type FactKind } from '$lib/report/key-facts.js';
 	import type { StructuredText } from '$lib/types.js';
-	import { getKeyFacts } from './key-facts-cache.js';
+	import { getKeyFacts, getTextKeyFacts, maskImageTokens } from './key-facts-cache.js';
 	import {
 		KEY_FACTS_DEFAULT_H,
 		clampKeyFactsHeight,
@@ -24,7 +24,11 @@
 
 	const result = $derived.by(() => {
 		const parsed = workspace.file?.parsedData as StructuredText | undefined;
-		return parsed ? getKeyFacts(parsed) : null;
+		const file = workspace.file;
+				if (file?.type === 'txt' || file?.type === 'md') return getTextKeyFacts(file.parsedData as string);
+		// DOCX reads the same normalised text the highlighter draws, with its image tokens blanked.
+		if (file?.type === 'docx') return getTextKeyFacts(maskImageTokens(workspace.documentText));
+				return parsed ? getKeyFacts(parsed) : null;
 	});
 
 	const totalFound = $derived(result ? result.kinds.reduce((n, k) => n + k.total, 0) : 0);
@@ -56,7 +60,18 @@
 		clearKeyFactsHeight();
 	}
 
-	/** Kinds whose full list is showing. */
+	/** txt, md and DOCX are one unit with no pages, so their facts jump by character range instead. */
+const byRange = $derived(
+	workspace.file?.type === 'txt' || workspace.file?.type === 'md' || workspace.file?.type === 'docx'
+);
+
+/** A PDF fact jumps to its page; a txt, md or DOCX fact jumps to its character range. */
+function jumpTo(f: { page: number | null; text: string; start: number; end: number }) {
+	if (byRange) workspace.requestGoToText(f.start, f.end);
+	else if (f.page !== null) workspace.requestGoToPage(f.page, f.text);
+}
+
+/** Kinds whose full list is showing. */
 	let expandedKinds = $state<Partial<Record<FactKind, boolean>>>({});
 	function toggleKind(kind: FactKind) {
 		expandedKinds = { ...expandedKinds, [kind]: !expandedKinds[kind] };
@@ -92,7 +107,7 @@
 			<div class="overflow-y-auto px-3 pb-2 space-y-2" style="height: {effH}px;">
 				{#if totalFound === 0}
 					<p class="text-xs text-gray-500 dark:text-gray-400">
-						No dates, money amounts, percentages or durations found in this PDF.
+						No dates, money amounts, percentages or durations found in this document.
 					</p>
 				{:else}
 					{#each result.kinds as k (k.kind)}
@@ -117,8 +132,8 @@
 										<li>
 											<button
 												type="button"
-												onclick={() => f.page !== null && workspace.requestGoToPage(f.page, f.text)}
-												disabled={f.page === null}
+												onclick={() => jumpTo(f)}
+												disabled={!byRange && f.page === null}
 												title={f.context}
 												class="w-full flex items-baseline justify-between gap-2 rounded px-1.5 py-0.5 text-left text-xs text-gray-700 dark:text-gray-200 hover:bg-white dark:hover:bg-slate-800 disabled:cursor-default transition-colors"
 											>

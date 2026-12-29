@@ -20,8 +20,8 @@ const cache = read('key-facts-cache.ts');
 const store = readFileSync(join(here, '..', '..', 'stores', 'workspace.svelte.ts'), 'utf8').replace(/\r\n/g, '\n');
 
 describe('Key Facts summary wiring', () => {
-	it('mounts only in the document lens and for a PDF', () => {
-		expect(chat).toContain("workspace.effectiveLens === 'document' && workspace.file?.type === 'pdf'");
+	it('mounts only in the document lens, for a PDF, txt, md or DOCX', () => {
+		expect(chat).toContain("workspace.effectiveLens === 'document' && (workspace.file?.type === 'pdf' || workspace.file?.type === 'txt' || workspace.file?.type === 'md' || workspace.file?.type === 'docx')");
 		expect(chat.match(/<KeyFactsSummary \/>/g)).toHaveLength(1);
 	});
 
@@ -64,5 +64,21 @@ describe('Key Facts summary wiring', () => {
 		expect(summary).toContain('workspace.requestGoToPage(f.page, f.text)');
 		expect(doc).toContain('workspace.pageJump');
 		expect(doc).toContain('workspace.clearGoToPage()');
+	});
+
+	it('reads DOCX from the same text the highlighter draws, with image tokens blanked', () => {
+		expect(summary).toContain("if (file?.type === 'docx') return getTextKeyFacts(maskImageTokens(workspace.documentText));");
+		expect(summary).toContain('const byRange = $derived(');
+		expect(summary).toContain("workspace.file?.type === 'docx'");
+	});
+
+	it('jumps txt, md and DOCX by character range, and flashes it for 1.5s', () => {
+		const highlighter = readFileSync(join(here, '..', 'lenses', 'DocumentHighlighter.svelte'), 'utf8').replace(/\r\n/g, '\n');
+		expect(summary).toContain('workspace.requestGoToText(f.start, f.end)');
+		expect(highlighter).toContain('workspace.textJump');
+		expect(highlighter).toContain('workspace.clearGoToText()');
+		expect(highlighter).toMatch(/\}, 1500\);/);
+		expect(highlighter).toContain('data-fact-hit');
+		expect(highlighter).toContain('isRangeInView(h.top, h.bottom, c.top, c.bottom)');
 	});
 });
