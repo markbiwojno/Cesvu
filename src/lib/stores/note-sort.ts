@@ -6,7 +6,14 @@
 import type { Note } from '$lib/stores/notesStore.svelte.js';
 import type { SwatchColor } from '$lib/stores/note-colors.js';
 
-export const NOTE_SORTS = ['oldest', 'newest', 'author', 'color'] as const;
+export const NOTE_SORTS = [
+	'oldest',
+	'newest',
+	'author',
+	'colorRYG',
+	'colorYRG',
+	'colorGYR'
+] as const;
 export type NoteSort = (typeof NOTE_SORTS)[number];
 export const DEFAULT_NOTE_SORT: NoteSort = 'oldest';
 
@@ -14,11 +21,20 @@ export const NOTE_SORT_LABELS: Record<NoteSort, string> = {
 	oldest: 'Oldest first',
 	newest: 'Newest first',
 	author: 'Author (A-Z)',
-	color: 'Color'
+	colorRYG: 'Color:',
+	colorYRG: 'Color:',
+	colorGYR: 'Color:'
 };
 
-/** Colour priority for the Color sort: yellow (no stored colour), then green, then red. */
-export const COLOR_PRIORITY: readonly SwatchColor[] = ['yellow', 'green', 'red'];
+/**
+ * Colour priority for each colour sort, first to last. Yellow is the colour of notes with no
+ * stored colour. The popover's numbered swatches read these lists, so they always match the sort.
+ */
+export const COLOR_SORT_ORDERS: Partial<Record<NoteSort, readonly SwatchColor[]>> = {
+	colorRYG: ['red', 'yellow', 'green'],
+	colorYRG: ['yellow', 'red', 'green'],
+	colorGYR: ['green', 'yellow', 'red']
+};
 
 /** Narrow an untrusted value (e.g. from localStorage) to a NoteSort. */
 export function parseNoteSort(v: unknown): NoteSort {
@@ -43,17 +59,21 @@ function byAuthor(a: Note, b: Note): number {
 	);
 }
 
-/** Palette order, newest first within the same colour. */
-function byColor(a: Note, b: Note): number {
-	const rank = COLOR_PRIORITY.indexOf(a.color ?? 'yellow') - COLOR_PRIORITY.indexOf(b.color ?? 'yellow');
-	return rank || byNewest(a, b);
+/** Colour order from `order`, newest first within the same colour. */
+function byColorOrder(order: readonly SwatchColor[]): (a: Note, b: Note) => number {
+	return (a, b) => {
+		const rank = order.indexOf(a.color ?? 'yellow') - order.indexOf(b.color ?? 'yellow');
+		return rank || byNewest(a, b);
+	};
 }
 
 const COMPARATORS: Record<NoteSort, (a: Note, b: Note) => number> = {
 	newest: byNewest,
 	oldest: byOldest,
 	author: byAuthor,
-	color: byColor
+	colorRYG: byColorOrder(COLOR_SORT_ORDERS.colorRYG!),
+	colorYRG: byColorOrder(COLOR_SORT_ORDERS.colorYRG!),
+	colorGYR: byColorOrder(COLOR_SORT_ORDERS.colorGYR!)
 };
 
 /** A sorted copy of `notes`; the input array is not changed. */

@@ -5,7 +5,7 @@
 	import {
 		NOTE_SORTS,
 		NOTE_SORT_LABELS,
-		COLOR_PRIORITY,
+		COLOR_SORT_ORDERS,
 		type NoteSort
 	} from '$lib/stores/note-sort.js';
 
@@ -123,10 +123,11 @@
 				onclick={() => onsort(option)}
 			>
 				<span>{NOTE_SORT_LABELS[option]}</span>
-				{#if option === 'color'}
-					<!-- Colour priority: the swatches in the order the Color sort ranks them. -->
-					<span class="notes-as-priority" title="Colour priority" aria-label="Colour priority: yellow, green, red">
-						{#each COLOR_PRIORITY as c, rank (c)}
+				{#if COLOR_SORT_ORDERS[option]}
+					{@const order = COLOR_SORT_ORDERS[option] ?? []}
+					<!-- Colour priority: the swatches in the order this colour sort ranks them. -->
+					<span class="notes-as-priority" title="Colour priority" aria-label={`Colour priority: ${order.join(', ')}`}>
+						{#each order as c, rank (c)}
 							<span class="notes-as-priority-item">
 								<span class="notes-as-swatch" style="background: {notePalette(c === 'yellow' ? undefined : c).bg}"></span>
 								<span class="notes-as-rank">{rank + 1}</span>
