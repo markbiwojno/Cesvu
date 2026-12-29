@@ -3,7 +3,7 @@
  *
  * Shown by LegalNotice.svelte under the file dropzone, before a file is open. Keep the disclaimer
  * text exactly as supplied (only "PROVIDER" is named "CESVU CREATOR"); have it reviewed before
- * changing it.
+ * changing it. The photosensitivity warning is a separate notice, not part of the disclaimer.
  */
 
 export const COPYRIGHT_NOTICE = '\u00A9 2026 Cesvu Creator. All rights reserved.';
@@ -14,6 +14,12 @@ export const DISCLAIMER_BODY =
 	'THE SOFTWARE IS PROVIDED FREE OF CHARGE, "AS IS," AND "AS AVAILABLE," WITHOUT WARRANTY OR REPRESENTATION OF ANY KIND. ' +
 	'TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, CESVU CREATOR DISCLAIMS ALL WARRANTIES AND REPRESENTATIONS, ' +
 	'EXPRESS, IMPLIED, OR STATUTORY, INCLUDING ANY IMPLIED WARRANTIES OF MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE.';
+
+/** Shown above the copyright line. Cesvu flashes highlights, so people with PSE are advised not to use it. */
+export const PHOTOSENSITIVITY_HEADING = 'Photosensitive epilepsy warning.';
+export const PHOTOSENSITIVITY_BODY =
+	'Cesvu can flash light and visual patterns, such as highlights and other animated effects. ' +
+	'People with photosensitive epilepsy (PSE) should not use Cesvu.';
 
 /** One-line notice under the disclaimer; the button opens the third-party notices popup. */
 export const THIRD_PARTY_LINE = 'Cesvu includes third-party software licensed by others.';
