@@ -2880,7 +2880,7 @@ import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte'
 	     are all present; only the original binary (PDF/DOCX/…) is unavailable. -->
 	{#if workspace.sourceOmitted}
 		<div
-			class="flex items-start gap-2 px-4 py-2 border-b border-amber-900/50 bg-amber-950/30 text-xs text-amber-200 flex-shrink-0"
+			class="flex items-start gap-2 px-4 py-2 border-b border-amber-300 bg-amber-50 text-sm text-amber-900 flex-shrink-0 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-100"
 			role="note"
 		>
 			<span aria-hidden="true">ℹ️</span>
