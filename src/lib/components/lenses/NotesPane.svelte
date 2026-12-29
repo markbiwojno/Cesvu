@@ -32,6 +32,7 @@
 	import { describeRange, describeRows } from '$lib/stores/note-range.js';
 	import { notePalette, swatchOptions } from '$lib/stores/note-colors.js';
 	import { sheetToRevealForNote } from '$lib/stores/note-sheet-jump.js';
+	import { sortNotes } from '$lib/stores/note-sort.js';
 
 	/**
 	 * True when the active file is a PDF — the only file type where the
@@ -47,6 +48,11 @@
 
 	/** Anchor rect of the open "Notes as" popup (name + default colour); null when closed. */
 	let notesAsAnchor = $state<{ left: number; top: number; bottom: number } | null>(null);
+
+	/** Position of each note in creation order. Bubble numbers and pins use this, not the display order. */
+	const creationNumber = $derived(new Map(notesStore.notes.map((n, i): [string, number] => [n.id, i + 1])));
+	/** Bubbles in the order chosen in the header. */
+	const displayNotes = $derived(sortNotes(notesStore.notes, notesStore.getNoteSort()));
 
 	let notesAsClosedAt = 0;
 
@@ -195,6 +201,8 @@
 			<NotesAsPopover
 				name={notesStore.getStoredAuthorName()}
 				color={notesStore.getDefaultNoteColor()}
+				sort={notesStore.getNoteSort()}
+				onsort={(s) => notesStore.setNoteSort(s)}
 				anchor={notesAsAnchor}
 				onname={(n) => notesStore.setStoredAuthorName(n)}
 				onpick={(c) => notesStore.setDefaultNoteColor(c)}
@@ -218,7 +226,7 @@
 				</p>
 			</div>
 		{:else}
-			{#each notesStore.notes as note, i (note.id)}
+			{#each displayNotes as note (note.id)}
 				{@const chip = anchorChip(note)}
 				<!-- svelte-ignore a11y_no_static_element_interactions -->
 				<!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -234,7 +242,7 @@
 								class="flex-shrink-0 w-5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center"
 								style="background: {notePalette(note.color).bg}; color: {notePalette(note.color).fg};"
 							>
-								{i + 1}
+								{creationNumber.get(note.id) ?? ''}
 							</span>
 							<input
 								value={note.author}

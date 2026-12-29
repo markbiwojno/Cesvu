@@ -34,6 +34,7 @@ import { getDocument, updateDocument } from '$lib/stores/contract-store.svelte.j
 import { newId } from '$lib/utils/id.js';
 import { parseNoteColor, type NoteColor } from '$lib/stores/note-colors.js';
 import { DEFAULT_AUTHOR } from '$lib/stores/note-default-author.js';
+import { parseNoteSort, DEFAULT_NOTE_SORT, type NoteSort } from '$lib/stores/note-sort.js';
 import {
 	rangeContains,
 	rangesIntersect,
@@ -153,6 +154,35 @@ function setStoredAuthorName(name: string): void {
 }
 
 // ── State ────────────────────────────────────────────────────────────────────
+
+/** localStorage key for the Notes pane sort order. Absent means newest first. */
+const NOTE_SORT_KEY = 'cesvu:noteSort';
+
+function readNoteSort(): NoteSort {
+	try {
+		return parseNoteSort(localStorage.getItem(NOTE_SORT_KEY));
+	} catch {
+		return DEFAULT_NOTE_SORT;
+	}
+}
+
+/** Mirrored in $state so the Notes pane re-sorts when the choice changes. */
+let noteSort = $state<NoteSort>(readNoteSort());
+
+/** How the Notes pane lists notes. Display only; creation order is unchanged. */
+function getNoteSort(): NoteSort {
+	return noteSort;
+}
+
+/** Choose the Notes pane sort order and remember it for future sessions. */
+function setNoteSort(sort: NoteSort): void {
+	noteSort = sort;
+	try {
+		localStorage.setItem(NOTE_SORT_KEY, sort);
+	} catch {
+		// localStorage unavailable - the choice still applies for this session.
+	}
+}
 
 let notes = $state<Note[]>([]);
 /** The document id these notes belong to. null = unbound (in-memory only). */
@@ -601,5 +631,7 @@ export const notesStore = {
 	getStoredAuthorName,
 	setStoredAuthorName,
 	getDefaultNoteColor,
-	setDefaultNoteColor
+	setDefaultNoteColor,
+	getNoteSort,
+	setNoteSort
 };

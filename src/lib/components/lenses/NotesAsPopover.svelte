@@ -2,6 +2,12 @@
 	import { onMount } from 'svelte';
 	import { notePalette, type NoteColor } from '$lib/stores/note-colors.js';
 	import { DEFAULT_CHOICES } from '$lib/stores/note-default-choices.js';
+	import {
+		NOTE_SORTS,
+		NOTE_SORT_LABELS,
+		COLOR_PRIORITY,
+		type NoteSort
+	} from '$lib/stores/note-sort.js';
 
 	/**
 	 * Popup opened by clicking the "Notes as: ..." chip in the Notes pane header. Sets the name
@@ -12,9 +18,11 @@
 	let {
 		name,
 		color,
+		sort,
 		anchor,
 		onname,
 		onpick,
+		onsort,
 		onclose
 	}: {
 		name: string;
@@ -24,6 +32,9 @@
 		anchor: { left: number; top: number; bottom: number };
 		onname: (name: string) => void;
 		onpick: (color: NoteColor | undefined) => void;
+		/** Current Notes pane sort order. */
+		sort: NoteSort;
+		onsort: (sort: NoteSort) => void;
 		onclose: () => void;
 	} = $props();
 
@@ -99,6 +110,34 @@
 			</button>
 		{/each}
 	</div>
+	<div class="notes-as-label">Sort notes</div>
+	<div class="notes-as-choices" role="radiogroup" aria-label="Sort notes">
+		{#each NOTE_SORTS as option (option)}
+			{@const selected = sort === option}
+			<button
+				type="button"
+				role="radio"
+				aria-checked={selected}
+				class="notes-as-choice"
+				class:selected
+				onclick={() => onsort(option)}
+			>
+				<span>{NOTE_SORT_LABELS[option]}</span>
+				{#if option === 'color'}
+					<!-- Colour priority: the swatches in the order the Color sort ranks them. -->
+					<span class="notes-as-priority" title="Colour priority" aria-label="Colour priority: yellow, green, red">
+						{#each COLOR_PRIORITY as c, rank (c)}
+							<span class="notes-as-priority-item">
+								<span class="notes-as-swatch" style="background: {notePalette(c === 'yellow' ? undefined : c).bg}"></span>
+								<span class="notes-as-rank">{rank + 1}</span>
+							</span>
+						{/each}
+					</span>
+				{/if}
+				{#if selected}<span class="notes-as-check" aria-hidden="true">&#10003;</span>{/if}
+			</button>
+		{/each}
+	</div>
 </div>
 
 <style>
@@ -146,6 +185,10 @@
 	.notes-as-choice.selected { border-color: #93c5fd; }
 	.notes-as-swatch { width: 12px; height: 12px; border-radius: 2px; flex-shrink: 0; }
 	.notes-as-check { margin-left: auto; color: #2563eb; }
+	.notes-as-priority { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
+	.notes-as-priority-item { display: inline-flex; align-items: center; gap: 1px; }
+	.notes-as-rank { font-size: 10px; color: #6b7280; }
+	:global(.dark) .notes-as-rank { color: #94a3b8; }
 	:global(.dark) .notes-as { background: #0f172a; color: #e5e7eb; border-color: #334155; }
 	:global(.dark) .notes-as-label { color: #94a3b8; }
 	:global(.dark) .notes-as-input { border-color: #334155; }
