@@ -25,6 +25,7 @@
 	import { columnToText, COLUMN_COPY_MAX_ROWS } from '$lib/components/viewer/column-copy.js';
 	import { planCellPins, type CellPin, type PlannedPin } from '$lib/components/viewer/pin-stack.js';
 import { pinStyle, type NoteColor } from '$lib/stores/note-colors.js';
+import { pinJumpFor, scrollColumnIntoView } from '$lib/components/viewer/pin-jump.js';
 	import PinOverflow from '$lib/components/viewer/PinOverflow.svelte';
 	import NotePopover from '$lib/components/viewer/NotePopover.svelte';
 	import { popoverNotes, type PopoverNote } from '$lib/components/viewer/note-popover.js';
@@ -1682,9 +1683,25 @@ import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte'
 			workspace.openNotesPane();
 		}
 		workspace.requestFocusNote(noteId);
+		// A pin click also flashes the note's cell(s) on the grid, the same as the bubble does.
+		const jump = pinJumpFor(notesStore.notes.find((n) => n.id === noteId)?.anchor ?? { kind: 'prose', offset: 0 });
+		if (jump?.kind === 'cell') workspace.requestScrollToCell(jump.sheet, jump.column, jump.rowIndex);
+		else if (jump?.kind === 'range') workspace.requestFlashNote(jump.anchor);
 	}
 
 	/** Brief ring on the cell the user just clicked-to-jump to. */
+	/** Column flashed by a whole-column note jump (header plus its visible cells). */
+	let flashedColumn = $state<string | null>(null);
+	let columnFlashTimer: ReturnType<typeof setTimeout> | null = null;
+	async function flashColumn(col: string) {
+		if (columnFlashTimer) clearTimeout(columnFlashTimer);
+		flashedColumn = null;
+		await tick(); // drop the class first so a repeat click restarts the animation
+		flashedColumn = col;
+		if (scrollEl) scrollColumnIntoView(scrollEl, col);
+		columnFlashTimer = setTimeout(() => { flashedColumn = null; columnFlashTimer = null; }, HIGHLIGHT_MS);
+	}
+
 	let highlightKey = $state<string | null>(null);
 	let highlightTimer: ReturnType<typeof setTimeout> | null = null;
 	const HIGHLIGHT_MS = 1400;
@@ -1711,6 +1728,17 @@ import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte'
 		const target = workspace.scrollToCell;
 		if (!target) return;
 		// CSV is single-sheet — no sheet name to compare.
+
+		// Excel is handled by SpreadsheetViewer; do not consume its signal here.
+		if (isExcel) return;
+
+		// Whole-column note: flash the column; leave filters and row position alone.
+		if (target.rowIndex === -1) {
+			const column = target.column;
+			workspace.clearScrollToCell();
+			untrack(() => void flashColumn(column));
+			return;
+		}
 
 		// Resolve original file row index → current display position.
 		// sortedRows[i].__rowIdx__ holds the original index stamped at parse time.
@@ -3271,8 +3299,9 @@ import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte'
 								{@const sortState = workspace.activeSort?.column === col ? workspace.activeSort.direction : null}
 								{@const colNotes = columnNoteCounts.get(col) ?? 0}
 								<th
+									data-col={col}
 									class="px-3 py-2.5 text-left font-semibold whitespace-nowrap cursor-pointer select-none transition-colors
-										{sortState ? 'text-violet-700 bg-violet-100 dark:text-violet-300 dark:bg-violet-950/30' : selectedColumn === col ? 'text-blue-700 bg-blue-100 dark:text-blue-300 dark:bg-blue-950/40' : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100 dark:text-gray-400 dark:hover:text-gray-200 dark:hover:bg-slate-800/60'}"
+										{sortState ? 'text-violet-700 bg-violet-100 dark:text-violet-300 dark:bg-violet-950/30' : selectedColumn === col ? 'text-blue-700 bg-blue-100 dark:text-blue-300 dark:bg-blue-950/40' : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100 dark:text-gray-400 dark:hover:text-gray-200 dark:hover:bg-slate-800/60'} {flashedColumn === col ? 'cell-highlight' : ''}"
 									onclick={(e) => { e.stopPropagation(); handleHeaderClick(col); }}
 									oncontextmenu={(e) => openMenu(e, { kind: 'column', column: col, columns: csvData.columns, columnCopy: columnCopyFor(col) })}
 									title="Sort by {col}"
@@ -3352,7 +3381,7 @@ import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte'
 									{@const cellNotes = cellNoteCounts.get(`${col}\0${rowOrigIdx}`) ?? 0}
 									{@const isHighlightedCell = highlightKey === `${col}\0${absIdx}`}
 									<td
-										class="px-3 py-1.5 text-gray-700 dark:text-gray-300 whitespace-nowrap {selectedColumn === col ? 'bg-blue-50 dark:bg-blue-950/20' : ''} {isHighlightedCell ? 'cell-highlight' : ''} {multi.has(col, rowOrigIdx) ? 'multi-sel' : ''} {rangeFlash !== null && inRangeFlash(col, rowOrigIdx) ? 'cell-highlight' : ''} {rowFlash !== null && inRowFlash(rowOrigIdx) ? 'cell-highlight' : ''} relative"
+										class="px-3 py-1.5 text-gray-700 dark:text-gray-300 whitespace-nowrap {selectedColumn === col ? 'bg-blue-50 dark:bg-blue-950/20' : ''} {isHighlightedCell ? 'cell-highlight' : ''} {flashedColumn === col ? 'cell-highlight' : ''} {multi.has(col, rowOrigIdx) ? 'multi-sel' : ''} {rangeFlash !== null && inRangeFlash(col, rowOrigIdx) ? 'cell-highlight' : ''} {rowFlash !== null && inRowFlash(rowOrigIdx) ? 'cell-highlight' : ''} relative"
 										onclick={(e) => { e.stopPropagation(); onCellClick(e, col, absIdx, rowOrigIdx, row as Record<string, unknown>); }}
 										onmousedown={(e) => { if (e.shiftKey) e.preventDefault(); }}
 										oncontextmenu={(e) => openMenu(e, cellMenuTarget(col, absIdx, rowOrigIdx, row as Record<string, unknown>))}

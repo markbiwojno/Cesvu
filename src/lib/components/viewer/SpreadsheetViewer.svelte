@@ -59,6 +59,7 @@ import { evaluate as evalFilterTree, describeFilter } from '$lib/pipeline/filter
 	} from './spreadsheet-scroll.js';
 	import { planCellPins, type CellPin, type PlannedPin } from './pin-stack.js';
 import { pinStyle, type NoteColor } from '$lib/stores/note-colors.js';
+import { pinJumpFor, scrollColumnIntoView } from './pin-jump.js';
 	import PinOverflow from './PinOverflow.svelte';
 	import NotePopover from '$lib/components/viewer/NotePopover.svelte';
 	import { popoverNotes, type PopoverNote } from '$lib/components/viewer/note-popover.js';
@@ -889,6 +890,18 @@ import { pinStyle, type NoteColor } from '$lib/stores/note-colors.js';
 
 	/** Currently highlighted cell (after a scroll-to-cell effect). Drives the
 	 *  brief ring on the cell. Cleared automatically after HIGHLIGHT_MS. */
+	/** Column flashed by a whole-column note jump (header plus its visible cells). */
+	let flashedColumn = $state<string | null>(null);
+	let columnFlashTimer: ReturnType<typeof setTimeout> | null = null;
+	async function flashColumn(col: string) {
+		if (columnFlashTimer) clearTimeout(columnFlashTimer);
+		flashedColumn = null;
+		await tick(); // drop the class first so a repeat click restarts the animation
+		flashedColumn = col;
+		if (scrollEl) scrollColumnIntoView(scrollEl, col);
+		columnFlashTimer = setTimeout(() => { flashedColumn = null; columnFlashTimer = null; }, HIGHLIGHT_MS);
+	}
+
 	let highlightKey = $state<string | null>(null);
 	let highlightTimer: ReturnType<typeof setTimeout> | null = null;
 	const HIGHLIGHT_MS = 1400;
@@ -908,6 +921,15 @@ import { pinStyle, type NoteColor } from '$lib/stores/note-colors.js';
 		if (!target) return;
 		// Only honor signals aimed at THIS sheet.
 		if (target.sheet !== (sheet?.name ?? '')) return;
+
+		// Whole-column note: flash the column; leave filters and row position alone.
+		if (target.rowIndex === -1) {
+			const column = target.column;
+			workspace.clearScrollToCell();
+			untrack(() => void flashColumn(column));
+			return;
+		}
+
 
 		// Resolve original sheet row index → current display position.
 		// sortedRows[i].__rowIdx__ holds the original index stamped at sheet
@@ -1089,6 +1111,10 @@ import { pinStyle, type NoteColor } from '$lib/stores/note-colors.js';
 			workspace.openNotesPane();
 		}
 		workspace.requestFocusNote(noteId);
+		// A pin click also flashes the note's cell(s) on the grid, the same as the bubble does.
+		const jump = pinJumpFor(notesStore.notes.find((n) => n.id === noteId)?.anchor ?? { kind: 'prose', offset: 0 });
+		if (jump?.kind === 'cell') workspace.requestScrollToCell(jump.sheet, jump.column, jump.rowIndex);
+		else if (jump?.kind === 'range') workspace.requestFlashNote(jump.anchor);
 	}
 
 	/** Handle to the mounted FilterBar instance, so the toolbar's "Filter"
@@ -1239,8 +1265,9 @@ import { pinStyle, type NoteColor } from '$lib/stores/note-colors.js';
 								{@const prof = profileFor(col)}
 								{@const colNotes = columnNoteCounts.get(col) ?? 0}
 								<th
+									data-col={col}
 									class="px-3 py-2 text-left font-semibold whitespace-nowrap select-none transition-colors
-										{sortState ? 'text-violet-700 bg-violet-100 dark:text-violet-300 dark:bg-violet-950/30' : selectedColumn === col ? 'text-blue-700 bg-blue-100 dark:text-blue-300 dark:bg-blue-950/40' : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100 dark:text-gray-400 dark:hover:text-gray-200 dark:hover:bg-slate-800/60'}"
+										{sortState ? 'text-violet-700 bg-violet-100 dark:text-violet-300 dark:bg-violet-950/30' : selectedColumn === col ? 'text-blue-700 bg-blue-100 dark:text-blue-300 dark:bg-blue-950/40' : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100 dark:text-gray-400 dark:hover:text-gray-200 dark:hover:bg-slate-800/60'} {flashedColumn === col ? 'cell-highlight' : ''}"
 									oncontextmenu={(e) => openMenu(e, { kind: 'column', column: col, columns, sheet: sheet?.name, columnCopy: columnCopyFor(col) })}
 								>
 
@@ -1343,7 +1370,7 @@ import { pinStyle, type NoteColor } from '$lib/stores/note-colors.js';
 									{@const cellFull = fullValueFor(sheet?.fullValues, rowOrigIdx, col)}
 									{@const cellExpanded = isExpanded(expandedCell, rowOrigIdx, col)}
 									<td
-										class="px-3 py-1.5 text-gray-700 dark:text-gray-300 whitespace-nowrap {selectedColumn === col ? 'bg-blue-50 dark:bg-blue-950/20' : ''} {isHighlightedCell ? 'cell-highlight' : ''} {multi.has(col, rowOrigIdx) ? 'multi-sel' : ''} {rangeFlash !== null && inRangeFlash(col, rowOrigIdx) ? 'cell-highlight' : ''} {rowFlash !== null && inRowFlash(rowOrigIdx) ? 'cell-highlight' : ''} relative"
+										class="px-3 py-1.5 text-gray-700 dark:text-gray-300 whitespace-nowrap {selectedColumn === col ? 'bg-blue-50 dark:bg-blue-950/20' : ''} {isHighlightedCell ? 'cell-highlight' : ''} {flashedColumn === col ? 'cell-highlight' : ''} {multi.has(col, rowOrigIdx) ? 'multi-sel' : ''} {rangeFlash !== null && inRangeFlash(col, rowOrigIdx) ? 'cell-highlight' : ''} {rowFlash !== null && inRowFlash(rowOrigIdx) ? 'cell-highlight' : ''} relative"
 										onclick={(e) => { e.stopPropagation(); expandedCell = afterClick(expandedCell, rowOrigIdx, col); onCellClick(e, col, absIdx, rowOrigIdx, row as Record<string, unknown>); }}
 										onmousedown={(e) => { if (e.shiftKey) e.preventDefault(); }}
 										ondblclick={(e) => onCellDblClick(e, rowOrigIdx, col)}
