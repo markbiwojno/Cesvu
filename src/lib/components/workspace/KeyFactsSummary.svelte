@@ -60,7 +60,8 @@
 		clearKeyFactsHeight();
 	}
 
-	/** txt, md and DOCX are one unit with no pages, so their facts jump by character range instead. */
+	/** txt, md and DOCX are one unit with no pages, so their facts jump by character range instead.
+ * DOCX facts show no location label: its text is normalised, so line numbers would not match Word. */
 const byRange = $derived(
 	workspace.file?.type === 'txt' || workspace.file?.type === 'md' || workspace.file?.type === 'docx'
 );
@@ -140,7 +141,9 @@ function jumpTo(f: { page: number | null; text: string; start: number; end: numb
 												<span class="min-w-0 truncate">
 													{f.text}{#if f.ambiguous}<span class="ml-1 text-[10px] text-amber-600 dark:text-amber-400">(ambiguous)</span>{/if}
 												</span>
-												<span class="flex-shrink-0 text-[10px] text-gray-500 dark:text-gray-400">{f.location}</span>
+												{#if workspace.file?.type !== 'docx'}
+											<span class="flex-shrink-0 text-[10px] text-gray-500 dark:text-gray-400">{f.location}</span>
+										{/if}
 											</button>
 										</li>
 									{/each}

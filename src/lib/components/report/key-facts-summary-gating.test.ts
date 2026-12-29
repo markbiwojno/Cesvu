@@ -66,6 +66,10 @@ describe('Key Facts summary wiring', () => {
 		expect(doc).toContain('workspace.clearGoToPage()');
 	});
 
+	it('shows no location label for DOCX, whose line numbers would not match Word', () => {
+		expect(summary).toContain("{#if workspace.file?.type !== 'docx'}");
+	});
+
 	it('reads DOCX from the same text the highlighter draws, with image tokens blanked', () => {
 		expect(summary).toContain("if (file?.type === 'docx') return getTextKeyFacts(maskImageTokens(workspace.documentText));");
 		expect(summary).toContain('const byRange = $derived(');
