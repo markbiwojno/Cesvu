@@ -10,6 +10,7 @@ export const NOTE_SORTS = [
 	'oldest',
 	'newest',
 	'author',
+	'authorZA',
 	'colorRYG',
 	'colorYRG',
 	'colorGYR'
@@ -21,6 +22,7 @@ export const NOTE_SORT_LABELS: Record<NoteSort, string> = {
 	oldest: 'Oldest first',
 	newest: 'Newest first',
 	author: 'Author (A-Z)',
+	authorZA: 'Author (Z-A)',
 	colorRYG: 'Color:',
 	colorYRG: 'Color:',
 	colorGYR: 'Color:'
@@ -59,6 +61,14 @@ function byAuthor(a: Note, b: Note): number {
 	);
 }
 
+/** Notetaker Z-A (case-insensitive), newest first within the same author. */
+function byAuthorZA(a: Note, b: Note): number {
+	return (
+		-a.author.trim().localeCompare(b.author.trim(), undefined, { sensitivity: 'base' }) ||
+		byNewest(a, b)
+	);
+}
+
 /** Colour order from `order`, newest first within the same colour. */
 function byColorOrder(order: readonly SwatchColor[]): (a: Note, b: Note) => number {
 	return (a, b) => {
@@ -71,6 +81,7 @@ const COMPARATORS: Record<NoteSort, (a: Note, b: Note) => number> = {
 	newest: byNewest,
 	oldest: byOldest,
 	author: byAuthor,
+	authorZA: byAuthorZA,
 	colorRYG: byColorOrder(COLOR_SORT_ORDERS.colorRYG!),
 	colorYRG: byColorOrder(COLOR_SORT_ORDERS.colorYRG!),
 	colorGYR: byColorOrder(COLOR_SORT_ORDERS.colorGYR!)

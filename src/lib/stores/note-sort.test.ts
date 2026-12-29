@@ -57,6 +57,11 @@ describe('sortNotes', () => {
 		expect(ids(sortNotes(notes, 'colorGYR'))).toEqual(['c', 'd', 'b', 'a']);
 	});
 
+	it('sorts by notetaker Z-A, newest first within an author', () => {
+		// Sam: c (3000) before a (1000); Bea (d); alex (b)
+		expect(ids(sortNotes(notes, 'authorZA'))).toEqual(['c', 'a', 'd', 'b']);
+	});
+
 	it('does not change the input array', () => {
 		const before = ids(notes);
 		sortNotes(notes, 'author');
@@ -71,6 +76,7 @@ describe('sort options', () => {
 			'oldest',
 			'newest',
 			'author',
+			'authorZA',
 			'colorRYG',
 			'colorYRG',
 			'colorGYR'
