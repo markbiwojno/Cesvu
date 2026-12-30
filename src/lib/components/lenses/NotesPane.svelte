@@ -304,13 +304,15 @@
 						</div>
 						<div class="flex items-center gap-1.5 flex-shrink-0">
 							{#if !note.replyTo}
-								<button
-									type="button"
-									onclick={(e) => { e.stopPropagation(); notesStore.setResolved(note.id, !note.resolved); }}
-									class="flex-shrink-0 text-[11px] leading-none font-bold text-black dark:text-white hover:opacity-70 transition-opacity"
+								<input
+									type="checkbox"
+									checked={note.resolved}
+									onclick={(e) => e.stopPropagation()}
+									onchange={(e) => notesStore.setResolved(note.id, e.currentTarget.checked)}
+									class="flex-shrink-0 m-0 h-3 w-3 cursor-pointer accent-black dark:accent-white"
 									aria-label={note.resolved ? 'Mark Unresolved' : 'Mark Resolved'}
 									title={note.resolved ? 'Mark Unresolved' : 'Mark Resolved'}
-								>&#10004;</button>
+								/>
 							{/if}
 							<!-- Swatches stay hidden until the "Color" label is hovered (or focus is inside the group). -->
 							{#if !note.replyTo && !note.resolved}
