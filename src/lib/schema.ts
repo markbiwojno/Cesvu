@@ -141,6 +141,11 @@ export interface DocumentAnnotation {
 	createdInLens?: 'contract' | 'document';
 	/** Pin colour in the CSV/Excel views; absent = default yellow. */
 	color?: 'green' | 'red';
+	/**
+	 * (additive/optional, no schema version bump) The id of the note this one replies to.
+	 * Absent on top-level notes. A reply shares its parent's anchor and is shown indented under it.
+	 */
+	replyTo?: string;
 	/** Plaintext author (self-reported; no auth in v1). */
 	author: string;
 	/** Annotation body. (Will be ciphertext once encryption lands.) */

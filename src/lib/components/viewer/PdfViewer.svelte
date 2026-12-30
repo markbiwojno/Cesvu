@@ -27,6 +27,7 @@
 	import { workspace } from '$lib/stores/workspace.svelte.js';
 	import { notesStore } from '$lib/stores/notesStore.svelte.js';
 	import { pinStyle } from '$lib/stores/note-colors.js';
+	import { replyPinStyle, topLevelNumbers } from '$lib/stores/note-replies.js';
 	import NotePopover from '$lib/components/viewer/NotePopover.svelte';
 	import { popoverNotes, type PopoverNote } from '$lib/components/viewer/note-popover.js';
 	import type { PdfPinPosition } from '$lib/schema.js';
@@ -360,7 +361,7 @@
 	 *  container, so they scroll with the pages — no per-scroll recompute of y).
 	 *  x is the left edge of the rendered page (pages are mx-auto-centered, so a
 	 *  fixed container-edge x would land in the empty margin beside the PDF). */
-	let pinPositions = $state<{ id: string; index: number; x: number; y: number; exact: boolean }[]>([]);
+	let pinPositions = $state<{ id: string; index: number; reply?: boolean; x: number; y: number; exact: boolean }[]>([]);
 
 	function recomputePins() {
 		if (!scrollEl || docTextLength <= 0) {
@@ -375,7 +376,8 @@
 		const pinX = Math.max(2, pageLeft - 14); // sit just outside the page's left margin
 		const slotEls = scrollEl.querySelectorAll<HTMLElement>('.pdf-page-slot');
 		const prose = notesStore.notes.filter((n) => n.anchor.kind === 'prose');
-		pinPositions = prose.map((n, i) => {
+		const proseTop = topLevelNumbers(prose);
+		pinPositions = prose.map((n) => {
 			const anchor = n.anchor.kind === 'prose' ? n.anchor : null;
 			const offset = anchor ? anchor.offset : 0;
 			// A note with a saved click position is drawn on the exact spot of its page (the slot
@@ -388,11 +390,11 @@
 					saved.xFrac,
 					saved.yFrac
 				);
-				return { id: n.id, index: i + 1, x: spot.x, y: spot.y, exact: true };
+				return { id: n.id, index: proseTop.get(n.id) ?? 0, reply: !!n.replyTo, x: spot.x, y: spot.y, exact: true };
 			}
 			// No saved position (a click in the gap between pages): approximate, in the left margin.
 			const frac = docTextLength > 0 ? offset / docTextLength : 0;
-			return { id: n.id, index: i + 1, x: pinX, y: Math.max(0, Math.min(frac * h, h)), exact: false };
+			return { id: n.id, index: proseTop.get(n.id) ?? 0, reply: !!n.replyTo, x: pinX, y: Math.max(0, Math.min(frac * h, h)), exact: false };
 		});
 	}
 
@@ -586,7 +588,7 @@
 				class="note-pin absolute z-20 flex {pin.exact ? '' : '-translate-y-1/2'} items-center gap-1"
 				class:pin-flash={flashedNoteId === pin.id && !pin.exact}
 				class:pin-flash-exact={flashedNoteId === pin.id && pin.exact}
-				style={pinStyle(colorById.get(pin.id)) + (pin.exact
+				style={(pin.reply ? replyPinStyle(pinStyle(colorById.get(pin.id))) : pinStyle(colorById.get(pin.id))) + (pin.exact
 					? `left:${pin.x - 8}px;top:${pin.y - 20}px;`
 					: `left:${pin.x}px;top:${pin.y}px;`)}
 				title={pin.exact
@@ -602,7 +604,7 @@
 						fill="currentColor" stroke="#78350f" stroke-width="1" />
 				</svg>
 				<span class="text-[10px] font-bold leading-none pin-badge bg-slate-950/80 rounded px-1">
-					{pin.index}
+					{pin.reply ? 'R' : pin.index}
 				</span>
 			</button>
 		{/each}

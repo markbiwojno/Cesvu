@@ -35,6 +35,7 @@ import { newId } from '$lib/utils/id.js';
 import { parseNoteColor, type NoteColor } from '$lib/stores/note-colors.js';
 import { DEFAULT_AUTHOR } from '$lib/stores/note-default-author.js';
 import { parseNoteSort, DEFAULT_NOTE_SORT, type NoteSort } from '$lib/stores/note-sort.js';
+import { removeThread } from '$lib/stores/note-replies.js';
 import {
 	rangeContains,
 	rangesIntersect,
@@ -81,6 +82,8 @@ export interface Note {
 	createdAt: number;
 	/** Pin colour in the CSV/Excel views. Undefined = the default yellow. */
 	color?: NoteColor;
+	/** The id of the note this replies to. Absent on top-level notes. */
+	replyTo?: string;
 }
 
 /* Default author for v1 (no auth): see note-default-author.ts. */
@@ -219,7 +222,8 @@ function toAnnotation(n: Note): DocumentAnnotation {
 		author: n.author,
 		body: n.body,
 		createdAt: n.createdAt,
-		...(n.color ? { color: n.color } : {})
+		...(n.color ? { color: n.color } : {}),
+		...(n.replyTo ? { replyTo: n.replyTo } : {})
 	};
 }
 
@@ -229,7 +233,8 @@ function toAnnotation(n: Note): DocumentAnnotation {
 function fromAnnotation(a: DocumentAnnotation): Note {
 	const note = a.anchor ? noteFromAnchor(a.id, a.anchor, a) : noteFromAnchorId(a.id, a.anchorId, a);
 	const color = parseNoteColor(a.color);
-	return color ? { ...note, color } : note;
+	const coloured = color ? { ...note, color } : note;
+	return typeof a.replyTo === 'string' && a.replyTo ? { ...coloured, replyTo: a.replyTo } : coloured;
 }
 
 /** Build a Note from a structured anchor. */
@@ -564,6 +569,27 @@ function notesForRowIndex(sheet: string, rowIndex: number): Note[] {
 	return notes.filter((n) => n.anchor.kind === 'row' && rowAnchorContains(n.anchor, sheet, rowIndex));
 }
 
+/**
+ * Add a reply to any note, including another reply. The reply shares the top-level note's
+ * anchor, so it sits in the same place on the document. Unknown parents return null. The
+ * author is always the stored display name and is not checked against the parent's.
+ */
+function addReply(parentId: string, body = ''): Note | null {
+	const parent = notes.find((n) => n.id === parentId);
+	if (!parent) return null;
+	const note: Note = {
+		id: newId('note'),
+		anchor: parent.anchor,
+		replyTo: parent.id,
+		author: getStoredAuthorName(),
+		body,
+		createdAt: Date.now()
+	};
+	insertSorted(note);
+	persist();
+	return note;
+}
+
 /** Replace a note's body (edit). No-op if the id is unknown. */
 function updateNote(id: string, body: string) {
 	notes = notes.map((n) => (n.id === id ? { ...n, body } : n));
@@ -592,7 +618,7 @@ function setColor(id: string, color: NoteColor | undefined) {
 
 /** Delete a note by id. */
 function removeNote(id: string) {
-	notes = notes.filter((n) => n.id !== id);
+	notes = removeThread(notes, id);
 	persist();
 }
 
@@ -619,6 +645,7 @@ export const notesStore = {
 	replaceNotesForRange,
 	notesTouchingRange,
 	addNoteForRows,
+	addReply,
 	rowNotesTouching,
 	notesForRowIndex,
 	notesForCell,

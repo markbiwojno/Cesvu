@@ -33,6 +33,7 @@
 	import { notePalette, swatchOptions } from '$lib/stores/note-colors.js';
 	import { sheetToRevealForNote } from '$lib/stores/note-sheet-jump.js';
 	import { sortNotes } from '$lib/stores/note-sort.js';
+import { threadOrder, sameAuthor, topLevelNumbers } from '$lib/stores/note-replies.js';
 
 	/**
 	 * True when the active file is a PDF — the only file type where the
@@ -45,14 +46,28 @@
 	/** id → textarea, so focusNoteId can focus the right editor. */
 	let editors = $state<Record<string, HTMLTextAreaElement>>({});
 	let listEl = $state<HTMLDivElement | null>(null);
+	/** Id of the note whose reply box is open (one at a time), or null. */
+	let replyingToId = $state<string | null>(null);
+	let replyBody = $state('');
 
 	/** Anchor rect of the open "Notes as" popup (name + default colour); null when closed. */
 	let notesAsAnchor = $state<{ left: number; top: number; bottom: number } | null>(null);
 
-	/** Position of each note in creation order. Bubble numbers and pins use this, not the display order. */
-	const creationNumber = $derived(new Map(notesStore.notes.map((n, i): [string, number] => [n.id, i + 1])));
+	/** Pane number of each top-level note, in creation order. Replies have no number of their own. */
+	const topNumber = $derived(topLevelNumbers(notesStore.notes));
+	/** How many replies deep a note sits (0 = top-level), so nested replies indent further. */
+	function replyDepth(note: Note): number {
+		let depth = 0;
+		let parentId = note.replyTo;
+		const byId = new Map(notesStore.notes.map((n) => [n.id, n] as const));
+		while (parentId && depth < 50) {
+			depth++;
+			parentId = byId.get(parentId)?.replyTo;
+		}
+		return depth;
+	}
 	/** Bubbles in the order chosen in the header. */
-	const displayNotes = $derived(sortNotes(notesStore.notes, notesStore.getNoteSort()));
+	const displayNotes = $derived(threadOrder(sortNotes(notesStore.notes, notesStore.getNoteSort())));
 
 	let notesAsClosedAt = 0;
 
@@ -87,6 +102,22 @@
 
 	function onDelete(id: string) {
 		notesStore.removeNote(id);
+	}
+
+	/** Open the reply box under a note. The reply posts under the stored display name. */
+	function openReply(note: Note) {
+		replyingToId = note.id;
+		replyBody = '';
+	}
+
+	function cancelReply() {
+		replyingToId = null;
+	}
+
+	function postReply(parent: Note) {
+		if (!replyBody.trim()) return;
+		notesStore.addReply(parent.id, replyBody.trim());
+		replyingToId = null;
 	}
 
 	/**
@@ -234,16 +265,23 @@
 					class="rounded-xl border border-gray-200 dark:border-slate-700 bg-white dark:bg-slate-800/60 p-3 space-y-2 cursor-pointer
 						hover:border-blue-400 dark:hover:border-blue-700/70 transition-colors"
 					onclick={() => onBubbleClick(note)}
+					style={note.replyTo ? 'margin-left: ' + Math.min(replyDepth(note), 4) * 1.5 + 'rem' : ''}
+					class:border-l-2={!!note.replyTo}
+					class:border-l-blue-400={!!note.replyTo}
 				>
 					<!-- Bubble header -->
 					<div class="flex items-center justify-between gap-2">
 						<div class="flex items-center gap-2 min-w-0">
-							<span
-								class="flex-shrink-0 w-5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center"
-								style="background: {notePalette(note.color).bg}; color: {notePalette(note.color).fg};"
-							>
-								{creationNumber.get(note.id) ?? ''}
-							</span>
+							{#if note.replyTo}
+								<span class="flex-shrink-0 text-[10px] font-semibold text-gray-500 dark:text-gray-400">Re #{topNumber.get(note.replyTo) ?? ''}</span>
+							{:else}
+								<span
+									class="flex-shrink-0 w-5 h-5 rounded-full text-[10px] font-bold flex items-center justify-center"
+									style="background: {notePalette(note.color).bg}; color: {notePalette(note.color).fg};"
+								>
+									{topNumber.get(note.id) ?? ''}
+								</span>
+							{/if}
 							<input
 								value={note.author}
 								oninput={(e) => notesStore.updateAuthor(note.id, e.currentTarget.value)}
@@ -258,6 +296,7 @@
 						</div>
 						<div class="flex items-center gap-1.5 flex-shrink-0">
 							<!-- Swatches stay hidden until the "Color" label is hovered (or focus is inside the group). -->
+							{#if !note.replyTo}
 							<div class="note-color-group" role="presentation" onclick={(e) => e.stopPropagation()}>
 								<span class="note-color-label" title="Change this note's colour">Color</span>
 								<span class="note-color-swatches">
@@ -273,6 +312,7 @@
 									{/each}
 								</span>
 							</div>
+							{/if}
 						<button
 							onclick={(e) => { e.stopPropagation(); onDelete(note.id); }}
 							class="flex-shrink-0 text-gray-400 hover:text-red-600 dark:text-gray-600 dark:hover:text-red-400 transition-colors text-xs"
@@ -369,6 +409,31 @@
 							focus:ring-1 focus:ring-blue-600 transition-colors max-h-40 overflow-y-auto"
 						style="field-sizing: content"
 					></textarea>
+					<div role="presentation" class="space-y-2" onclick={(e) => e.stopPropagation()}>
+						{#if replyingToId === note.id}
+							<div class="space-y-1.5 rounded-lg border border-blue-300 dark:border-blue-900 bg-blue-50/60 dark:bg-slate-900/60 p-2">
+								<textarea
+									bind:value={replyBody}
+									rows={2}
+									placeholder="Write a reply…"
+									aria-label="Reply to note {topNumber.get(note.id) ?? note.id}"
+									class="w-full resize-none rounded-md bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-700 text-sm text-gray-800 dark:text-gray-200 placeholder-gray-400 dark:placeholder-gray-600 px-2.5 py-2 focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+								></textarea>
+								<p class="text-[10px] text-gray-500 dark:text-gray-400">Posting as <span class="font-medium text-gray-700 dark:text-gray-300">{notesStore.getStoredAuthorName()}</span></p>
+								{#if sameAuthor(notesStore.getStoredAuthorName(), note.author)}
+									<p class="text-[10px] text-amber-600 dark:text-amber-400">Same author as the original note.</p>
+								{/if}
+								<div class="flex justify-end gap-2">
+									<button type="button" onclick={cancelReply} class="text-[11px] text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 transition-colors">Cancel</button>
+									<button type="button" onclick={() => postReply(note)} disabled={!replyBody.trim()} class="text-[11px] font-medium px-2.5 py-1 rounded bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">Post reply</button>
+								</div>
+							</div>
+						{:else}
+							<div class="flex justify-end">
+								<button type="button" onclick={() => openReply(note)} class="text-[9px] text-gray-300 hover:text-blue-500 dark:text-gray-700 dark:hover:text-blue-400 transition-colors" title="Reply to this note">Reply</button>
+							</div>
+						{/if}
+					</div>
 				</div>
 			{/each}
 		{/if}

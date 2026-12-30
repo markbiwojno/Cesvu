@@ -25,6 +25,7 @@
 	import { columnToText, COLUMN_COPY_MAX_ROWS } from '$lib/components/viewer/column-copy.js';
 	import { planCellPins, type CellPin, type PlannedPin } from '$lib/components/viewer/pin-stack.js';
 import { pinStyle, type NoteColor } from '$lib/stores/note-colors.js';
+	import { replyPinStyle, topLevelNumbers } from '$lib/stores/note-replies.js';
 import { pinJumpFor, scrollColumnIntoView } from '$lib/components/viewer/pin-jump.js';
 	import PinOverflow from '$lib/components/viewer/PinOverflow.svelte';
 	import NotePopover from '$lib/components/viewer/NotePopover.svelte';
@@ -1625,25 +1626,29 @@ import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte'
 		return m;
 	});
 
+	/** Pane number of each top-level note. Replies have no number; their pins are drawn darker. */
+	const topNumber = $derived(topLevelNumbers(notesStore.notes));
 	const cellPinLists = $derived.by<Map<string, CellPin[]>>(() => {
 		const out = new Map<string, CellPin[]>();
-		notesStore.notes.forEach((n, i) => {
+		for (const n of notesStore.notes) {
 			const pc = pinCellOf(n.anchor);
-			if (!pc) return;
+			if (!pc) continue;
 			const key = `${pc.column}\0${pc.row}`;
 			const list = out.get(key);
-			if (list) list.push({ id: n.id, num: i + 1, color: n.color });
-			else out.set(key, [{ id: n.id, num: i + 1, color: n.color }]);
-		});
+			const pin = { id: n.id, num: topNumber.get(n.id) ?? 0, color: n.color, isReply: !!n.replyTo };
+			if (list) list.push(pin);
+			else out.set(key, [pin]);
+		}
 		return out;
 	});
 	const columnNotePaneNumber = $derived.by<Map<string, number>>(() => {
 		const out = new Map<string, number>();
-		notesStore.notes.forEach((n, i) => {
-			if (n.anchor.kind !== 'cell') return;
-			if (n.anchor.rowIndex !== -1) return;
-			if (!out.has(n.anchor.column)) out.set(n.anchor.column, i + 1);
-		});
+		for (const n of notesStore.notes) {
+			if (n.replyTo) continue;
+			if (n.anchor.kind !== 'cell') continue;
+			if (n.anchor.rowIndex !== -1) continue;
+			if (!out.has(n.anchor.column)) out.set(n.anchor.column, topNumber.get(n.id) ?? 0);
+		}
 		return out;
 	});
 
@@ -3390,7 +3395,7 @@ import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte'
 										{#if showCellPins && cellNotes > 0}
 											{@const planned = planCellPins(cellPinLists.get(`${col}\0${rowOrigIdx}`) ?? [])}
 {#each planned as pp (pp.left)}
-<span class="cell-note-pin {pp.kind === 'more' ? 'cell-note-pin--more' : ''}" style="left: {pp.left}px; {pp.kind === 'more' ? '' : pinStyle(colorById.get(pp.id))}" role="button" tabindex="0" title="{cellNotes} note{cellNotes === 1 ? '' : 's'} on {col} · row {rowOrigIdx + 1} — {pp.title}" aria-label="Open {pp.kind === 'more' ? 'more notes' : 'note '+pp.label} on {col} row {rowOrigIdx + 1}" onclick={(e) => { e.stopPropagation(); openPin(e, pp); }} oncontextmenu={(e) => showNotePop(e, pp.all ? pp.all.map((x) => x.id) : [pp.id])} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openPin(e, pp); } }}>{pp.label}</span>
+<span class="cell-note-pin {pp.kind === 'more' ? 'cell-note-pin--more' : ''}" style="left: {pp.left}px; {pp.kind === 'more' ? '' : (pp.isReply ? replyPinStyle(pinStyle(colorById.get(pp.id))) : pinStyle(colorById.get(pp.id)))}" role="button" tabindex="0" title="{cellNotes} note{cellNotes === 1 ? '' : 's'} on {col} · row {rowOrigIdx + 1} — {pp.title}" aria-label="Open {pp.kind === 'more' ? 'more notes' : 'note '+pp.label} on {col} row {rowOrigIdx + 1}" onclick={(e) => { e.stopPropagation(); openPin(e, pp); }} oncontextmenu={(e) => showNotePop(e, pp.all ? pp.all.map((x) => x.id) : [pp.id])} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openPin(e, pp); } }}>{pp.label}</span>
 {/each}
 										{/if}
 										{#if showCellPins && cellNotes === 0 && rangeNotes.length > 0}
