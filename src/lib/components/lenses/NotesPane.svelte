@@ -29,6 +29,7 @@
 	import { workspace } from '$lib/stores/workspace.svelte.js';
 	import { notesStore, type Note } from '$lib/stores/notesStore.svelte.js';
 	import NotesAsPopover from './NotesAsPopover.svelte';
+	import NotesSearchPopover from './NotesSearchPopover.svelte';
 	import { describeRange, describeRows } from '$lib/stores/note-range.js';
 	import { notePalette, swatchOptions } from '$lib/stores/note-colors.js';
 	import { sheetToRevealForNote } from '$lib/stores/note-sheet-jump.js';
@@ -80,6 +81,33 @@
 		if (Date.now() - notesAsClosedAt < 250) return;
 		const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
 		notesAsAnchor = { left: r.left, top: r.top, bottom: r.bottom };
+	}
+
+	/** Anchor rect of the open note search dropdown (magnifier); null when closed. */
+	let searchAnchor = $state<{ left: number; top: number; bottom: number } | null>(null);
+	let searchClosedAt = 0;
+
+	function closeSearch() {
+		searchAnchor = null;
+		searchClosedAt = Date.now();
+	}
+
+	function openSearch(e: MouseEvent) {
+		// Same guard as the Notes-as chip: an outside press that closed the dropdown must not reopen it.
+		if (Date.now() - searchClosedAt < 250) return;
+		const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+		searchAnchor = { left: r.left, top: r.top, bottom: r.bottom };
+	}
+
+	/** Jump to a search result: same as clicking its bubble, then focus its editor. */
+	function pickSearchResult(note: Note) {
+		closeSearch();
+		onBubbleClick(note);
+		const ta = editors[note.id];
+		if (ta) {
+			ta.scrollIntoView({ behavior: 'smooth', block: 'center' });
+			ta.focus();
+		}
 	}
 
 
@@ -218,7 +246,17 @@
 				</span>
 			{/if}
 		</div>
-		<button
+		<div class="flex items-center gap-2">
+			<button
+				type="button"
+				onclick={openSearch}
+				class="text-[10px] leading-none text-gray-400 hover:text-gray-600 dark:text-gray-600 dark:hover:text-gray-400 transition-colors"
+				title="Search unresolved notes"
+				aria-label="Search unresolved notes"
+				aria-haspopup="dialog"
+				aria-expanded={searchAnchor !== null}
+			>🔍</button>
+			<button
 				onclick={openNotesAs}
 				class="text-[10px] text-gray-400 hover:text-gray-600 dark:text-gray-600 dark:hover:text-gray-400 transition-colors"
 				title="Set the name and color for your new notes"
@@ -227,6 +265,7 @@
 			>
 				Notes as: <span class="text-gray-600 dark:text-gray-400 font-medium">{notesStore.getStoredAuthorName()}</span> ✎
 			</button>
+		</div>
 		{#if notesAsAnchor}
 			<NotesAsPopover
 				name={notesStore.getStoredAuthorName()}
@@ -237,6 +276,15 @@
 				onname={(n) => notesStore.setStoredAuthorName(n)}
 				onpick={(c) => notesStore.setDefaultNoteColor(c)}
 				onclose={closeNotesAs}
+			/>
+		{/if}
+		{#if searchAnchor}
+			<NotesSearchPopover
+				notes={notesStore.notes}
+				numbers={topNumber}
+				anchor={searchAnchor}
+				onpick={pickSearchResult}
+				onclose={closeSearch}
 			/>
 		{/if}
 	</div>
