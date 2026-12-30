@@ -449,7 +449,7 @@
 							</div>
 						{:else}
 							<div class="flex justify-end">
-								{#if !note.resolved}<button type="button" onclick={() => openReply(note)} class="text-[9px] leading-none px-2 py-0.5 rounded bg-gray-800 text-white hover:bg-gray-700 dark:bg-gray-200 dark:text-gray-900 dark:hover:bg-white transition-colors" title="Reply to this note">Reply</button>{/if}
+								{#if !note.resolved}<button type="button" onclick={() => openReply(note)} class="text-[9px] leading-none px-2 py-0.5 rounded bg-gray-200 text-gray-700 hover:bg-gray-300 dark:bg-gray-700 dark:text-gray-200 dark:hover:bg-gray-600 transition-colors" title="Reply to this note">Reply</button>{/if}
 							</div>
 						{/if}
 					</div>
