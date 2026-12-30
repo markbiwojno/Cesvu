@@ -5,7 +5,7 @@
  * Pure helpers with no store or browser code, so they can be unit-tested directly.
  */
 import type { Note } from '$lib/stores/notesStore.svelte.js';
-import { sortNotes } from '$lib/stores/note-sort.js';
+import { sortNotes, type NoteSort } from '$lib/stores/note-sort.js';
 
 /**
  * Re-order an already-sorted list so each reply sits directly after its parent.
@@ -59,8 +59,8 @@ export function replyPinStyle(pinStyleText: string): string {
 	return `${pinStyleText}filter: brightness(0.72);`;
 }
 
-/** The notes left after deleting `id`: the note itself and any replies to it. */
-export function removeThread(notes: readonly Note[], id: string): Note[] {
+/** The ids of `id` and every reply beneath it, at any depth. An unknown id gives just `id`. */
+export function threadIds(notes: readonly Pick<Note, 'id' | 'replyTo'>[], id: string): Set<string> {
 	const doomed = new Set<string>([id]);
 	let grew = true;
 	while (grew) {
@@ -72,5 +72,39 @@ export function removeThread(notes: readonly Note[], id: string): Note[] {
 			}
 		}
 	}
+	return doomed;
+}
+
+/** The notes left after deleting `id`: the note itself and any replies to it. */
+export function removeThread(notes: readonly Note[], id: string): Note[] {
+	const doomed = threadIds(notes, id);
 	return notes.filter((n) => !doomed.has(n.id));
+}
+
+/** True when a note sits under a resolved note, at any depth. Such a note can't be reopened alone. */
+export function hasResolvedAncestor(
+	notes: readonly Pick<Note, 'id' | 'replyTo' | 'resolved'>[],
+	id: string
+): boolean {
+	const byId = new Map(notes.map((n) => [n.id, n] as const));
+	let parentId = byId.get(id)?.replyTo;
+	for (let depth = 0; parentId && depth < 50; depth++) {
+		const parent = byId.get(parentId);
+		if (!parent) return false;
+		if (parent.resolved) return true;
+		parentId = parent.replyTo;
+	}
+	return false;
+}
+
+/**
+ * Display order for the Notes pane: open threads first, then resolved threads (listed below a
+ * "Resolved Notes" rule). Each group follows the chosen sort and keeps replies under their parent.
+ */
+export function arrangeNotes(notes: readonly Note[], sort: NoteSort): Note[] {
+	const sorted = sortNotes(notes, sort);
+	return [
+		...threadOrder(sorted.filter((n) => !n.resolved)),
+		...threadOrder(sorted.filter((n) => n.resolved))
+	];
 }

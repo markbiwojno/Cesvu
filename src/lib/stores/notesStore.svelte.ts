@@ -35,7 +35,7 @@ import { newId } from '$lib/utils/id.js';
 import { parseNoteColor, type NoteColor } from '$lib/stores/note-colors.js';
 import { DEFAULT_AUTHOR } from '$lib/stores/note-default-author.js';
 import { parseNoteSort, DEFAULT_NOTE_SORT, type NoteSort } from '$lib/stores/note-sort.js';
-import { removeThread } from '$lib/stores/note-replies.js';
+import { removeThread, hasResolvedAncestor, threadIds } from '$lib/stores/note-replies.js';
 import {
 	rangeContains,
 	rangesIntersect,
@@ -84,6 +84,11 @@ export interface Note {
 	color?: NoteColor;
 	/** The id of the note this replies to. Absent on top-level notes. */
 	replyTo?: string;
+	/**
+	 * (optional) True once this note's thread is resolved. Resolved notes are read-only and cannot be
+	 * replied to. Absent = open.
+	 */
+	resolved?: boolean;
 }
 
 /* Default author for v1 (no auth): see note-default-author.ts. */
@@ -223,7 +228,8 @@ function toAnnotation(n: Note): DocumentAnnotation {
 		body: n.body,
 		createdAt: n.createdAt,
 		...(n.color ? { color: n.color } : {}),
-		...(n.replyTo ? { replyTo: n.replyTo } : {})
+		...(n.replyTo ? { replyTo: n.replyTo } : {}),
+		...(n.resolved ? { resolved: true } : {})
 	};
 }
 
@@ -234,7 +240,8 @@ function fromAnnotation(a: DocumentAnnotation): Note {
 	const note = a.anchor ? noteFromAnchor(a.id, a.anchor, a) : noteFromAnchorId(a.id, a.anchorId, a);
 	const color = parseNoteColor(a.color);
 	const coloured = color ? { ...note, color } : note;
-	return typeof a.replyTo === 'string' && a.replyTo ? { ...coloured, replyTo: a.replyTo } : coloured;
+	const replied = typeof a.replyTo === 'string' && a.replyTo ? { ...coloured, replyTo: a.replyTo } : coloured;
+	return a.resolved === true ? { ...replied, resolved: true } : replied;
 }
 
 /** Build a Note from a structured anchor. */
@@ -576,7 +583,7 @@ function notesForRowIndex(sheet: string, rowIndex: number): Note[] {
  */
 function addReply(parentId: string, body = ''): Note | null {
 	const parent = notes.find((n) => n.id === parentId);
-	if (!parent) return null;
+	if (!parent || parent.resolved) return null;
 	const note: Note = {
 		id: newId('note'),
 		anchor: parent.anchor,
@@ -590,8 +597,14 @@ function addReply(parentId: string, body = ''): Note | null {
 	return note;
 }
 
-/** Replace a note's body (edit). No-op if the id is unknown. */
+/** True when the note with this id is resolved (read-only). */
+function isResolved(id: string): boolean {
+	return notes.some((n) => n.id === id && n.resolved === true);
+}
+
+/** Replace a note's body (edit). No-op if the id is unknown or the note is resolved. */
 function updateNote(id: string, body: string) {
+	if (isResolved(id)) return;
 	notes = notes.map((n) => (n.id === id ? { ...n, body } : n));
 	persist();
 }
@@ -602,12 +615,14 @@ function updateNote(id: string, body: string) {
  * value or affect any other note.
  */
 function updateAuthor(id: string, author: string) {
+	if (isResolved(id)) return;
 	notes = notes.map((n) => (n.id === id ? { ...n, author } : n));
 	persist();
 }
 
 /** Set (or with undefined, clear back to yellow) a note's pin colour. */
 function setColor(id: string, color: NoteColor | undefined) {
+	if (isResolved(id)) return;
 	notes = notes.map((n) => {
 		if (n.id !== id) return n;
 		const { color: _old, ...rest } = n;
@@ -616,8 +631,21 @@ function setColor(id: string, color: NoteColor | undefined) {
 	persist();
 }
 
+/**
+ * Mark a thread resolved, or reopen it. Marking a note also marks every reply beneath it. Reopening
+ * is refused while an ancestor is still resolved. No-op if the id is unknown.
+ */
+function setResolved(id: string, resolved: boolean) {
+	if (!notes.some((n) => n.id === id)) return;
+	if (!resolved && hasResolvedAncestor(notes, id)) return;
+	const thread = threadIds(notes, id);
+	notes = notes.map((n) => (thread.has(n.id) ? { ...n, resolved } : n));
+	persist();
+}
+
 /** Delete a note by id. */
 function removeNote(id: string) {
+	if (isResolved(id)) return;
 	notes = removeThread(notes, id);
 	persist();
 }
@@ -653,6 +681,7 @@ export const notesStore = {
 	updateNote,
 	updateAuthor,
 	setColor,
+	setResolved,
 	removeNote,
 	clear,
 	getStoredAuthorName,

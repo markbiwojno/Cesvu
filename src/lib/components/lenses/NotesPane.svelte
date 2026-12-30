@@ -32,8 +32,7 @@
 	import { describeRange, describeRows } from '$lib/stores/note-range.js';
 	import { notePalette, swatchOptions } from '$lib/stores/note-colors.js';
 	import { sheetToRevealForNote } from '$lib/stores/note-sheet-jump.js';
-	import { sortNotes } from '$lib/stores/note-sort.js';
-import { threadOrder, sameAuthor, topLevelNumbers } from '$lib/stores/note-replies.js';
+	import { arrangeNotes, sameAuthor, topLevelNumbers } from '$lib/stores/note-replies.js';
 
 	/**
 	 * True when the active file is a PDF — the only file type where the
@@ -67,7 +66,7 @@ import { threadOrder, sameAuthor, topLevelNumbers } from '$lib/stores/note-repli
 		return depth;
 	}
 	/** Bubbles in the order chosen in the header. */
-	const displayNotes = $derived(threadOrder(sortNotes(notesStore.notes, notesStore.getNoteSort())));
+	const displayNotes = $derived(arrangeNotes(notesStore.notes, notesStore.getNoteSort()));
 
 	let notesAsClosedAt = 0;
 
@@ -257,8 +256,15 @@ import { threadOrder, sameAuthor, topLevelNumbers } from '$lib/stores/note-repli
 				</p>
 			</div>
 		{:else}
-			{#each displayNotes as note (note.id)}
+			{#each displayNotes as note, i (note.id)}
 				{@const chip = anchorChip(note)}
+				{#if note.resolved && (i === 0 || !displayNotes[i - 1].resolved)}
+					<div class="flex items-center gap-2 pt-1" role="separator" aria-label="Resolved Notes">
+						<hr class="flex-1 border-gray-300 dark:border-slate-700" />
+						<span class="text-[10px] font-medium text-gray-500 dark:text-gray-400 whitespace-nowrap">Resolved Notes</span>
+						<hr class="flex-1 border-gray-300 dark:border-slate-700" />
+					</div>
+				{/if}
 				<!-- svelte-ignore a11y_no_static_element_interactions -->
 				<!-- svelte-ignore a11y_click_events_have_key_events -->
 				<div
@@ -268,6 +274,7 @@ import { threadOrder, sameAuthor, topLevelNumbers } from '$lib/stores/note-repli
 					style={note.replyTo ? 'margin-left: ' + Math.min(replyDepth(note), 4) * 1.5 + 'rem' : ''}
 					class:border-l-2={!!note.replyTo}
 					class:border-l-blue-400={!!note.replyTo}
+					class:opacity-60={!!note.resolved}
 				>
 					<!-- Bubble header -->
 					<div class="flex items-center justify-between gap-2">
@@ -285,6 +292,7 @@ import { threadOrder, sameAuthor, topLevelNumbers } from '$lib/stores/note-repli
 							<input
 								value={note.author}
 								oninput={(e) => notesStore.updateAuthor(note.id, e.currentTarget.value)}
+								disabled={!!note.resolved}
 								onclick={(e) => e.stopPropagation()}
 								maxlength={64}
 								placeholder="Author"
@@ -295,17 +303,26 @@ import { threadOrder, sameAuthor, topLevelNumbers } from '$lib/stores/note-repli
 							<span class="text-[10px] text-gray-400 dark:text-gray-600 flex-shrink-0">{formatTime(note.createdAt)}</span>
 						</div>
 						<div class="flex items-center gap-1.5 flex-shrink-0">
-							<!-- Swatches stay hidden until the "Color" label is hovered (or focus is inside the group). -->
 							{#if !note.replyTo}
+								<button
+									type="button"
+									onclick={(e) => { e.stopPropagation(); notesStore.setResolved(note.id, !note.resolved); }}
+									class="flex-shrink-0 text-[11px] leading-none font-bold text-black dark:text-white hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
+									aria-label={note.resolved ? 'Mark Unresolved' : 'Mark Resolved'}
+									title={note.resolved ? 'Mark Unresolved' : 'Mark Resolved'}
+								>&#10003;</button>
+							{/if}
+							<!-- Swatches stay hidden until the "Color" label is hovered (or focus is inside the group). -->
+							{#if !note.replyTo && !note.resolved}
 							<div class="note-color-group" role="presentation" onclick={(e) => e.stopPropagation()}>
-								<span class="note-color-label" title="Change this note's colour">Color</span>
+								<span class="note-color-label" title="Change this note's color">Color</span>
 								<span class="note-color-swatches">
 									{#each swatchOptions(note.color) as c, slot (slot)}
 										<button
 											type="button"
 											onclick={(e) => { e.stopPropagation(); notesStore.setColor(note.id, c === 'yellow' ? undefined : c); }}
-											aria-label="Colour this note {c}"
-											title="Colour this note {c}"
+											aria-label="Color this note {c}"
+											title="Color this note {c}"
 											class="note-color-swatch"
 											style="background: {notePalette(c === 'yellow' ? undefined : c).bg};"
 										></button>
@@ -315,6 +332,7 @@ import { threadOrder, sameAuthor, topLevelNumbers } from '$lib/stores/note-repli
 							{/if}
 						<button
 							onclick={(e) => { e.stopPropagation(); onDelete(note.id); }}
+							disabled={!!note.resolved}
 							class="flex-shrink-0 text-gray-400 hover:text-red-600 dark:text-gray-600 dark:hover:text-red-400 transition-colors text-xs"
 							aria-label="Delete note"
 							title="Delete note"
@@ -400,6 +418,7 @@ import { threadOrder, sameAuthor, topLevelNumbers } from '$lib/stores/note-repli
 					<textarea
 						bind:this={editors[note.id]}
 						value={note.body}
+						disabled={!!note.resolved}
 						oninput={(e) => onInput(note.id, e.currentTarget.value)}
 						onclick={(e) => e.stopPropagation()}
 						placeholder="Write your note…"
@@ -410,7 +429,7 @@ import { threadOrder, sameAuthor, topLevelNumbers } from '$lib/stores/note-repli
 						style="field-sizing: content"
 					></textarea>
 					<div role="presentation" class="space-y-2" onclick={(e) => e.stopPropagation()}>
-						{#if replyingToId === note.id}
+						{#if replyingToId === note.id && !note.resolved}
 							<div class="space-y-1.5 rounded-lg border border-blue-300 dark:border-blue-900 bg-blue-50/60 dark:bg-slate-900/60 p-2">
 								<textarea
 									bind:value={replyBody}
@@ -430,7 +449,7 @@ import { threadOrder, sameAuthor, topLevelNumbers } from '$lib/stores/note-repli
 							</div>
 						{:else}
 							<div class="flex justify-end">
-								<button type="button" onclick={() => openReply(note)} class="text-[9px] text-gray-300 hover:text-blue-500 dark:text-gray-700 dark:hover:text-blue-400 transition-colors" title="Reply to this note">Reply</button>
+								{#if !note.resolved}<button type="button" onclick={() => openReply(note)} class="text-[9px] text-gray-300 hover:text-blue-500 dark:text-gray-700 dark:hover:text-blue-400 transition-colors" title="Reply to this note">Reply</button>{/if}
 							</div>
 						{/if}
 					</div>

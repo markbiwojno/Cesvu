@@ -146,6 +146,11 @@ export interface DocumentAnnotation {
 	 * Absent on top-level notes. A reply shares its parent's anchor and is shown indented under it.
 	 */
 	replyTo?: string;
+	/**
+	 * (additive/optional) True once the note's thread is marked resolved. A resolved note and every
+	 * reply beneath it are read-only and listed below the open notes. Absent = open.
+	 */
+	resolved?: boolean;
 	/** Plaintext author (self-reported; no auth in v1). */
 	author: string;
 	/** Annotation body. (Will be ciphertext once encryption lands.) */

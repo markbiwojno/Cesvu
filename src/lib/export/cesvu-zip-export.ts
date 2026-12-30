@@ -148,6 +148,8 @@ const NoteSchema = z.object({
 	anchor: NoteAnchorSchema.optional(),
 	createdInLens: z.enum(['contract', 'document']).optional(),
 	color: z.enum(['green', 'red']).optional(),
+	replyTo: z.string().optional(),
+	resolved: z.boolean().optional(),
 	author: z.string(),
 	body: z.string(),
 	createdAt: z.number()

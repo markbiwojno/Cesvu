@@ -92,8 +92,8 @@
 		maxlength={64}
 		placeholder="Your name"
 	/>
-	<div class="notes-as-label">Colour for new notes</div>
-	<div class="notes-as-choices" role="radiogroup" aria-label="Colour for new notes">
+	<div class="notes-as-label">Color for new notes</div>
+	<div class="notes-as-choices" role="radiogroup" aria-label="Color for new notes">
 		{#each DEFAULT_CHOICES as c (c.value)}
 			{@const selected = (color ?? 'yellow') === c.value}
 			<button
@@ -125,8 +125,8 @@
 				<span>{NOTE_SORT_LABELS[option]}</span>
 				{#if COLOR_SORT_ORDERS[option]}
 					{@const order = COLOR_SORT_ORDERS[option] ?? []}
-					<!-- Colour priority: the swatches in the order this colour sort ranks them. -->
-					<span class="notes-as-priority" title="Colour priority" aria-label={`Colour priority: ${order.join(', ')}`}>
+					<!-- Color priority: the swatches in the order this colour sort ranks them. -->
+					<span class="notes-as-priority" title="Color priority" aria-label={`Color priority: ${order.join(', ')}`}>
 						{#each order as c, rank (c)}
 							<span class="notes-as-priority-item">
 								<span class="notes-as-swatch" style="background: {notePalette(c === 'yellow' ? undefined : c).bg}"></span>
