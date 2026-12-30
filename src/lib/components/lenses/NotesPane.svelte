@@ -307,10 +307,10 @@
 								<button
 									type="button"
 									onclick={(e) => { e.stopPropagation(); notesStore.setResolved(note.id, !note.resolved); }}
-									class="flex-shrink-0 text-[11px] leading-none font-bold text-black dark:text-white hover:text-gray-600 dark:hover:text-gray-300 transition-colors"
+									class="flex-shrink-0 text-[11px] leading-none font-bold hover:opacity-70 transition-opacity"
 									aria-label={note.resolved ? 'Mark Unresolved' : 'Mark Resolved'}
 									title={note.resolved ? 'Mark Unresolved' : 'Mark Resolved'}
-								>&#10003;</button>
+								>&#9989;</button>
 							{/if}
 							<!-- Swatches stay hidden until the "Color" label is hovered (or focus is inside the group). -->
 							{#if !note.replyTo && !note.resolved}

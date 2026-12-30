@@ -13,15 +13,13 @@ export interface CellPin {
 	id: string;
 	/** Pin colour; undefined = default yellow. */
 	color?: NoteColor;
-	/** 1-based number the note has in the Notes pane (top-level notes only; replies show 0). */
+	/** 1-based number the note has in the Notes pane (top-level notes only). */
 	num: number;
-	/** True for a reply: drawn darker, with no number on the pin. */
-	isReply?: boolean;
 }
 
 export interface PlannedPin {
 	kind: 'note' | 'more';
-	/** Text on the pin: the note number, "+N", or nothing for a reply. */
+	/** Text on the pin: the note number or "+N". */
 	label: string;
 	/** Note to focus when the pin is clicked (the first hidden note for "more"). */
 	id: string;
@@ -30,8 +28,6 @@ export interface PlannedPin {
 	title: string;
 	/** Every note on the cell, in pane order. Only set on the "+N" pin, which opens a popover listing them all. */
 	all?: CellPin[];
-	/** True for a reply pin: drawn darker. */
-	isReply?: boolean;
 }
 
 export const MAX_PINS_ALL = 3;
@@ -44,11 +40,10 @@ export function planCellPins(pins: CellPin[]): PlannedPin[] {
 	const shown = pins.length <= MAX_PINS_ALL ? pins : pins.slice(0, MAX_PINS_ALL - 1);
 	const out: PlannedPin[] = shown.map((p, i) => ({
 		kind: 'note',
-		label: p.isReply ? '' : String(p.num),
+		label: String(p.num),
 		id: p.id,
 		left: PIN_START + i * PIN_STEP,
-		title: p.isReply ? 'Reply' : `Note #${p.num} in pane`,
-		isReply: !!p.isReply
+		title: `Note #${p.num} in pane`
 	}));
 	if (pins.length > shown.length) {
 		const hidden = pins.slice(shown.length);

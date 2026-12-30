@@ -79,6 +79,15 @@ describe('rangeNoteAt', () => {
 		expect(rangeNoteAt(notes, 'S', 'B', 5)).toEqual({ id: 'n2', num: 2 });
 		expect(rangeNoteAt(notes, 'Other', 'A', 11)).toBeNull();
 	});
+
+	it('ignores replies, which share their parent anchor', () => {
+		const cols = [{ column: 'A', runs: [[1, 2]] }];
+		const notes = [
+			{ id: 'r1', replyTo: 'n1', anchor: { kind: 'range', sheet: 'S', cols } },
+			{ id: 'n1', anchor: { kind: 'range', sheet: 'S', cols } }
+		];
+		expect(rangeNoteAt(notes, 'S', 'A', 1)).toEqual({ id: 'n1', num: 2 });
+	});
 });
 
 import { hasGridNotes } from './note-range.js';

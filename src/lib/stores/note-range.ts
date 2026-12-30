@@ -144,12 +144,13 @@ export function subtractRowAnchor(a: RowAnchor, sel: RowAnchor): RowAnchor | nul
 }
 
 /** The first row note (in `notes` order) on this row, with its 1-based pane number. */
-export function rowNoteAt<T extends { id: string; anchor: { kind: string } }>(
+export function rowNoteAt<T extends { id: string; anchor: { kind: string }; replyTo?: string }>(
 	notes: readonly T[],
 	sheet: string,
 	row: number
 ): { id: string; num: number } | null {
 	for (let i = 0; i < notes.length; i++) {
+		if (notes[i].replyTo) continue; // replies share the parent anchor; only the parent counts
 		const a = notes[i].anchor as unknown as RowAnchor;
 		if (a.kind === 'row' && rowAnchorContains(a, sheet, row)) return { id: notes[i].id, num: i + 1 };
 	}
@@ -167,13 +168,14 @@ export function describeRows(a: RowAnchor): string {
 }
 
 /** The first range note (in `notes` order) that covers this cell, with its 1-based pane number. */
-export function rangeNoteAt<T extends { id: string; anchor: { kind: string } }>(
+export function rangeNoteAt<T extends { id: string; anchor: { kind: string }; replyTo?: string }>(
 	notes: readonly T[],
 	sheet: string,
 	column: string,
 	row: number
 ): { id: string; num: number } | null {
 	for (let i = 0; i < notes.length; i++) {
+		if (notes[i].replyTo) continue; // replies share the parent anchor; only the parent counts
 		const a = notes[i].anchor as unknown as RangeAnchor;
 		if (a.kind === 'range' && rangeContains(a, sheet, column, row)) return { id: notes[i].id, num: i + 1 };
 	}

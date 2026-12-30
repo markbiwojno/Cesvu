@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Note } from './notesStore.svelte.js';
-import { threadOrder, sameAuthor, removeThread, topLevelNumbers, replyPinStyle } from './note-replies.js';
+import { threadOrder, sameAuthor, removeThread, topLevelNumbers } from './note-replies.js';
 
 function note(id: string, createdAt: number, author: string, replyTo?: string): Note {
 	return {
@@ -61,14 +61,6 @@ describe('topLevelNumbers', () => {
 			note('rr', 4000, 'You', 'r')
 		];
 		expect(Object.fromEntries(topLevelNumbers(list))).toEqual({ a: 1, b: 2 });
-	});
-});
-
-describe('replyPinStyle', () => {
-	it('keeps the colour variables and darkens the pin', () => {
-		const style = replyPinStyle('--pin-bg: #22c55e;');
-		expect(style).toContain('--pin-bg: #22c55e;');
-		expect(style).toContain('brightness(0.72)');
 	});
 });
 

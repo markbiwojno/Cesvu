@@ -55,10 +55,6 @@ export function topLevelNumbers(notes: readonly Pick<Note, 'id' | 'replyTo'>[]):
 }
 
 /** Inline style for a reply's pin: the note's pin colour, darkened so replies read as subordinate. */
-export function replyPinStyle(pinStyleText: string): string {
-	return `${pinStyleText}filter: brightness(0.72);`;
-}
-
 /** The ids of `id` and every reply beneath it, at any depth. An unknown id gives just `id`. */
 export function threadIds(notes: readonly Pick<Note, 'id' | 'replyTo'>[], id: string): Set<string> {
 	const doomed = new Set<string>([id]);

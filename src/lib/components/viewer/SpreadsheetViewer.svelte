@@ -59,7 +59,7 @@ import { evaluate as evalFilterTree, describeFilter } from '$lib/pipeline/filter
 	} from './spreadsheet-scroll.js';
 	import { planCellPins, type CellPin, type PlannedPin } from './pin-stack.js';
 import { pinStyle, type NoteColor } from '$lib/stores/note-colors.js';
-	import { replyPinStyle, topLevelNumbers } from '$lib/stores/note-replies.js';
+	import { topLevelNumbers } from '$lib/stores/note-replies.js';
 import { pinJumpFor, scrollColumnIntoView } from './pin-jump.js';
 	import PinOverflow from './PinOverflow.svelte';
 	import NotePopover from '$lib/components/viewer/NotePopover.svelte';
@@ -864,17 +864,18 @@ import { pinJumpFor, scrollColumnIntoView } from './pin-jump.js';
 		return m;
 	});
 
-	/** Pane number of each top-level note. Replies have no number; their pins are drawn darker. */
+	/** Pane number of each top-level note. Replies have no number and get no pin. */
 	const topNumber = $derived(topLevelNumbers(notesStore.notes));
 	const cellPinLists = $derived.by<Map<string, CellPin[]>>(() => {
 		const out = new Map<string, CellPin[]>();
 		const sheetName = sheet?.name ?? '';
 		for (const n of notesStore.notes) {
+			if (n.replyTo) continue;
 			const pc = pinCellOf(n.anchor, sheetName);
 			if (!pc) continue;
 			const key = `${pc.column}\0${pc.row}`;
 			const list = out.get(key);
-			const pin = { id: n.id, num: topNumber.get(n.id) ?? 0, color: n.color, isReply: !!n.replyTo };
+			const pin = { id: n.id, num: topNumber.get(n.id) ?? 0, color: n.color };
 			if (list) list.push(pin);
 			else out.set(key, [pin]);
 		}
@@ -1386,7 +1387,7 @@ import { pinJumpFor, scrollColumnIntoView } from './pin-jump.js';
 										{#if showCellPins && cellNotes > 0}
 											{@const planned = planCellPins(cellPinLists.get(`${col}\0${rowOrigIdx}`) ?? [])}
 {#each planned as pp (pp.left)}
-<span class="cell-note-pin {pp.kind === 'more' ? 'cell-note-pin--more' : ''}" style="left: {pp.left}px; {pp.kind === 'more' ? '' : (pp.isReply ? replyPinStyle(pinStyle(colorById.get(pp.id))) : pinStyle(colorById.get(pp.id)))}" role="button" tabindex="0" title="{cellNotes} note{cellNotes === 1 ? '' : 's'} on {col} · row {rowOrigIdx + 1} — {pp.title}" aria-label="Open {pp.kind === 'more' ? 'more notes' : (pp.isReply ? 'reply' : 'note '+pp.label)} on {col} row {rowOrigIdx + 1}" onclick={(e) => { e.stopPropagation(); openPin(e, pp); }} oncontextmenu={(e) => showNotePop(e, pp.all ? pp.all.map((x) => x.id) : [pp.id])} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openPin(e, pp); } }}>{pp.label}</span>
+<span class="cell-note-pin {pp.kind === 'more' ? 'cell-note-pin--more' : ''}" style="left: {pp.left}px; {pp.kind === 'more' ? '' : pinStyle(colorById.get(pp.id))}" role="button" tabindex="0" title="{cellNotes} note{cellNotes === 1 ? '' : 's'} on {col} · row {rowOrigIdx + 1} — {pp.title}" aria-label="Open {pp.kind === 'more' ? 'more notes' : 'note '+pp.label} on {col} row {rowOrigIdx + 1}" onclick={(e) => { e.stopPropagation(); openPin(e, pp); }} oncontextmenu={(e) => showNotePop(e, pp.all ? pp.all.map((x) => x.id) : [pp.id])} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openPin(e, pp); } }}>{pp.label}</span>
 {/each}
 										{/if}
 										{#if showCellPins && cellNotes === 0 && rangeNotes.length > 0}

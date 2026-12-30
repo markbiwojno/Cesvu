@@ -30,7 +30,7 @@
 	import { workspace } from '$lib/stores/workspace.svelte.js';
 	import { notesStore } from '$lib/stores/notesStore.svelte.js';
 	import { pinStyle } from '$lib/stores/note-colors.js';
-	import { replyPinStyle, topLevelNumbers } from '$lib/stores/note-replies.js';
+	import { topLevelNumbers } from '$lib/stores/note-replies.js';
 	import NotePopover from '$lib/components/viewer/NotePopover.svelte';
 	import { popoverNotes, type PopoverNote } from '$lib/components/viewer/note-popover.js';
 
@@ -650,7 +650,7 @@
 		// anchor on; their pins live in the tabular viewers (SpreadsheetViewer /
 		// DocumentPane) and would render at offset 0 — which is the document
 		// start, not where the user expects. The contract viewer is for prose.
-		const proseNotes = notesStore.notes.filter((n) => n.anchor.kind === 'prose');
+		const proseNotes = notesStore.notes.filter((n) => n.anchor.kind === 'prose' && !n.replyTo);
 		const proseTop = topLevelNumbers(proseNotes);
 		proseNotes.forEach((n) => {
 			const range = rangeForOffset(n.anchor.kind === 'prose' ? n.anchor.offset : 0);
@@ -659,7 +659,6 @@
 			out.push({
 				id: n.id,
 				index: proseTop.get(n.id) ?? 0,
-				reply: !!n.replyTo,
 				x: rect.left - cRect.left + containerEl!.scrollLeft,
 				y: rect.top - cRect.top + containerEl!.scrollTop
 			});
@@ -1014,15 +1013,15 @@
 				data-clause-toolbar
 				class="note-pin absolute z-30 flex flex-col items-center -translate-x-1/2 -translate-y-full"
 				class:pin-flash={flashedNoteId === pin.id}
-				style="left: {pin.x}px; top: {pin.y}px; {pin.reply ? replyPinStyle(pinStyle(colorById.get(pin.id))) : pinStyle(colorById.get(pin.id))}"
-				title={pin.reply ? 'Reply — click to edit in the Notes pane' : `Note ${pin.index} — click to edit in the Notes pane`}
-				aria-label={pin.reply ? 'Reply' : `Note ${pin.index}`}
+				style="left: {pin.x}px; top: {pin.y}px; {pinStyle(colorById.get(pin.id))}"
+				title={`Note ${pin.index} — click to edit in the Notes pane`}
+				aria-label={`Note ${pin.index}`}
 				onclick={(e) => onPinClick(e, pin.id)}
 				oncontextmenu={(e) => showNotePop(e, pin.id)}
 			>
 				<span
 					class="leading-none text-[10px] font-bold pin-badge bg-slate-950/80 rounded px-1 -mb-0.5"
-				>{pin.reply ? 'R' : pin.index}</span>
+				>{pin.index}</span>
 				<!-- Downward triangle: tip at bottom-center = the precise offset. -->
 				<svg
 					class="block drop-shadow-[0_1px_1.5px_rgba(0,0,0,0.7)]"
