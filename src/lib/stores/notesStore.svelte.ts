@@ -102,13 +102,20 @@ const AUTHOR_NAME_KEY = 'cesvu:authorName';
  * This is the name stamped onto NEW notes going forward — it does NOT
  * retroactively change any already-created note's `author` field.
  */
-function getStoredAuthorName(): string {
+function readStoredAuthorName(): string {
 	try {
 		const stored = localStorage.getItem(AUTHOR_NAME_KEY);
 		return stored && stored.trim() ? stored : DEFAULT_AUTHOR;
 	} catch {
 		return DEFAULT_AUTHOR;
 	}
+}
+
+/** Reactive mirror of the stored name so the Notes pane and its popover re-render on rename. */
+let authorName = $state(readStoredAuthorName());
+
+function getStoredAuthorName(): string {
+	return authorName;
 }
 
 /** localStorage key for the colour given to NEW notes. Absent means the default yellow. */
@@ -151,13 +158,13 @@ function defaultColorFields(): { color?: NoteColor } {
  * input clears the override (falls back to {@link DEFAULT_AUTHOR} again).
  */
 function setStoredAuthorName(name: string): void {
+	const trimmed = name.trim();
+	authorName = trimmed || DEFAULT_AUTHOR;
 	try {
-		const trimmed = name.trim();
 		if (trimmed) localStorage.setItem(AUTHOR_NAME_KEY, trimmed);
 		else localStorage.removeItem(AUTHOR_NAME_KEY);
 	} catch {
-		// localStorage unavailable — silently no-op, same fallback behavior
-		// as getStoredAuthorName().
+		// localStorage unavailable - the name still applies for this session.
 	}
 }
 
