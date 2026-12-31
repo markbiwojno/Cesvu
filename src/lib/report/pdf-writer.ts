@@ -1887,7 +1887,7 @@ function drawNotesSection(
 		for (const reply of note.replies ?? []) {
 			const replyLines = wrapText(s(reply.body), regular, BODY_SIZE, contentWidth - 48);
 			if (!cursor.hasRoom(DOC_LINE_HEIGHT * 2)) cursor = newPage();
-			drawTextLine(cursor.page, s(`↳ ${reply.meta}`), MARGIN + 24, cursor.y - BODY_SIZE, BODY_SIZE, regular, rgb(0.4, 0.4, 0.4));
+			drawTextLine(cursor.page, s(`Reply: ${reply.meta}`), MARGIN + 24, cursor.y - BODY_SIZE, BODY_SIZE, regular, rgb(0.4, 0.4, 0.4));
 			cursor.y -= DOC_LINE_HEIGHT;
 			for (const line of replyLines) {
 				if (!cursor.hasRoom(DOC_LINE_HEIGHT)) cursor = newPage();

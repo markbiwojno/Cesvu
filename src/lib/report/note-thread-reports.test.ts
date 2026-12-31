@@ -28,7 +28,7 @@ describe('document notes with reply threads', () => {
 	it('shows a reply after the note body in the excerpt table', () => {
 		const section = buildDocumentNoteSection(buildDocumentNoteRows([parent], TEXT, null));
 		const cells = (section.lines[0] as { cells: string[] }).cells;
-		expect(cells[cells.length - 1]).toContain('↳ Ann: Agreed');
+		expect(cells[cells.length - 1]).toContain('Reply: Ann: Agreed');
 	});
 
 	it('lists a reply under its parent in the notes list, with its own author and time', () => {

@@ -345,9 +345,9 @@ export function buildDocumentNoteSection(rows: DocumentNoteRow[]): ReportTableSe
 		? ['#', 'Page (approx.)', 'Excerpt', 'Note']
 		: ['#', 'Excerpt', 'Note'];
 
-	// A note's cell holds its replies after the note body, each on its own "↳ author: text" run.
+	// A note's cell holds its replies after the note body, each on its own "Reply: author: text" run.
 	const noteText = (r: DocumentNoteRow) =>
-		[r.noteBody || '(empty note)', ...r.replies.map((rep) => `↳ ${rep.author}: ${rep.body || '(empty reply)'}`)].join(' ');
+		[r.noteBody || '(empty note)', ...r.replies.map((rep) => `Reply: ${rep.author}: ${rep.body || '(empty reply)'}`)].join(' ');
 	const lines: ReportLine[] = rows.map((r) => ({
 		kind: 'data',
 		cells: hasPages

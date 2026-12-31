@@ -185,7 +185,7 @@ export function buildClauseSection(
 			for (const reply of note.replies ?? []) {
 				lines.push({
 					kind: 'data',
-					cells: ['', `   ↳ Reply: ${reply.body}`, '', ''],
+					cells: ['', `   Reply: ${reply.body}`, '', ''],
 					cellColors: [null, NOTE_COLOR, null, null]
 				});
 			}

@@ -364,7 +364,7 @@ export function buildCellCommentarySection(rows: CellCommentaryRow[]): ReportTab
 	const columns = ['Sheet', 'Column', 'Row', 'Cell Content', 'Note', ...(showAuthors ? ['Author'] : []), 'Color'];
 	const lines: ReportLine[] = rows.map((r) => {
 		const body = r.noteBody || '(empty note)';
-		const base = [r.sheet, r.column, formatRowNumber(r), formatCellContent(r), r.isReply ? `↳ ${body}` : body];
+		const base = [r.sheet, r.column, formatRowNumber(r), formatCellContent(r), r.isReply ? `Reply: ${body}` : body];
 		// The swatch sits in the last column: after the Author column when there is one.
 		const swatch = r.kind === 'notice' ? undefined : { column: columns.length - 1, ...noteSwatch(r.color) };
 		if (!showAuthors) {

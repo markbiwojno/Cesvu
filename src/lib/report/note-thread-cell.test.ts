@@ -50,6 +50,6 @@ describe('cell commentary with reply threads', () => {
 	it('marks a reply with an arrow in the compact list', () => {
 		const section = buildCellCommentarySection(buildCellCommentaryRows(cellThread(), [sheet], null));
 		const second = (section.lines[1] as { cells: string[] }).cells;
-		expect(second[4]).toBe('↳ Reply one');
+		expect(second[4]).toBe('Reply: Reply one');
 	});
 });
