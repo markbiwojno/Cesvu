@@ -21,8 +21,8 @@ import { DEFAULT_AUTHOR } from '$lib/stores/note-default-author.js';
 import { DEFAULT_PALETTE, explicitPalette, type NoteColor } from '$lib/stores/note-colors.js';
 import { compareThreadKeys, effectiveColours, rootIds, threadKeys } from './note-threads.js';
 
-/** Red used for author names in the compact list (the row layout draws its own red). */
-export const AUTHOR_RED_HEX = '#C00000';
+/** Black used for author names in the compact list and the row layout. */
+export const AUTHOR_INK_HEX = '#000000';
 
 /**
 * The author to print for a note, or null when none should be shown: a note by the default
@@ -374,7 +374,7 @@ export function buildCellCommentarySection(rows: CellCommentaryRow[]): ReportTab
 		return {
 			kind: 'data' as const,
 			cells: [...base, by !== null ? `By: ${by}` : '', ''],
-			cellColors: [null, null, null, null, null, by !== null ? AUTHOR_RED_HEX : null, null],
+			cellColors: [null, null, null, null, null, by !== null ? AUTHOR_INK_HEX : null, null],
 			...(swatch ? { swatch } : {})
 		};
 	});

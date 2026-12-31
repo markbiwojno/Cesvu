@@ -1315,7 +1315,7 @@ export async function buildReportPdf(
 	const COMMENT_BAR = rgb(0.72, 0.55, 0);
 	const COMMENT_INDENT = 6; // points; how far a repeat note on the same cell is set in
 	const stripeColor = (s: TagStyle) => (s.bg.toLowerCase() === DEFAULT_PALETTE.bg ? BLOCK_YELLOW : (parseHexColor(s.bg) ?? BLOCK_YELLOW));
-	const AUTHOR_RED = rgb(0.753, 0, 0); // #C00000: clearly red, still readable on the blue bar and in print
+	const AUTHOR_INK = rgb(0, 0, 0); // #000000: author name, readable on the white backing
 
 	/**
 		* Draw one commented row: heading, the whole row in bands with the commented cell(s) yellow,
@@ -1452,7 +1452,12 @@ export async function buildReportPdf(
 					} else if (l.hang) {
 						lx += l.hang;
 					}
-					if (l.red) drawTextLine(cursor.page, l.red, lx, ty, BODY_SIZE, bold, AUTHOR_RED);
+					if (l.red) {
+						// White backing so the red name stays readable on any note colour.
+						const nameW = bold.widthOfTextAtSize(l.red, BODY_SIZE);
+						cursor.page.drawRectangle({ x: lx - 2, y: ty - 2.5, width: nameW + 4, height: BODY_SIZE + 3.5, color: rgb(1, 1, 1) });
+						drawTextLine(cursor.page, l.red, lx, ty, BODY_SIZE, bold, AUTHOR_INK);
+					}
 					ty -= lineH;
 				}
 				cursor.y -= h + 2;

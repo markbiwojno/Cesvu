@@ -8,7 +8,7 @@ import {
 	buildCellCommentaryBlocks,
 	buildCellCommentaryBlockSection,
 	authorToShow,
-	AUTHOR_RED_HEX,
+	AUTHOR_INK_HEX,
 	countSectionNotes,
 	formatNoteTime,
 	type CellCommentaryRow
@@ -399,7 +399,7 @@ describe('author in the compact list', () => {
 		const you = sec.lines.find((l) => l.kind === 'data' && l.cells[5] === '');
 		expect(dana).toBeDefined();
 		expect(you).toBeDefined();
-		expect(dana && dana.kind === 'data' ? dana.cellColors?.[5] : null).toBe(AUTHOR_RED_HEX);
+		expect(dana && dana.kind === 'data' ? dana.cellColors?.[5] : null).toBe(AUTHOR_INK_HEX);
 		expect(you && you.kind === 'data' ? you.cellColors?.[5] : 'x').toBeNull();
 	});
 });
