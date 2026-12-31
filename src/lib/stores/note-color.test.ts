@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { notesStore } from './notesStore.svelte.js';
-import { notePalette, parseNoteColor, pinStyle, swatchOptions, DEFAULT_PALETTE } from './note-colors.js';
+import { notePalette, parseNoteColor, pinStyle, pinToneOf, swatchOptions, DEFAULT_PALETTE } from './note-colors.js';
 import { planCellPins } from '../components/viewer/pin-stack.js';
 import {
 	buildCesvuZip,
@@ -93,6 +93,38 @@ describe('pin planning keeps colours', () => {
 			{ id: 'd', num: 4, color: 'red' }
 		]);
 		expect(all[2].all?.map((p) => p.color)).toEqual(['green', 'red', undefined, 'red']);
+	});
+});
+
+describe('resolved notes are grey', () => {
+	it('greys a resolved note whatever its colour', () => {
+		expect(pinToneOf({ color: 'red', resolved: true })).toBe('grey');
+		expect(pinToneOf({ resolved: true })).toBe('grey');
+		expect(pinStyle('grey')).toContain('--pin-bg: #9ca3af');
+	});
+
+	it('keeps the note colour while unresolved', () => {
+		expect(pinToneOf({ color: 'green' })).toBe('green');
+		expect(pinToneOf({})).toBeUndefined();
+	});
+
+	it('greys the +N pin only when every note on the cell is resolved', () => {
+		const allResolved = planCellPins([
+			{ id: 'a', num: 1, color: 'grey' },
+			{ id: 'b', num: 2, color: 'grey' },
+			{ id: 'c', num: 3, color: 'grey' },
+			{ id: 'd', num: 4, color: 'grey' }
+		]);
+		expect(allResolved[2].kind).toBe('more');
+		expect(allResolved[2].tone).toBe('grey');
+
+		const mixed = planCellPins([
+			{ id: 'a', num: 1, color: 'grey' },
+			{ id: 'b', num: 2, color: 'grey' },
+			{ id: 'c', num: 3, color: 'grey' },
+			{ id: 'd', num: 4 }
+		]);
+		expect(mixed[2].tone).toBeUndefined();
 	});
 });
 

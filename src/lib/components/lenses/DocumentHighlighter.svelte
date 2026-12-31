@@ -28,7 +28,7 @@
 	import { tick } from 'svelte';
 	import { workspace } from '$lib/stores/workspace.svelte.js';
 	import { notesStore } from '$lib/stores/notesStore.svelte.js';
-	import { pinStyle } from '$lib/stores/note-colors.js';
+	import { pinStyle, pinToneOf } from '$lib/stores/note-colors.js';
 	import { topLevelNumbers } from '$lib/stores/note-replies.js';
 	import NotePopover from '$lib/components/viewer/NotePopover.svelte';
 	import { popoverNotes, type PopoverNote } from '$lib/components/viewer/note-popover.js';
@@ -221,7 +221,7 @@
 	});
 
 	/** Colour per note id, so a colour change restyles the pins without recomputing positions. */
-	const colorById = $derived(new Map(notesStore.notes.map((n) => [n.id, n.color])));
+	const colorById = $derived(new Map(notesStore.notes.map((n) => [n.id, pinToneOf(n)])));
 
 	/** Right-click a pin: read-only popover with the note's full text (left-click still opens the Notes pane). */
 	let notePop = $state.raw<{ items: PopoverNote[]; more: number; anchor: { left: number; top: number; bottom: number } } | null>(null);

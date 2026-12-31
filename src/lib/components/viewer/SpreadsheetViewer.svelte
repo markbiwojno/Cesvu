@@ -58,7 +58,7 @@ import { evaluate as evalFilterTree, describeFilter } from '$lib/pipeline/filter
 		horizontalDeltaPx
 	} from './spreadsheet-scroll.js';
 	import { planCellPins, type CellPin, type PlannedPin } from './pin-stack.js';
-import { pinStyle, type NoteColor } from '$lib/stores/note-colors.js';
+import { pinStyle, pinToneOf, type PinTone } from '$lib/stores/note-colors.js';
 	import { topLevelNumbers } from '$lib/stores/note-replies.js';
 import { pinJumpFor, scrollColumnIntoView } from './pin-jump.js';
 	import PinOverflow from './PinOverflow.svelte';
@@ -857,10 +857,10 @@ import { pinJumpFor, scrollColumnIntoView } from './pin-jump.js';
 		return out;
 	});
 
-	/** Pin colour per note id (undefined = default yellow). */
-	const colorById = $derived.by<Map<string, NoteColor | undefined>>(() => {
-		const m = new Map<string, NoteColor | undefined>();
-		for (const n of notesStore.notes) m.set(n.id, n.color);
+	/** Pin tone per note id: grey once resolved, else its colour (undefined = default yellow). */
+	const colorById = $derived.by<Map<string, PinTone | undefined>>(() => {
+		const m = new Map<string, PinTone | undefined>();
+		for (const n of notesStore.notes) m.set(n.id, pinToneOf(n));
 		return m;
 	});
 
@@ -875,7 +875,7 @@ import { pinJumpFor, scrollColumnIntoView } from './pin-jump.js';
 			if (!pc) continue;
 			const key = `${pc.column}\0${pc.row}`;
 			const list = out.get(key);
-			const pin = { id: n.id, num: topNumber.get(n.id) ?? 0, color: n.color };
+			const pin = { id: n.id, num: topNumber.get(n.id) ?? 0, color: pinToneOf(n) };
 			if (list) list.push(pin);
 			else out.set(key, [pin]);
 		}
@@ -1387,7 +1387,7 @@ import { pinJumpFor, scrollColumnIntoView } from './pin-jump.js';
 										{#if showCellPins && cellNotes > 0}
 											{@const planned = planCellPins(cellPinLists.get(`${col}\0${rowOrigIdx}`) ?? [])}
 {#each planned as pp (pp.left)}
-<span class="cell-note-pin {pp.kind === 'more' ? 'cell-note-pin--more' : ''}" style="left: {pp.left}px; {pp.kind === 'more' ? '' : pinStyle(colorById.get(pp.id))}" role="button" tabindex="0" title="{cellNotes} note{cellNotes === 1 ? '' : 's'} on {col} · row {rowOrigIdx + 1} — {pp.title}" aria-label="Open {pp.kind === 'more' ? 'more notes' : 'note '+pp.label} on {col} row {rowOrigIdx + 1}" onclick={(e) => { e.stopPropagation(); openPin(e, pp); }} oncontextmenu={(e) => showNotePop(e, pp.all ? pp.all.map((x) => x.id) : [pp.id])} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openPin(e, pp); } }}>{pp.label}</span>
+<span class="cell-note-pin {pp.kind === 'more' ? 'cell-note-pin--more' : ''}" style="left: {pp.left}px; {pinStyle(pp.kind === 'more' ? pp.tone : colorById.get(pp.id))}" role="button" tabindex="0" title="{cellNotes} note{cellNotes === 1 ? '' : 's'} on {col} · row {rowOrigIdx + 1} — {pp.title}" aria-label="Open {pp.kind === 'more' ? 'more notes' : 'note '+pp.label} on {col} row {rowOrigIdx + 1}" onclick={(e) => { e.stopPropagation(); openPin(e, pp); }} oncontextmenu={(e) => showNotePop(e, pp.all ? pp.all.map((x) => x.id) : [pp.id])} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openPin(e, pp); } }}>{pp.label}</span>
 {/each}
 										{/if}
 										{#if showCellPins && cellNotes === 0 && rangeNotes.length > 0}
@@ -1504,7 +1504,7 @@ import { pinJumpFor, scrollColumnIntoView } from './pin-jump.js';
 
 
 	.cell-note-pin--more {
-		background: #f59e0b;
+		background: var(--pin-bg, #f59e0b);
 		font-size: 8.5px;
 	}
 

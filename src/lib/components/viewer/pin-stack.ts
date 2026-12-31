@@ -7,12 +7,12 @@
  *  - more than that: the first (MAX_PINS_ALL - 1) get a pin and the rest are
  *    folded into one "+N" pin.
  */
-import type { NoteColor } from '$lib/stores/note-colors.js';
+import type { PinTone } from '$lib/stores/note-colors.js';
 
 export interface CellPin {
 	id: string;
-	/** Pin colour; undefined = default yellow. */
-	color?: NoteColor;
+	/** Pin tone: grey when resolved, else the note colour; undefined = default yellow. */
+	color?: PinTone;
 	/** 1-based number the note has in the Notes pane (top-level notes only). */
 	num: number;
 }
@@ -28,6 +28,8 @@ export interface PlannedPin {
 	title: string;
 	/** Every note on the cell, in pane order. Only set on the "+N" pin, which opens a popover listing them all. */
 	all?: CellPin[];
+	/** Only on the "+N" pin: 'grey' when every note on the cell is resolved. */
+	tone?: PinTone;
 }
 
 export const MAX_PINS_ALL = 3;
@@ -53,7 +55,8 @@ export function planCellPins(pins: CellPin[]): PlannedPin[] {
 			id: hidden[0].id,
 			left: PIN_START + shown.length * PIN_STEP,
 			title: `${hidden.length} more note${hidden.length === 1 ? '' : 's'}: #${hidden.map((h) => h.num).join(', #')} (click to list all)`,
-			all: pins
+			all: pins,
+			tone: pins.every((p) => p.color === 'grey') ? 'grey' : undefined
 		});
 	}
 	return out;

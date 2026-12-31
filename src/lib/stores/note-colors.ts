@@ -34,10 +34,21 @@ export function notePalette(color: NoteColor | undefined): NotePalette {
 	return color ? PALETTES[color] : DEFAULT_PALETTE;
 }
 
+/** Pin tone: a note colour, or grey once the note is resolved. */
+export type PinTone = NoteColor | 'grey';
+
+/** Muted grey for resolved notes. Same shape as the coloured pins. */
+const GREY_PALETTE: NotePalette = { bg: '#9ca3af', fg: '#111827', edge: '#4b5563' };
+
+/** Tone a pin is drawn in: grey once resolved, otherwise the note's colour (undefined = default yellow). */
+export function pinToneOf(note: { color?: NoteColor; resolved?: boolean }): PinTone | undefined {
+	return note.resolved ? 'grey' : note.color;
+}
+
 /** Inline style that sets the pin colour variables read by the pin CSS. */
-export function pinStyle(color: NoteColor | undefined): string {
-	if (!color) return '';
-	const p = PALETTES[color];
+export function pinStyle(tone: PinTone | undefined): string {
+	if (!tone) return '';
+	const p = tone === 'grey' ? GREY_PALETTE : PALETTES[tone];
 	return `--pin-bg: ${p.bg}; --pin-fg: ${p.fg}; --pin-edge: ${p.edge};`;
 }
 
