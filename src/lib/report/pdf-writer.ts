@@ -1784,6 +1784,8 @@ export interface NoteListEntry {
 	body: string;
 	/** Secondary line, e.g. "You · 1/2/2026, 3:04 PM". */
 	meta: string;
+	/** Replies in this note's thread, printed beneath the note in order. */
+	replies?: Array<{ body: string; meta: string }>;
 }
 
 export interface DocumentNotesPdfInput {
@@ -1880,6 +1882,18 @@ function drawNotesSection(
 			if (!cursor.hasRoom(DOC_LINE_HEIGHT)) cursor = newPage();
 			drawTextLine(cursor.page, line, MARGIN + 24, cursor.y - BODY_SIZE, BODY_SIZE, regular);
 			cursor.y -= DOC_LINE_HEIGHT;
+		}
+		// Replies sit beneath the note, indented further, each with its own author and time.
+		for (const reply of note.replies ?? []) {
+			const replyLines = wrapText(s(reply.body), regular, BODY_SIZE, contentWidth - 48);
+			if (!cursor.hasRoom(DOC_LINE_HEIGHT * 2)) cursor = newPage();
+			drawTextLine(cursor.page, s(`↳ ${reply.meta}`), MARGIN + 24, cursor.y - BODY_SIZE, BODY_SIZE, regular, rgb(0.4, 0.4, 0.4));
+			cursor.y -= DOC_LINE_HEIGHT;
+			for (const line of replyLines) {
+				if (!cursor.hasRoom(DOC_LINE_HEIGHT)) cursor = newPage();
+				drawTextLine(cursor.page, line, MARGIN + 36, cursor.y - BODY_SIZE, BODY_SIZE, regular);
+				cursor.y -= DOC_LINE_HEIGHT;
+			}
 		}
 		cursor.y -= 6;
 	}

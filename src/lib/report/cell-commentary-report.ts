@@ -19,6 +19,7 @@ import type { Sheet } from '$lib/data/workbook.js';
 import type { ReportTableSection, ReportLine, CommentBlock, TagStyle } from './pdf-writer.js';
 import { DEFAULT_AUTHOR } from '$lib/stores/note-default-author.js';
 import { DEFAULT_PALETTE, explicitPalette, type NoteColor } from '$lib/stores/note-colors.js';
+import { compareThreadKeys, effectiveColours, rootIds, threadKeys } from './note-threads.js';
 
 /** Red used for author names in the compact list (the row layout draws its own red). */
 export const AUTHOR_RED_HEX = '#C00000';
@@ -51,6 +52,12 @@ export interface CellCommentaryRow {
 	highlightColumns?: string[];
 	/** The note's pin colour; absent = default yellow. Sets the highlight fill of its cells in the block layout. */
 	color?: NoteColor;
+	/** True for a reply: it prints directly beneath its thread's root, labelled as a reply. */
+	isReply?: boolean;
+	/** Id of the thread's root note (the note itself when it is top-level). */
+	threadRoot?: string;
+	/** Depth-first sort key within the thread (see note-threads.ts). */
+	threadKey?: number[];
 }
 
 /** Looks up one row's values by sheet name and ORIGINAL row index (the one notes are anchored to). */
@@ -142,11 +149,21 @@ export function buildCellCommentaryRows(
 	options: CommentaryOptions = {}
 ): CellCommentaryRow[] {
 	const rowSource = options.rowSource ?? defaultRowSource(sheets);
-	const rows: CellCommentaryRow[] = [];
+	let rows: CellCommentaryRow[] = [];
+	// A reply prints in its thread's colour unless it has its own, and sits under its root.
+	const colours = effectiveColours(notes);
+	const roots = rootIds(notes);
+	const keys = threadKeys(notes);
+	const threadFields = (id: string) => ({
+		color: colours.get(id),
+		isReply: roots.get(id) !== undefined && roots.get(id) !== id,
+		threadRoot: roots.get(id),
+		threadKey: keys.get(id)
+	});
 
 	for (const n of notes) {
 		if (!inSheet(n, sheetFilter)) continue;
-		const base = { noteBody: n.body, author: n.author, createdAt: n.createdAt, color: n.color };
+		const base = { noteBody: n.body, author: n.author, createdAt: n.createdAt, ...threadFields(n.id) };
 		if (n.anchor.kind === 'range') {
 			// ONE row per multi-cell note: the columns, the first row, and the range as the cell text.
 			const first = rangeFirstCell(n.anchor);
@@ -190,7 +207,7 @@ export function buildCellCommentaryRows(
 				author: it.note.author,
 				createdAt: it.note.createdAt,
 				kind: 'row',
-				color: it.note.color
+				...threadFields(it.note.id)
 			});
 		}
 	}
@@ -221,6 +238,7 @@ export function buildCellCommentaryRows(
 	rows.sort((a, b) =>
 		sortOrder(sort, { rank: colorRank(a.color), author: authorToShow(a.author) }, { rank: colorRank(b.color), author: authorToShow(b.author) })
 	);
+	rows = keepThreadsTogether(rows);
 
 	if (plan.truncated > 0) {
 		const n = plan.truncated;
@@ -228,6 +246,34 @@ export function buildCellCommentaryRows(
 		rows.push({ sheet: '', column: '', rowIndex: -2, rowNumber: null, cellContent: msg, noteBody: msg, author: '', createdAt: 0, kind: 'notice' });
 	}
 	return rows;
+}
+
+/**
+ * Moves every reply to sit directly after its root row, in thread order. A reply is matched to its
+ * root on the same thread, sheet, row and column. A reply whose root row is not in the list goes last.
+ */
+function keepThreadsTogether(rows: CellCommentaryRow[]): CellCommentaryRow[] {
+	const slot = (r: CellCommentaryRow) => `${r.threadRoot ?? ''}\u0000${r.sheet}\u0000${r.rowIndex}\u0000${r.column}`;
+	const rootSlots = new Set(rows.filter((r) => !r.isReply).map(slot));
+	const repliesBySlot = new Map<string, CellCommentaryRow[]>();
+	for (const r of rows) {
+		if (!r.isReply || !rootSlots.has(slot(r))) continue;
+		const list = repliesBySlot.get(slot(r)) ?? [];
+		list.push(r);
+		repliesBySlot.set(slot(r), list);
+	}
+	for (const list of repliesBySlot.values()) {
+		list.sort((a, b) => compareThreadKeys(a.threadKey ?? [], b.threadKey ?? []));
+	}
+
+	const out: CellCommentaryRow[] = [];
+	for (const r of rows) {
+		if (r.isReply && rootSlots.has(slot(r))) continue;
+		out.push(r);
+		if (!r.isReply) out.push(...(repliesBySlot.get(slot(r)) ?? []));
+	}
+	for (const r of rows) if (r.isReply && !rootSlots.has(slot(r))) out.push(r);
+	return out;
 }
 
 /** How the report is ordered: newest comment first, or by row from the lowest. */
@@ -317,7 +363,8 @@ export function buildCellCommentarySection(rows: CellCommentaryRow[]): ReportTab
 	// The last column is a narrow colour swatch holding each note's own colour (drawn, not text).
 	const columns = ['Sheet', 'Column', 'Row', 'Cell Content', 'Note', ...(showAuthors ? ['Author'] : []), 'Color'];
 	const lines: ReportLine[] = rows.map((r) => {
-		const base = [r.sheet, r.column, formatRowNumber(r), formatCellContent(r), r.noteBody || '(empty note)'];
+		const body = r.noteBody || '(empty note)';
+		const base = [r.sheet, r.column, formatRowNumber(r), formatCellContent(r), r.isReply ? `↳ ${body}` : body];
 		// The swatch sits in the last column: after the Author column when there is one.
 		const swatch = r.kind === 'notice' ? undefined : { column: columns.length - 1, ...noteSwatch(r.color) };
 		if (!showAuthors) {
@@ -386,7 +433,7 @@ function rowTintFor(members: CellCommentaryRow[]): TagStyle | null {
 
 function commentLabel(column: string, r: CellCommentaryRow): string {
 	const what = r.kind === 'row' ? 'whole row' : column;
-	return `Comment on ${what} - ${formatNoteTime(r.createdAt)}`;
+	return `${r.isReply ? 'Reply' : 'Comment'} on ${what} - ${formatNoteTime(r.createdAt)}`;
 }
 
 /**
@@ -439,7 +486,7 @@ export function buildCellCommentaryBlocks(
 		// Notes are grouped by cell in column order, newest first within each cell; every note after the first on a cell is set in.
 		const seenColumns = new Set<string>();
 		const byCell = [...members].sort(
-			(a, b) => pos.column(a.sheet, a.column) - pos.column(b.sheet, b.column) || a.column.localeCompare(b.column) || b.createdAt - a.createdAt
+			(a, b) => pos.column(a.sheet, a.column) - pos.column(b.sheet, b.column) || a.column.localeCompare(b.column) || compareThreadKeys(a.threadKey ?? [-a.createdAt], b.threadKey ?? [-b.createdAt])
 		);
 		const comments = byCell.map((m) => {
 			const repeat = seenColumns.has(m.column);
@@ -452,7 +499,7 @@ export function buildCellCommentaryBlocks(
 				text: m.noteBody || '(empty note)',
 				...(by !== null ? { by } : {}),
 				...(fill ? { fill } : {}),
-				...(repeat ? { indent: true } : {})
+				...(repeat || m.isReply ? { indent: true } : {})
 			};
 		});
 

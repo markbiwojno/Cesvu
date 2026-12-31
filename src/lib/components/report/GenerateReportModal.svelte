@@ -1,4 +1,4 @@
-﻿<script lang="ts">
+<script lang="ts">
 	/**
 	 * GenerateReportModal.svelte — "Generate" popup.
 	 *
@@ -110,6 +110,7 @@ import { MAX_OUTLIER_PAIRS } from '$lib/report/pair-outliers.js';
 		buildDocumentSegments,
 		buildNoteListEntries
 	} from '$lib/report/document-notes-report.js';
+import { threadRoots } from '$lib/report/note-threads.js';
 	import { computePdfPlacements } from '$lib/report/pdf-note-extract.js';
 	import { FACT_KINDS, FACT_LABELS } from '$lib/report/key-facts.js';
 	import { noTextHint } from '$lib/report/text-context.js';
@@ -1234,9 +1235,14 @@ import { MAX_OUTLIER_PAIRS } from '$lib/report/pair-outliers.js';
 			// Prose notes only (cell notes belong to the spreadsheet lenses) —
 			// mapped down to just { offset, body }, which is all
 			// contract-report.ts's note-to-clause matcher needs.
-			const notes: ContractNoteInput[] = notesStore.notes
-				.filter((n) => n.anchor.kind === 'prose')
-				.map((n) => ({ offset: (n.anchor as { offset: number }).offset, body: n.body }));
+			// One entry per thread: the top-level note, with its replies printed beneath it.
+			const notes: ContractNoteInput[] = threadRoots(notesStore.notes.filter((n) => n.anchor.kind === 'prose')).map(
+				({ root, replies }) => ({
+					offset: (root.anchor as { offset: number }).offset,
+					body: root.body,
+					replies: replies.map((r) => ({ body: r.body }))
+				})
+			);
 			const handle = generateContractReport(
 				{
 					fileName: file.name,
@@ -1421,7 +1427,8 @@ import { MAX_OUTLIER_PAIRS } from '$lib/report/pair-outliers.js';
 		progressProcessed = 0;
 		progressTotal = 0;
 		try {
-			const notes: DocumentNoteInput[] = documentProseNotes.map((n) => {
+			// One entry per thread: the top-level note, with its replies printed beneath it.
+			const notes: DocumentNoteInput[] = threadRoots(documentProseNotes).map(({ root: n, replies }) => {
 				const anchor = n.anchor as { offset: number; pdf?: DocumentNoteInput['pdf'] };
 				return {
 					offset: anchor.offset,
@@ -1430,7 +1437,8 @@ import { MAX_OUTLIER_PAIRS } from '$lib/report/pair-outliers.js';
 					createdAt: n.createdAt,
 					createdInLens: n.createdInLens,
 					pdf: anchor.pdf,
-					color: n.color
+					color: n.color,
+					replies: replies.map((r) => ({ body: r.body, author: r.author, createdAt: r.createdAt }))
 				};
 			});
 			const common = {

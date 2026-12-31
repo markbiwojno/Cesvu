@@ -52,6 +52,18 @@ export interface DocumentNoteInput {
 	createdInLens?: 'contract' | 'document';
 	/** Exact click position, saved on viewer notes made after this was added. */
 	pdf?: { page: number; xFrac: number; yFrac: number };
+	/**
+	 * Replies in this note's thread, in thread order. They print under the note's number; they
+	 * are never numbered, tagged or placed in the text themselves.
+	 */
+	replies?: DocumentReplyInput[];
+}
+
+/** One reply printed beneath its thread's note. */
+export interface DocumentReplyInput {
+	body: string;
+	author: string;
+	createdAt: number;
 }
 
 export interface DocumentNoteRow {
@@ -72,6 +84,8 @@ export interface DocumentNoteRow {
 	noteBody: string;
 	author: string;
 	createdAt: number;
+	/** Replies in the note's thread, in thread order (empty when there are none). */
+	replies: DocumentReplyInput[];
 }
 
 /** Characters of context kept on each side of a note's offset. */
@@ -283,7 +297,15 @@ export function buildNoteListEntries(notes: DocumentNoteInput[]): NoteListEntry[
 		number: n.number,
 		...(n.color ? { color: n.color } : {}),
 		body: n.body || '(empty note)',
-		meta: `${n.author} · ${new Date(n.createdAt).toLocaleString()}`
+		meta: `${n.author} · ${new Date(n.createdAt).toLocaleString()}`,
+		...(n.replies && n.replies.length > 0
+			? {
+					replies: n.replies.map((r) => ({
+						body: r.body || '(empty reply)',
+						meta: `${r.author} · ${new Date(r.createdAt).toLocaleString()}`
+					}))
+				}
+			: {})
 	}));
 }
 
@@ -304,7 +326,8 @@ export function buildDocumentNoteRows(
 		pageNumber: estimatePageNumber(n.offset, documentText.length, pageCount),
 		noteBody: n.body,
 		author: n.author,
-		createdAt: n.createdAt
+		createdAt: n.createdAt,
+		replies: n.replies ?? []
 	}));
 
 	rows.sort((a, b) => a.offset - b.offset);
@@ -322,6 +345,9 @@ export function buildDocumentNoteSection(rows: DocumentNoteRow[]): ReportTableSe
 		? ['#', 'Page (approx.)', 'Excerpt', 'Note']
 		: ['#', 'Excerpt', 'Note'];
 
+	// A note's cell holds its replies after the note body, each on its own "↳ author: text" run.
+	const noteText = (r: DocumentNoteRow) =>
+		[r.noteBody || '(empty note)', ...r.replies.map((rep) => `↳ ${rep.author}: ${rep.body || '(empty reply)'}`)].join(' ');
 	const lines: ReportLine[] = rows.map((r) => ({
 		kind: 'data',
 		cells: hasPages
@@ -329,9 +355,9 @@ export function buildDocumentNoteSection(rows: DocumentNoteRow[]): ReportTableSe
 					String(r.number),
 					r.pageNumber !== null ? String(r.pageNumber) : '—',
 					r.excerpt || '(no surrounding text)',
-					r.noteBody || '(empty note)'
+					noteText(r)
 				]
-			: [String(r.number), r.excerpt || '(no surrounding text)', r.noteBody || '(empty note)']
+			: [String(r.number), r.excerpt || '(no surrounding text)', noteText(r)]
 	}));
 
 	const columnSamples = columns.map((_, i) =>

@@ -36,6 +36,8 @@ export interface ContractNoteInput {
 	offset: number;
 	/** The note body text. */
 	body: string;
+	/** Replies in this note's thread, in thread order. They print beneath the note in the Clauses table. */
+	replies?: Array<{ body: string }>;
 }
 
 /** Risk → text color, matching ContractSidebar.svelte's light-mode palette
@@ -179,6 +181,14 @@ export function buildClauseSection(
 				cells: ['', `↳ Note: ${note.body}`, '', ''],
 				cellColors: [null, NOTE_COLOR, null, null]
 			});
+			// Each reply sits beneath its note, in the same muted colour and indented under it.
+			for (const reply of note.replies ?? []) {
+				lines.push({
+					kind: 'data',
+					cells: ['', `   ↳ Reply: ${reply.body}`, '', ''],
+					cellColors: [null, NOTE_COLOR, null, null]
+				});
+			}
 		}
 	}
 

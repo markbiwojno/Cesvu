@@ -38,7 +38,8 @@ describe('Document Notes Report in the contract lens', () => {
 	});
 
 	it('the contract lens sends every prose note, not just clause-matched ones', () => {
-		expect(modal).toContain("documentProseNotes.map((n) => {");
+		// Each top-level note goes out with its replies, via threadRoots over the prose notes.
+		expect(modal).toContain('threadRoots(documentProseNotes)');
 		expect(modal).toMatch(/const documentProseNotes = \$derived\(notesStore\.notes\.filter\(\(n\) => n\.anchor\.kind === 'prose'\)\);/);
 	});
 });
