@@ -351,35 +351,6 @@
 							<span class="text-[10px] text-gray-400 dark:text-gray-600 flex-shrink-0">{formatTime(note.createdAt)}</span>
 						</div>
 						<div class="flex items-center gap-1.5 flex-shrink-0">
-							{#if !note.replyTo}
-								<input
-									type="checkbox"
-									checked={note.resolved}
-									onclick={(e) => e.stopPropagation()}
-									onchange={(e) => notesStore.setResolved(note.id, e.currentTarget.checked)}
-									class="flex-shrink-0 m-0 h-3 w-3 cursor-pointer accent-black dark:accent-white"
-									aria-label={note.resolved ? 'Mark Unresolved' : 'Mark Resolved'}
-									title={note.resolved ? 'Mark Unresolved' : 'Mark Resolved'}
-								/>
-							{/if}
-							<!-- Swatches stay hidden until the "Color" label is hovered (or focus is inside the group). -->
-							{#if !note.replyTo && !note.resolved}
-							<div class="note-color-group" role="presentation" onclick={(e) => e.stopPropagation()}>
-								<span class="note-color-label" title="Change this note's color">Color</span>
-								<span class="note-color-swatches">
-									{#each swatchOptions(note.color) as c, slot (slot)}
-										<button
-											type="button"
-											onclick={(e) => { e.stopPropagation(); notesStore.setColor(note.id, c === 'yellow' ? undefined : c); }}
-											aria-label="Color this note {c}"
-											title="Color this note {c}"
-											class="note-color-swatch"
-											style="background: {notePalette(c === 'yellow' ? undefined : c).bg};"
-										></button>
-									{/each}
-								</span>
-							</div>
-							{/if}
 						<button
 							onclick={(e) => { e.stopPropagation(); onDelete(note.id); }}
 							disabled={!!note.resolved}
@@ -498,8 +469,41 @@
 								</div>
 							</div>
 						{:else}
-							<div class="flex justify-end">
-								{#if !note.resolved}<button type="button" onclick={() => openReply(note)} class="text-[9px] leading-none px-2 py-0.5 rounded bg-gray-200 text-gray-700 hover:bg-gray-300 dark:bg-gray-700 dark:text-gray-200 dark:hover:bg-gray-600 transition-colors" title="Reply to this note">Reply</button>{/if}
+							<div class="flex items-center justify-between gap-2">
+								<div class="flex items-center gap-2 min-w-0">
+									{#if !note.replyTo}
+								<input
+									type="checkbox"
+									checked={note.resolved}
+									onclick={(e) => e.stopPropagation()}
+									onchange={(e) => notesStore.setResolved(note.id, e.currentTarget.checked)}
+									class="flex-shrink-0 m-0 h-3 w-3 cursor-pointer accent-black dark:accent-white"
+									aria-label={note.resolved ? 'Mark Unresolved' : 'Mark Resolved'}
+									title={note.resolved ? 'Mark Unresolved' : 'Mark Resolved'}
+								/>
+							{/if}
+									<!-- Swatches stay hidden until the "Color" label is hovered (or focus is inside the group). -->
+								{#if !note.replyTo && !note.resolved}
+							<div class="note-color-group" role="presentation" onclick={(e) => e.stopPropagation()}>
+								<span class="note-color-label" title="Change this note's color">Color</span>
+								<span class="note-color-swatches">
+									{#each swatchOptions(note.color) as c, slot (slot)}
+										<button
+											type="button"
+											onclick={(e) => { e.stopPropagation(); notesStore.setColor(note.id, c === 'yellow' ? undefined : c); }}
+											aria-label="Color this note {c}"
+											title="Color this note {c}"
+											class="note-color-swatch"
+											style="background: {notePalette(c === 'yellow' ? undefined : c).bg};"
+										></button>
+									{/each}
+								</span>
+							</div>
+							{/if}
+								</div>
+								<div class="flex justify-end flex-shrink-0">
+									{#if !note.resolved}<button type="button" onclick={() => openReply(note)} class="text-[9px] leading-none px-2 py-0.5 rounded bg-gray-200 text-gray-700 hover:bg-gray-300 dark:bg-gray-700 dark:text-gray-200 dark:hover:bg-gray-600 transition-colors" title="Reply to this note">Reply</button>{/if}
+								</div>
 							</div>
 						{/if}
 					</div>
