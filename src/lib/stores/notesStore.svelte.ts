@@ -89,6 +89,8 @@ export interface Note {
 	 * replied to. Absent = open.
 	 */
 	resolved?: boolean;
+	/** True when hidden from the Notes pane (and its pins). Hiding also hides replies. */
+	hidden?: boolean;
 }
 
 /* Default author for v1 (no auth): see note-default-author.ts. */
@@ -236,7 +238,8 @@ function toAnnotation(n: Note): DocumentAnnotation {
 		createdAt: n.createdAt,
 		...(n.color ? { color: n.color } : {}),
 		...(n.replyTo ? { replyTo: n.replyTo } : {}),
-		...(n.resolved ? { resolved: true } : {})
+		...(n.resolved ? { resolved: true } : {}),
+		...(n.hidden ? { hidden: true } : {})
 	};
 }
 
@@ -248,7 +251,8 @@ function fromAnnotation(a: DocumentAnnotation): Note {
 	const color = parseNoteColor(a.color);
 	const coloured = color ? { ...note, color } : note;
 	const replied = typeof a.replyTo === 'string' && a.replyTo ? { ...coloured, replyTo: a.replyTo } : coloured;
-	return a.resolved === true ? { ...replied, resolved: true } : replied;
+	const resolved = a.resolved === true ? { ...replied, resolved: true } : replied;
+	return a.hidden === true ? { ...resolved, hidden: true } : resolved;
 }
 
 /** Build a Note from a structured anchor. */
@@ -481,7 +485,7 @@ function addNoteForCell(
  * the per-file note count is small (users mark dozens, not millions).
  */
 function notesForCell(sheet: string, column: string, rowIndex: number): Note[] {
-	return notes.filter(
+	return visibleOnly().filter(
 		(n) =>
 			n.anchor.kind === 'cell' &&
 			n.anchor.sheet === sheet &&
@@ -494,7 +498,7 @@ function notesForCell(sheet: string, column: string, rowIndex: number): Note[] {
  *  notes where rowIndex = -1). The table viewer calls this per column to
  *  decide whether to render a pin next to the column header. */
 function notesForColumn(sheet: string, column: string): Note[] {
-	return notes.filter(
+	return visibleOnly().filter(
 		(n) => n.anchor.kind === 'cell' && n.anchor.sheet === sheet && n.anchor.column === column
 	);
 }
@@ -516,7 +520,7 @@ function addNoteForRange(range: RangeAnchor, body = ''): Note {
 
 /** Notes (single-cell or range) that touch at least one selected cell. */
 function notesTouchingRange(sel: RangeAnchor): Note[] {
-	return notes.filter((n) => {
+	return visibleOnly().filter((n) => {
 		const a = n.anchor;
 		if (a.kind === 'range') return rangesIntersect(a, sel);
 		if (a.kind !== 'cell' || a.rowIndex < 0) return false;
@@ -575,12 +579,12 @@ function addNoteForRows(row: RowAnchor, body = ''): Note {
 
 /** Row notes that cover at least one of the selected rows. */
 function rowNotesTouching(sel: RowAnchor): Note[] {
-	return notes.filter((n) => n.anchor.kind === 'row' && rowAnchorsIntersect(n.anchor, sel));
+	return visibleOnly().filter((n) => n.anchor.kind === 'row' && rowAnchorsIntersect(n.anchor, sel));
 }
 
 /** Row notes covering one row of a sheet. */
 function notesForRowIndex(sheet: string, rowIndex: number): Note[] {
-	return notes.filter((n) => n.anchor.kind === 'row' && rowAnchorContains(n.anchor, sheet, rowIndex));
+	return visibleOnly().filter((n) => n.anchor.kind === 'row' && rowAnchorContains(n.anchor, sheet, rowIndex));
 }
 
 /**
@@ -590,7 +594,7 @@ function notesForRowIndex(sheet: string, rowIndex: number): Note[] {
  */
 function addReply(parentId: string, body = ''): Note | null {
 	const parent = notes.find((n) => n.id === parentId);
-	if (!parent || parent.resolved) return null;
+	if (!parent || parent.resolved || parent.hidden) return null;
 	const note: Note = {
 		id: newId('note'),
 		anchor: parent.anchor,
@@ -609,9 +613,19 @@ function isResolved(id: string): boolean {
 	return notes.some((n) => n.id === id && n.resolved === true);
 }
 
+/** True when the note is resolved or hidden. Its text, author and colour can't be changed. */
+function isLocked(id: string): boolean {
+	return notes.some((n) => n.id === id && (n.resolved === true || n.hidden === true));
+}
+
+/** Notes that are not hidden. Pins, counts, search and reports all read from this set. */
+function visibleOnly(): Note[] {
+	return notes.filter((n) => !n.hidden);
+}
+
 /** Replace a note's body (edit). No-op if the id is unknown or the note is resolved. */
 function updateNote(id: string, body: string) {
-	if (isResolved(id)) return;
+	if (isLocked(id)) return;
 	notes = notes.map((n) => (n.id === id ? { ...n, body } : n));
 	persist();
 }
@@ -622,14 +636,14 @@ function updateNote(id: string, body: string) {
  * value or affect any other note.
  */
 function updateAuthor(id: string, author: string) {
-	if (isResolved(id)) return;
+	if (isLocked(id)) return;
 	notes = notes.map((n) => (n.id === id ? { ...n, author } : n));
 	persist();
 }
 
 /** Set (or with undefined, clear back to yellow) a note's pin colour. */
 function setColor(id: string, color: NoteColor | undefined) {
-	if (isResolved(id)) return;
+	if (isLocked(id)) return;
 	notes = notes.map((n) => {
 		if (n.id !== id) return n;
 		const { color: _old, ...rest } = n;
@@ -650,10 +664,35 @@ function setResolved(id: string, resolved: boolean) {
 	persist();
 }
 
-/** Delete a note by id. */
+/**
+ * Permanently delete a note and every reply beneath it. Removing the record also removes its
+ * text and history from the file, so this cannot be undone. Refused while the note is resolved.
+ */
 function removeNote(id: string) {
 	if (isResolved(id)) return;
 	notes = removeThread(notes, id);
+	persist();
+}
+
+/**
+ * Hide a note and every reply beneath it. Hidden notes stay in the file. Refused while the note is
+ * resolved, matching delete. Unknown ids are a no-op.
+ */
+function hideNote(id: string) {
+	if (isResolved(id)) return;
+	const thread = threadIds(notes, id);
+	notes = notes.map((n) => (thread.has(n.id) ? { ...n, hidden: true } : n));
+	persist();
+}
+
+/** Un-hide a note and every reply beneath it. Unknown ids are a no-op. */
+function restoreNote(id: string) {
+	const thread = threadIds(notes, id);
+	notes = notes.map((n) => {
+		if (!thread.has(n.id) || !n.hidden) return n;
+		const { hidden: _hidden, ...rest } = n;
+		return rest;
+	});
 	persist();
 }
 
@@ -664,11 +703,21 @@ function clear() {
 }
 
 export const notesStore = {
+	/** Notes shown in the pane, pins and reports. Hidden notes are excluded (see allNotes). */
 	get notes() {
+		return visibleOnly();
+	},
+	/** Every note, including hidden ones. Used by the Hidden view and the saved file. */
+	get allNotes() {
 		return notes;
 	},
+	/** Every note, hidden or not. Share and the "has notes" checks use this: hidden notes still travel in the file. */
 	get count() {
 		return notes.length;
+	},
+	/** Notes in the default view (unresolved and resolved, no hidden). Drives the visible Notes badge. */
+	get visibleCount() {
+		return visibleOnly().length;
 	},
 	get activeDocId() {
 		return activeDocId;
@@ -690,6 +739,8 @@ export const notesStore = {
 	setColor,
 	setResolved,
 	removeNote,
+	hideNote,
+	restoreNote,
 	clear,
 	getStoredAuthorName,
 	setStoredAuthorName,

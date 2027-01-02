@@ -3045,7 +3045,7 @@ import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte'
 							{mobileSheetTab === 'notes' ? 'Notes' : 'Clauses'}
 
 							<span class="text-gray-500 font-normal tabular-nums">
-								({mobileSheetTab === 'notes' ? notesStore.count : clauseStore.count})
+								({mobileSheetTab === 'notes' ? notesStore.visibleCount : clauseStore.count})
 							</span>
 						</span>
 					<span aria-hidden="true" class="text-gray-500">{mobileClauseSheetOpen ? '▾' : '▸'}</span>
@@ -3067,7 +3067,7 @@ import FilterValueChips from '$lib/components/workspace/FilterValueChips.svelte'
 									{mobileSheetTab === 'notes' ? 'bg-gray-200 text-gray-900 dark:bg-slate-700 dark:text-white' : 'text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'}"
 								onclick={() => (mobileSheetTab = 'notes')}
 							>
-								📝 Notes <span class="tabular-nums">({notesStore.count})</span>
+								📝 Notes <span class="tabular-nums">({notesStore.visibleCount})</span>
 							</button>
 						</div>
 						<div class="flex-1 min-h-0 overflow-hidden">

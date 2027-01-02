@@ -151,6 +151,11 @@ export interface DocumentAnnotation {
 	 * reply beneath it are read-only and listed below the open notes. Absent = open.
 	 */
 	resolved?: boolean;
+	/**
+	 * (additive/optional) True when the note has been hidden from the Notes pane. Hiding a note also
+	 * hides every reply beneath it. Hidden notes stay in the file and still count as existing.
+	 */
+	hidden?: boolean;
 	/** Plaintext author (self-reported; no auth in v1). */
 	author: string;
 	/** Annotation body. (Will be ciphertext once encryption lands.) */

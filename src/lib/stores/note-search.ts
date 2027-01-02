@@ -1,5 +1,5 @@
 /**
- * Search over the Notes pane. Only unresolved notes are searched, and only their body text.
+ * Search over the Notes pane. Only unresolved, non-hidden notes are searched, and only their body text.
  * Replies count as notes, so a reply that contains the phrase is a result too. Results keep the
  * stored (creation) order; the pane's header sort does not apply to the dropdown.
  */
@@ -12,7 +12,7 @@ const SNIPPET_CONTEXT = 40;
 export function searchUnresolvedNotes(notes: readonly Note[], phrase: string): Note[] {
 	const needle = phrase.trim().toLowerCase();
 	if (!needle) return [];
-	return notes.filter((n) => !n.resolved && n.body.toLowerCase().includes(needle));
+	return notes.filter((n) => !n.resolved && !n.hidden && n.body.toLowerCase().includes(needle));
 }
 
 /**

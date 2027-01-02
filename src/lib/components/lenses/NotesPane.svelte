@@ -34,6 +34,9 @@
 	import { notePalette, swatchOptions } from '$lib/stores/note-colors.js';
 	import { sheetToRevealForNote } from '$lib/stores/note-sheet-jump.js';
 	import { arrangeNotes, sameAuthor, topLevelNumbers } from '$lib/stores/note-replies.js';
+	import NotesViewPopover from './NotesViewPopover.svelte';
+	import { notesInView, parseNoteView, type NoteView } from '$lib/stores/note-views.js';
+	import { NOTE_VIEW_LABELS } from '$lib/stores/note-views.js';
 
 	/**
 	 * True when the active file is a PDF — the only file type where the
@@ -66,8 +69,47 @@
 		}
 		return depth;
 	}
-	/** Bubbles in the order chosen in the header. */
-	const displayNotes = $derived(arrangeNotes(notesStore.notes, notesStore.getNoteSort()));
+	/** Which notes the list shows. Default is unresolved and resolved; hidden notes only in the Hidden view. */
+	let noteView = $state<NoteView>(parseNoteView(readStoredNoteView()));
+
+	function readStoredNoteView(): string | null {
+		try {
+			return localStorage.getItem('cesvu:noteView');
+		} catch {
+			return null;
+		}
+	}
+
+	function pickNoteView(view: NoteView) {
+		noteView = view;
+		try {
+			localStorage.setItem('cesvu:noteView', view);
+		} catch {
+			// localStorage unavailable - the choice still applies for this session.
+		}
+		viewClosedAt = 0;
+		viewAnchor = null;
+	}
+
+	/** Bubbles in the order chosen in the header, limited to the selected view. */
+	const displayNotes = $derived(arrangeNotes(notesInView(notesStore.allNotes, noteView), notesStore.getNoteSort()));
+	/** Notes counted by the total badge: the default view, which excludes hidden notes. */
+	const viewCount = $derived(notesInView(notesStore.allNotes, 'default').length);
+
+	/** Anchor rect of the open view dropdown (chevron); null when closed. */
+	let viewAnchor = $state<{ left: number; top: number; bottom: number } | null>(null);
+	let viewClosedAt = 0;
+
+	function closeView() {
+		viewAnchor = null;
+		viewClosedAt = Date.now();
+	}
+
+	function openView(e: MouseEvent) {
+		if (Date.now() - viewClosedAt < 250) return;
+		const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+		viewAnchor = { left: r.left, top: r.top, bottom: r.bottom };
+	}
 
 	let notesAsClosedAt = 0;
 
@@ -127,7 +169,13 @@
 		notesStore.updateNote(id, value);
 	}
 
-	function onDelete(id: string) {
+	function onHide(id: string) {
+		notesStore.hideNote(id);
+	}
+
+	/** Permanently delete a hidden note: its text and history are removed from the file. */
+	function onDeletePermanently(id: string) {
+		if (!window.confirm('Permanently delete this note? Its text and history are removed and cannot be recovered.')) return;
 		notesStore.removeNote(id);
 	}
 
@@ -242,9 +290,18 @@
 			<h2 class="text-sm font-semibold text-gray-800 dark:text-gray-200">Notes</h2>
 			{#if notesStore.count > 0}
 				<span class="text-[10px] px-1.5 py-0.5 rounded-full bg-gray-200 dark:bg-slate-800 text-gray-600 dark:text-gray-400">
-					{notesStore.count}
+					{viewCount}
 				</span>
 			{/if}
+			<button
+				type="button"
+				onclick={openView}
+				class="text-[10px] leading-none text-gray-400 hover:text-gray-600 dark:text-gray-600 dark:hover:text-gray-400 transition-colors"
+				title="Choose which notes to show: {NOTE_VIEW_LABELS[noteView]}"
+				aria-label="Choose which notes to show"
+				aria-haspopup="dialog"
+				aria-expanded={viewAnchor !== null}
+			>▾</button>
 		</div>
 		<div class="flex items-center gap-2">
 			<button
@@ -266,6 +323,9 @@
 				Notes as: <span class="text-gray-600 dark:text-gray-400 font-medium">{notesStore.getStoredAuthorName()}</span> ✎
 			</button>
 		</div>
+		{#if viewAnchor}
+			<NotesViewPopover view={noteView} anchor={viewAnchor} onpick={pickNoteView} onclose={closeView} />
+		{/if}
 		{#if notesAsAnchor}
 			<NotesAsPopover
 				name={notesStore.getStoredAuthorName()}
@@ -291,7 +351,15 @@
 
 	<!-- Body -->
 	<div bind:this={listEl} class="flex-1 overflow-y-auto p-4 space-y-3 min-h-0">
-		{#if notesStore.count === 0}
+		{#if displayNotes.length === 0 && noteView !== 'default'}
+			<!-- Empty state for a filtered view -->
+			<div class="h-full flex flex-col items-center justify-center text-center py-8">
+				<p class="text-sm font-medium text-gray-500 dark:text-gray-400">No {NOTE_VIEW_LABELS[noteView].toLowerCase()} notes</p>
+				<p class="text-xs text-gray-400 dark:text-gray-600 mt-1 max-w-xs">
+					Choose another view from the <span class="text-gray-600 dark:text-gray-400 font-medium">▾</span> beside Notes.
+				</p>
+			</div>
+		{:else if notesStore.allNotes.length === 0}
 			<!-- Empty state -->
 			<div class="h-full flex flex-col items-center justify-center text-center py-8">
 				<div class="text-3xl mb-3">📌</div>
@@ -306,7 +374,7 @@
 		{:else}
 			{#each displayNotes as note, i (note.id)}
 				{@const chip = anchorChip(note)}
-				{#if note.resolved && (i === 0 || !displayNotes[i - 1].resolved)}
+				{#if noteView === 'default' && note.resolved && (i === 0 || !displayNotes[i - 1].resolved)}
 					<div class="flex items-center gap-2 pt-1" role="separator" aria-label="Resolved Notes">
 						<hr class="flex-1 border-gray-300 dark:border-slate-700" />
 						<span class="text-[10px] font-medium text-gray-500 dark:text-gray-400 whitespace-nowrap">Resolved Notes</span>
@@ -351,15 +419,28 @@
 							<span class="text-[10px] text-gray-400 dark:text-gray-600 flex-shrink-0">{formatTime(note.createdAt)}</span>
 						</div>
 						<div class="flex items-center gap-1.5 flex-shrink-0">
+						{#if note.hidden}
+							<button
+								onclick={(e) => { e.stopPropagation(); notesStore.restoreNote(note.id); }}
+								class="flex-shrink-0 text-[10px] leading-none px-2 py-0.5 rounded bg-gray-200 text-gray-700 hover:bg-gray-300 dark:bg-gray-700 dark:text-gray-200 dark:hover:bg-gray-600 transition-colors"
+								title="Restore this note to the Notes pane and its pin"
+							>Restore</button>
+							<button
+								onclick={(e) => { e.stopPropagation(); onDeletePermanently(note.id); }}
+								class="flex-shrink-0 text-[10px] leading-none px-2 py-0.5 rounded text-red-700 hover:bg-red-100 dark:text-red-400 dark:hover:bg-red-950/60 transition-colors"
+								title="Permanently delete this note and its replies. Cannot be recovered."
+							>Delete permanently</button>
+						{:else}
 						<button
-							onclick={(e) => { e.stopPropagation(); onDelete(note.id); }}
+							onclick={(e) => { e.stopPropagation(); onHide(note.id); }}
 							disabled={!!note.resolved}
-							class="flex-shrink-0 text-gray-400 hover:text-red-600 dark:text-gray-600 dark:hover:text-red-400 transition-colors text-xs"
-							aria-label="Delete note"
-							title="Delete note"
+							class="flex-shrink-0 text-gray-400 hover:text-gray-600 dark:text-gray-600 dark:hover:text-gray-400 transition-colors text-xs"
+							aria-label="Hide note"
+							title="Hide note"
 						>
 							✕
 						</button>
+						{/if}
 						</div>
 					</div>
 
@@ -439,7 +520,7 @@
 					<textarea
 						bind:this={editors[note.id]}
 						value={note.body}
-						disabled={!!note.resolved}
+						disabled={!!note.resolved || !!note.hidden}
 						oninput={(e) => onInput(note.id, e.currentTarget.value)}
 						onclick={(e) => e.stopPropagation()}
 						placeholder="Write your note…"
@@ -450,7 +531,7 @@
 						style="field-sizing: content"
 					></textarea>
 					<div role="presentation" class="space-y-2" onclick={(e) => e.stopPropagation()}>
-						{#if replyingToId === note.id && !note.resolved}
+						{#if replyingToId === note.id && !note.resolved && !note.hidden}
 							<div class="space-y-1.5 rounded-lg border border-blue-300 dark:border-blue-900 bg-blue-50/60 dark:bg-slate-900/60 p-2">
 								<textarea
 									bind:value={replyBody}
@@ -502,7 +583,7 @@
 							{/if}
 								</div>
 								<div class="flex justify-end flex-shrink-0">
-									{#if !note.resolved}<button type="button" onclick={() => openReply(note)} class="text-[9px] leading-none px-2 py-0.5 rounded bg-gray-200 text-gray-700 hover:bg-gray-300 dark:bg-gray-700 dark:text-gray-200 dark:hover:bg-gray-600 transition-colors" title="Reply to this note">Reply</button>{/if}
+									{#if !note.resolved && !note.hidden}<button type="button" onclick={() => openReply(note)} class="text-[9px] leading-none px-2 py-0.5 rounded bg-gray-200 text-gray-700 hover:bg-gray-300 dark:bg-gray-700 dark:text-gray-200 dark:hover:bg-gray-600 transition-colors" title="Reply to this note">Reply</button>{/if}
 								</div>
 							</div>
 						{/if}

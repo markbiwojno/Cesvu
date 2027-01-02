@@ -676,7 +676,7 @@
 		{#if isContract}
 			<div class="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-gray-100 dark:bg-slate-800 text-xs font-medium text-gray-700 dark:text-gray-300 flex-shrink-0">
 				<span>📝</span>
-				<span>Notes {notesStore.count > 0 ? `(${notesStore.count})` : ''}</span>
+				<span>Notes {notesStore.visibleCount > 0 ? `(${notesStore.visibleCount})` : ''}</span>
 			</div>
 		{:else}
 			<!-- Chat/Notes toggle — shared by the document lens (PDF/DOCX/TXT/MD)
@@ -702,7 +702,7 @@
 					class="px-3 py-1 rounded-md text-xs font-medium transition-colors
 						{workspace.openPane?.kind === 'notes' ? 'bg-white text-gray-900 shadow-sm dark:bg-slate-700 dark:text-white dark:shadow-none' : 'text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'}"
 				>
-					Notes {notesStore.count > 0 ? `(${notesStore.count})` : ''}
+					Notes {notesStore.visibleCount > 0 ? `(${notesStore.visibleCount})` : ''}
 				</button>
 			</div>
 
