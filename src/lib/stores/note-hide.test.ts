@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { notesStore } from './notesStore.svelte.js';
 import { notesInView } from './note-views.js';
 import { threadIds } from './note-replies.js';
@@ -52,6 +52,28 @@ describe('restoreNote', () => {
 		notesStore.restoreNote(root.id);
 		expect(notesStore.allNotes.filter((x) => x.hidden)).toEqual([]);
 		expect(notesStore.notes.map((x) => x.id).sort()).toEqual([root.id, reply!.id].sort());
+	});
+});
+
+describe('any name can hide and restore', () => {
+	const original = notesStore.getStoredAuthorName();
+	afterEach(() => notesStore.setStoredAuthorName(original));
+
+	it("hides a note written under another name", () => {
+		notesStore.setStoredAuthorName('Sam');
+		const n = notesStore.addNoteForCell('S1', 'Fee', 12, 'Sam wrote this');
+		notesStore.setStoredAuthorName('Kim');
+		notesStore.hideNote(n.id);
+		expect(notesStore.allNotes.find((x) => x.id === n.id)?.hidden).toBe(true);
+	});
+
+	it("restores a hidden note written under another name", () => {
+		notesStore.setStoredAuthorName('Sam');
+		const n = notesStore.addNoteForCell('S1', 'Fee', 13, 'Sam wrote this');
+		notesStore.hideNote(n.id);
+		notesStore.setStoredAuthorName('Kim');
+		notesStore.restoreNote(n.id);
+		expect(notesStore.allNotes.find((x) => x.id === n.id)?.hidden).toBeUndefined();
 	});
 });
 

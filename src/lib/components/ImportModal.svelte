@@ -17,6 +17,7 @@
 	import Modal from '$lib/components/common/Modal.svelte';
 	import { importFromCesvuWithFilters } from '$lib/stores/contract-store.svelte.js';
 	import { workspace } from '$lib/stores/workspace.svelte.js';
+	import { notesStore } from '$lib/stores/notesStore.svelte.js';
 	import type { SavedSheetFilter } from '$lib/export/cesvu-zip-export.js';
 	import type { CesvuDocument } from '$lib/schema.js';
 
@@ -96,6 +97,8 @@
 		error = '';
 		try {
 			const { doc, filters } = await importFromCesvuWithFilters(file);
+			// Compare the imported notes with any open copy of the same document. Differences become history.
+			notesStore.adoptImportedNotes(doc.id, doc.annotations);
 			openedDoc = doc;
 			savedFilters = filters;
 			// Held until setFile() runs (inside onimported) and applies them per sheet.

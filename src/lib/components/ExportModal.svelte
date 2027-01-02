@@ -28,6 +28,7 @@
 	} from '$lib/stores/contract-store.svelte.js';
 
 	import { DEFAULT_CESVU_DOWNLOAD_NAME } from '$lib/utils/cesvu-filename.js';
+	import { notesStore } from '$lib/stores/notesStore.svelte.js';
 import type { SourceType } from '$lib/schema.js';
 import { workspace } from '$lib/stores/workspace.svelte.js';
 
@@ -157,6 +158,9 @@ if ((noSourceConcept || !hasSource) && filterSheetCount === 0) {
 		abortCtl = new AbortController();
 		const ctl = abortCtl;
 		try {
+			// Notes changed since the last export get a history entry. This runs before the file is
+			// built, so the archive carries the new history.
+			notesStore.recordExportHistory();
 			const result = await exportAsCesvu(documentId, {
 includeSource,
 filters: includeFilters ? workspace.getSheetFiltersForExport() : undefined,

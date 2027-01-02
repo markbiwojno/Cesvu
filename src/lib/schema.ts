@@ -106,6 +106,19 @@ export interface PdfPinPosition {
 	yFrac: number;
 }
 
+/**
+ * (additive/optional) One earlier version of a note's text, colour or hidden state, recorded at export or import
+ * when it changed. `body`, `color` and `hidden` are what the note had BEFORE that change, and `editor` is
+ * the display name in use when the change was recorded. Nothing else is stored.
+ */
+export interface NoteHistoryEntry {
+	editor: string;
+	body: string;
+	color: 'yellow' | 'green' | 'red';
+	/** True when the note was hidden before this change. Absent means it was shown. */
+	hidden?: boolean;
+}
+
 export interface DocumentAnnotation {
 	id: string;
 	/** Clause id (or text anchor) this annotation is attached to.
@@ -156,6 +169,11 @@ export interface DocumentAnnotation {
 	 * hides every reply beneath it. Hidden notes stay in the file and still count as existing.
 	 */
 	hidden?: boolean;
+	/**
+	 * (additive/optional) Earlier versions of this note's text and colour, oldest first. Only written
+	 * when a change was recorded at export or import. Removed together with the note.
+	 */
+	history?: NoteHistoryEntry[];
 	/** Plaintext author (self-reported; no auth in v1). */
 	author: string;
 	/** Annotation body. (Will be ciphertext once encryption lands.) */

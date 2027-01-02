@@ -84,7 +84,6 @@ describe('notesStore resolve', () => {
 		const n = notesStore.addNoteForCell('S', 'A', 1, 'original');
 		notesStore.setResolved(n.id, true);
 		notesStore.updateNote(n.id, 'changed');
-		notesStore.updateAuthor(n.id, 'Someone');
 		notesStore.setColor(n.id, 'red');
 		notesStore.removeNote(n.id);
 		expect(notesStore.addReply(n.id, 'nope')).toBeNull();

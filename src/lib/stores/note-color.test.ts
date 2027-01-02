@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { notesStore } from './notesStore.svelte.js';
 import { notePalette, parseNoteColor, pinStyle, pinToneOf, swatchOptions, DEFAULT_PALETTE } from './note-colors.js';
 import { planCellPins } from '../components/viewer/pin-stack.js';
@@ -37,6 +37,19 @@ describe('swatchOptions', () => {
 		expect(swatchOptions(undefined)).toEqual(['green', 'red']);
 		expect(swatchOptions('green')).toEqual(['yellow', 'red']);
 		expect(swatchOptions('red')).toEqual(['yellow', 'green']);
+	});
+});
+
+describe('any name can recolour', () => {
+	const original = notesStore.getStoredAuthorName();
+	afterEach(() => notesStore.setStoredAuthorName(original));
+
+	it("recolours a note written under another name", () => {
+		notesStore.setStoredAuthorName('Sam');
+		const n = notesStore.addNoteForCell('S', 'A', 3, 'Sam wrote this');
+		notesStore.setStoredAuthorName('Kim');
+		notesStore.setColor(n.id, 'red');
+		expect(notesStore.notes.find((x) => x.id === n.id)?.color).toBe('red');
 	});
 });
 

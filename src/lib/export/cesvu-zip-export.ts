@@ -142,6 +142,13 @@ const NoteAnchorSchema = z.union([
 	})
 ]);
 
+const NoteHistorySchema = z.object({
+	editor: z.string(),
+	body: z.string(),
+	color: z.enum(['yellow', 'green', 'red']),
+	hidden: z.boolean().optional()
+});
+
 const NoteSchema = z.object({
 	id: z.string(),
 	anchorId: z.string(),
@@ -150,6 +157,8 @@ const NoteSchema = z.object({
 	color: z.enum(['green', 'red']).optional(),
 	replyTo: z.string().optional(),
 	resolved: z.boolean().optional(),
+	hidden: z.boolean().optional(),
+	history: z.array(NoteHistorySchema).optional(),
 	author: z.string(),
 	body: z.string(),
 	createdAt: z.number()

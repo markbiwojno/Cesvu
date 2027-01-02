@@ -29,13 +29,15 @@
  *   field exists for forward-compatibility with multi-party annotations.
  */
 
-import type { DocumentAnnotation, PdfPinPosition } from '$lib/schema.js';
+import type { DocumentAnnotation, NoteHistoryEntry, PdfPinPosition } from '$lib/schema.js';
+import { appendHistory, snapshotOf, type NoteSnapshot } from '$lib/stores/note-history.js';
 import { getDocument, updateDocument } from '$lib/stores/contract-store.svelte.js';
 import { newId } from '$lib/utils/id.js';
 import { parseNoteColor, type NoteColor } from '$lib/stores/note-colors.js';
 import { DEFAULT_AUTHOR } from '$lib/stores/note-default-author.js';
 import { parseNoteSort, DEFAULT_NOTE_SORT, type NoteSort } from '$lib/stores/note-sort.js';
-import { removeThread, hasResolvedAncestor, threadIds } from '$lib/stores/note-replies.js';
+import { removeThread, hasResolvedAncestor, sameAuthor, threadIds } from '$lib/stores/note-replies.js';
+import { canEditBody, parseEditMode, type EditMode } from '$lib/stores/note-edit-mode.js';
 import {
 	rangeContains,
 	rangesIntersect,
@@ -91,6 +93,8 @@ export interface Note {
 	resolved?: boolean;
 	/** True when hidden from the Notes pane (and its pins). Hiding also hides replies. */
 	hidden?: boolean;
+	/** Earlier versions of the text and colour, oldest first. Written at export or import. */
+	history?: NoteHistoryEntry[];
 }
 
 /* Default author for v1 (no auth): see note-default-author.ts. */
@@ -201,9 +205,38 @@ function setNoteSort(sort: NoteSort): void {
 	}
 }
 
+/** localStorage key for the Annotate / Edit mode. Absent means Annotate. Persists across reloads. */
+const EDIT_MODE_KEY = 'cesvu:editMode';
+
+function readEditMode(): EditMode {
+	try {
+		return parseEditMode(localStorage.getItem(EDIT_MODE_KEY));
+	} catch {
+		return 'annotate';
+	}
+}
+
+/** Mirrored in $state so the Notes pane re-renders when the mode changes. */
+let editMode = $state<EditMode>(readEditMode());
+
+/** Choose Annotate or Edit mode and remember it for future sessions. */
+function setEditMode(mode: EditMode): void {
+	editMode = mode;
+	try {
+		localStorage.setItem(EDIT_MODE_KEY, mode);
+	} catch {
+		// localStorage unavailable - the choice still applies for this session.
+	}
+}
+
 let notes = $state<Note[]>([]);
 /** The document id these notes belong to. null = unbound (in-memory only). */
 let activeDocId = $state<string | null>(null);
+/**
+ * Text and colour of each note at the last export or import. Memory only, never written to the file.
+ * Compared against the current notes at the next export to decide which history entries to add.
+ */
+let snapshot: NoteSnapshot = new Map();
 
 // ── Persistence (IndexedDB, best-effort) ─────────────────────────────────────
 
@@ -239,7 +272,8 @@ function toAnnotation(n: Note): DocumentAnnotation {
 		...(n.color ? { color: n.color } : {}),
 		...(n.replyTo ? { replyTo: n.replyTo } : {}),
 		...(n.resolved ? { resolved: true } : {}),
-		...(n.hidden ? { hidden: true } : {})
+		...(n.hidden ? { hidden: true } : {}),
+		...(n.history?.length ? { history: n.history } : {})
 	};
 }
 
@@ -252,7 +286,8 @@ function fromAnnotation(a: DocumentAnnotation): Note {
 	const coloured = color ? { ...note, color } : note;
 	const replied = typeof a.replyTo === 'string' && a.replyTo ? { ...coloured, replyTo: a.replyTo } : coloured;
 	const resolved = a.resolved === true ? { ...replied, resolved: true } : replied;
-	return a.hidden === true ? { ...resolved, hidden: true } : resolved;
+	const hidden = a.hidden === true ? { ...resolved, hidden: true } : resolved;
+	return a.history?.length ? { ...hidden, history: a.history } : hidden;
 }
 
 /** Build a Note from a structured anchor. */
@@ -356,6 +391,7 @@ async function bindDocument(id: string | null): Promise<boolean> {
 
 	if (id === null) {
 		notes = [];
+		snapshot = new Map();
 		return false;
 	}
 
@@ -367,6 +403,7 @@ async function bindDocument(id: string | null): Promise<boolean> {
 			// that represents a genuine "reopened an existing annotated
 			// document" event — see this function's doc comment.
 			notes = saved.map(fromAnnotation).sort(sortByAnchor);
+			snapshot = snapshotOf(notes);
 			return true;
 		} else if (prevId === null && hadNotes) {
 			// MIGRATE: a freshly-uploaded file took notes BEFORE it had a persisted
@@ -380,6 +417,7 @@ async function bindDocument(id: string | null): Promise<boolean> {
 		} else {
 			// New document with no saved notes → start clean.
 			notes = [];
+			snapshot = new Map();
 			return false;
 		}
 	} catch (err) {
@@ -623,21 +661,76 @@ function visibleOnly(): Note[] {
 	return notes.filter((n) => !n.hidden);
 }
 
-/** Replace a note's body (edit). No-op if the id is unknown or the note is resolved. */
+/**
+ * True when the note was written under the current display name. This is a convention, not access
+ * control: the name is typed, so anyone can type another person's name. Permanent delete is limited
+ * to this check. Colour, hide and restore are open to any name.
+ */
+function isOwnNote(id: string): boolean {
+	const n = notes.find((x) => x.id === id);
+	return !!n && sameAuthor(authorName, n.author);
+}
+
+/**
+ * True when the current mode and display name allow this note's text to change. Own notes mode
+ * allows only notes under the current name. Edit mode allows any note. Resolved and hidden notes
+ * are locked in both.
+ */
+function canEditNote(id: string): boolean {
+	const n = notes.find((x) => x.id === id);
+	if (!n) return false;
+	return canEditBody({ mode: editMode, currentName: authorName, author: n.author, locked: isLocked(id) });
+}
+
+/**
+ * Replace a note's body. No-op if the id is unknown, or if the current mode does not allow it (see
+ * {@link canEditNote}). The author never changes, in either mode.
+ */
 function updateNote(id: string, body: string) {
-	if (isLocked(id)) return;
+	if (!canEditNote(id)) return;
 	notes = notes.map((n) => (n.id === id ? { ...n, body } : n));
 	persist();
 }
 
 /**
- * Replace a note's author (relabel). No-op if the id is unknown. This edits
- * ONLY the one note — it does not change {@link getStoredAuthorName}'s
- * value or affect any other note.
+ * Record history for every note whose text or colour changed since the last export or import, then
+ * take a new baseline. Call this immediately before writing the file. Editor = the display name in
+ * use now. Notes created since the last baseline have no entry yet, so they get none.
  */
-function updateAuthor(id: string, author: string) {
-	if (isLocked(id)) return;
-	notes = notes.map((n) => (n.id === id ? { ...n, author } : n));
+function recordExportHistory(): void {
+	notes = appendHistory(notes, snapshot, getStoredAuthorName());
+	snapshot = snapshotOf(notes);
+	persist();
+}
+
+/**
+ * Bring in the notes from an imported file. If the same document is already open, each open note
+ * whose text or colour differs from the file gets a history entry holding the open version, with
+ * the current display name as editor. Open notes that the file doesn't contain are kept. The file's
+ * notes then become the new baseline. For a different document, nothing is compared. bindDocument
+ * restores the file's notes and sets the baseline.
+ */
+function adoptImportedNotes(id: string, imported: DocumentAnnotation[]): void {
+	if (id !== activeDocId) return;
+	const open = new Map(notes.map((n) => [n.id, n] as const));
+	const incoming = imported.map(fromAnnotation).map((n): Note => {
+		const mine = open.get(n.id);
+		if (!mine) return n;
+		const mineColor = mine.color ?? 'yellow';
+		const mineHidden = mine.hidden === true;
+		if (mine.body === n.body && mineColor === (n.color ?? 'yellow') && mineHidden === (n.hidden === true)) return n;
+		const longer = (mine.history?.length ?? 0) >= (n.history?.length ?? 0) ? mine.history : n.history;
+		const entry: NoteHistoryEntry = {
+			editor: getStoredAuthorName(),
+			body: mine.body,
+			color: mineColor,
+			...(mineHidden ? { hidden: true } : {})
+		};
+		return { ...n, history: [...(longer ?? []), entry] };
+	});
+	const incomingIds = new Set(incoming.map((n) => n.id));
+	notes = [...incoming, ...notes.filter((n) => !incomingIds.has(n.id))].sort(sortByAnchor);
+	snapshot = snapshotOf(notes);
 	persist();
 }
 
@@ -669,7 +762,7 @@ function setResolved(id: string, resolved: boolean) {
  * text and history from the file, so this cannot be undone. Refused while the note is resolved.
  */
 function removeNote(id: string) {
-	if (isResolved(id)) return;
+	if (isResolved(id) || !isOwnNote(id)) return;
 	notes = removeThread(notes, id);
 	persist();
 }
@@ -699,6 +792,7 @@ function restoreNote(id: string) {
 /** Drop all notes (e.g. on workspace reset). Does NOT persist by default. */
 function clear() {
 	notes = [];
+	snapshot = new Map();
 	activeDocId = null;
 }
 
@@ -735,7 +829,12 @@ export const notesStore = {
 	notesForCell,
 	notesForColumn,
 	updateNote,
-	updateAuthor,
+	canEditNote,
+	isOwnNote,
+	recordExportHistory,
+	adoptImportedNotes,
+	getEditMode: () => editMode,
+	setEditMode,
 	setColor,
 	setResolved,
 	removeNote,

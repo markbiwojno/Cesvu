@@ -34,6 +34,7 @@
 	import { notePalette, swatchOptions } from '$lib/stores/note-colors.js';
 	import { sheetToRevealForNote } from '$lib/stores/note-sheet-jump.js';
 	import { arrangeNotes, sameAuthor, topLevelNumbers } from '$lib/stores/note-replies.js';
+	import { historyRows } from '$lib/stores/note-history.js';
 	import NotesViewPopover from './NotesViewPopover.svelte';
 	import { notesInView, parseNoteView, type NoteView } from '$lib/stores/note-views.js';
 	import { NOTE_VIEW_LABELS } from '$lib/stores/note-views.js';
@@ -349,6 +350,26 @@
 		{/if}
 	</div>
 
+	<!-- Mode: Own notes (default) lets you change only your own notes' text. Edit others lets you change any note's text. -->
+	<div class="flex-shrink-0 flex items-center justify-between gap-2 px-4 py-1.5 border-b border-gray-200 dark:border-slate-800">
+		<div role="group" aria-label="Note editing mode" class="inline-flex rounded-md border border-gray-300 dark:border-slate-700 overflow-hidden text-[11px]">
+			<button
+				type="button"
+				onclick={() => notesStore.setEditMode('annotate')}
+				aria-pressed={notesStore.getEditMode() === 'annotate'}
+				class="px-2 py-0.5 transition-colors {notesStore.getEditMode() === 'annotate' ? 'bg-gray-800 text-white dark:bg-gray-200 dark:text-gray-900' : 'text-gray-600 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-slate-800'}"
+				title="Only your own notes can be changed"
+			>Own notes</button>
+			<button
+				type="button"
+				onclick={() => notesStore.setEditMode('edit')}
+				aria-pressed={notesStore.getEditMode() === 'edit'}
+				class="px-2 py-0.5 transition-colors {notesStore.getEditMode() === 'edit' ? 'bg-amber-500 text-white' : 'text-gray-600 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-slate-800'}"
+				title="Any note's text can be changed. Its author does not change."
+			>Edit others</button>
+		</div>
+	</div>
+
 	<!-- Body -->
 	<div bind:this={listEl} class="flex-1 overflow-y-auto p-4 space-y-3 min-h-0">
 		{#if displayNotes.length === 0 && noteView !== 'default'}
@@ -405,17 +426,9 @@
 									{topNumber.get(note.id) ?? ''}
 								</span>
 							{/if}
-							<input
-								value={note.author}
-								oninput={(e) => notesStore.updateAuthor(note.id, e.currentTarget.value)}
-								disabled={!!note.resolved}
-								onclick={(e) => e.stopPropagation()}
-								maxlength={64}
-								placeholder="Author"
-								class="text-xs font-medium text-gray-700 dark:text-gray-300 truncate bg-transparent border-none
-									focus:outline-none focus:ring-1 focus:ring-blue-600 rounded px-0.5 -mx-0.5
-									min-w-0 max-w-[7rem]"
-							/>
+							<span
+								class="text-xs font-medium text-gray-700 dark:text-gray-300 truncate min-w-0 max-w-[7rem]"
+								title="Author: {note.author}">{note.author}</span>
 							<span class="text-[10px] text-gray-400 dark:text-gray-600 flex-shrink-0">{formatTime(note.createdAt)}</span>
 						</div>
 						<div class="flex items-center gap-1.5 flex-shrink-0">
@@ -428,7 +441,8 @@
 							<button
 								onclick={(e) => { e.stopPropagation(); onDeletePermanently(note.id); }}
 								class="flex-shrink-0 text-[10px] leading-none px-2 py-0.5 rounded text-red-700 hover:bg-red-100 dark:text-red-400 dark:hover:bg-red-950/60 transition-colors"
-								title="Permanently delete this note and its replies. Cannot be recovered."
+								disabled={!notesStore.isOwnNote(note.id) || !!note.resolved}
+								title={notesStore.isOwnNote(note.id) ? 'Permanently delete this note and its replies. Cannot be recovered.' : 'Only the author of this note can delete it'}
 							>Delete permanently</button>
 						{:else}
 						<button
@@ -520,7 +534,7 @@
 					<textarea
 						bind:this={editors[note.id]}
 						value={note.body}
-						disabled={!!note.resolved || !!note.hidden}
+						disabled={!notesStore.canEditNote(note.id)}
 						oninput={(e) => onInput(note.id, e.currentTarget.value)}
 						onclick={(e) => e.stopPropagation()}
 						placeholder="Write your note…"
@@ -530,6 +544,25 @@
 							focus:ring-1 focus:ring-blue-600 transition-colors max-h-40 overflow-y-auto"
 						style="field-sizing: content"
 					></textarea>
+					{#if !note.resolved && !note.hidden && !notesStore.canEditNote(note.id)}
+						<p class="text-[10px] text-gray-500 dark:text-gray-400">Read-only in Own notes mode. Switch to Edit others to change {note.author}'s note.</p>
+					{/if}
+					{#if note.history?.length}
+						<div role="presentation" class="text-[10px] text-gray-500 dark:text-gray-400" onclick={(e) => e.stopPropagation()}>
+							<details>
+								<summary class="cursor-pointer select-none">History ({note.history.length})</summary>
+								<ul class="mt-1 space-y-1.5 pl-2 border-l border-gray-200 dark:border-slate-700">
+									{#each historyRows(note.history, note) as row, i (i)}
+										<li>
+											<span class="font-medium text-gray-600 dark:text-gray-300">{row.editor}</span>
+											{#if row.colorChanged}<span> · colour was {row.color}</span>{/if}{#if row.hiddenChanged}<span> · was {row.hidden ? 'hidden' : 'shown'}</span>{/if}
+											<span class="block whitespace-pre-wrap text-gray-500 dark:text-gray-400">{row.body}</span>
+										</li>
+									{/each}
+								</ul>
+							</details>
+						</div>
+					{/if}
 					<div role="presentation" class="space-y-2" onclick={(e) => e.stopPropagation()}>
 						{#if replyingToId === note.id && !note.resolved && !note.hidden}
 							<div class="space-y-1.5 rounded-lg border border-blue-300 dark:border-blue-900 bg-blue-50/60 dark:bg-slate-900/60 p-2">
